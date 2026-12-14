@@ -1,7 +1,7 @@
 // Melvor Compass desktop app: runs the save listener + dashboard server inside the app and shows it in a window.
 // The save is only ever read. Closing the window quits the app, which stops the listener (unless "Keep running when
 // closed" is on in Settings: then it hides to the tray).
-const { app, BrowserWindow, shell, nativeImage, Menu, dialog, session, screen, Tray } = require("electron");
+const { app, BrowserWindow, shell, nativeImage, Menu, dialog, session, screen, Tray, net } = require("electron");
 const fs = require("fs");
 const path = require("path");
 const http = require("http");
@@ -106,6 +106,8 @@ async function start() {
   // settings that need Electron: folders, Windows start-up, the tray
   srv.hooks.openPath = (p) => shell.openPath(p);
   srv.hooks.onSettings = (now) => { applyApp(now); };
+  srv.hooks.checkUpdate = checkUpdates;
+  srv.hooks.installUpdate = installUpdate;
   applyApp(srv.settings());
   await win.loadURL(`http://127.0.0.1:${port}/`);
   // links to anything outside the dashboard open in your normal browser
@@ -164,6 +166,7 @@ function trayMenu() {
 }
 function applyApp(s) {
   loginItem(s.app.startWithWindows);
+  applyUpdates(s.app.autoUpdate);
   if (s.app.keepRunning && !tray) {
     tray = new Tray(appIcon() || keptFile("melvor-compass.png"));
     tray.setToolTip(NAME);
@@ -172,6 +175,59 @@ function applyApp(s) {
   } else if (!s.app.keepRunning && tray) { tray.destroy(); tray = null; if (win && !win.isVisible()) win.show(); }
 }
 app.on("before-quit", () => { quitting = true; });
+
+// ---- New versions ----
+// The installed app updates itself from GitHub Releases (electron-updater: downloads in the background, installs on
+// restart or quit). The portable exe and a copy run from the source can't, so they only say a new version is out.
+// This is the only time the app goes online, and only while "Check for updates" is on.
+const RELEASES = "https://api.github.com/repos/miguelaguiar01/melvor2-compass/releases/latest";
+const PORTABLE = !!process.env.PORTABLE_EXECUTABLE_FILE;
+let updater = null, updTimer = null, updOn = null, updVer = null, updState = null;
+const setUpd = (u) => { updState = u?.state || null; try { srv?.setUpdate(u); } catch {} };
+const newer = (a, b) => { const x = String(a).split(".").map(Number), y = String(b).split(".").map(Number); for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); return false; };
+function getUpdater() {
+  if (updater || !app.isPackaged || PORTABLE || TEST) return updater;
+  try { updater = require("electron-updater").autoUpdater; } catch (e) { console.error("updater", e.message); return null; }
+  updater.autoDownload = true; updater.autoInstallOnAppQuit = true;
+  updater.on("checking-for-update", () => setUpd({ state: "checking" }));
+  updater.on("update-not-available", () => setUpd({ state: "none" }));
+  updater.on("update-available", (i) => { updVer = i.version; setUpd({ state: "downloading", version: i.version }); });
+  updater.on("download-progress", (p) => setUpd({ state: "downloading", version: updVer, pct: Math.round(p.percent || 0) }));
+  updater.on("update-downloaded", (i) => setUpd({ state: "ready", version: i.version }));
+  updater.on("error", (e) => setUpd({ state: "error", msg: String(e?.message || e).split("\n")[0] }));
+  return updater;
+}
+// portable and source copies: ask GitHub for the latest published release and say if it's newer
+async function checkNotice() {
+  setUpd({ state: "checking" });
+  try {
+    const r = await net.fetch(RELEASES, { headers: { accept: "application/vnd.github+json" } });
+    if (r.status === 404) return setUpd({ state: "none" }); // nothing published yet
+    if (!r.ok) throw new Error("GitHub answered " + r.status);
+    const j = await r.json(), v = String(j.tag_name || "").replace(/^v/, "");
+    const url = /^https:\/\/github\.com\//.test(j.html_url || "") ? j.html_url : "https://github.com/miguelaguiar01/melvor2-compass/releases";
+    setUpd(newer(v, app.getVersion()) ? { state: "available", version: v, url } : { state: "none" });
+  } catch (e) { setUpd({ state: "error", msg: String(e?.message || e).split("\n")[0] }); }
+}
+function checkUpdates() {
+  if (updState === "checking" || updState === "downloading" || updState === "ready") return;
+  const u = getUpdater();
+  if (u) u.checkForUpdates().catch((e) => setUpd({ state: "error", msg: String(e?.message || e).split("\n")[0] }));
+  else checkNotice();
+}
+function installUpdate() {
+  const u = getUpdater();
+  if (!u || updState !== "ready") return;
+  quitting = true; // "Keep running when closed" must not stop the restart
+  u.quitAndInstall(true, true);
+}
+// a check soon after start (not during it: the planners are busy), then every 6 hours
+function applyUpdates(on) {
+  if (on === updOn) return;
+  updOn = on; clearTimeout(updTimer); clearInterval(updTimer); updTimer = null;
+  if (!on || TEST) return;
+  updTimer = setTimeout(() => { checkUpdates(); updTimer = setInterval(checkUpdates, 6 * 3600e3); }, 20000);
+}
 
 // The shortcuts carry our icon but NOT the app ID: when a Start-menu shortcut carries the window's ID, the taskbar
 // takes the icon from Windows' own record of that shortcut, which for an electron.exe target is the Electron atom.

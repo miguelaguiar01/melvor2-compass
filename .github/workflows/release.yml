@@ -1,0 +1,43 @@
+# Builds the Windows installer and portable exe when a version tag (v0.3.0) is pushed,
+# and puts them on a draft release. Read the draft on GitHub, then press Publish.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - name: Tag matches package.json
+        shell: bash
+        run: |
+          v=$(node -p "require('./package.json').version")
+          if [ "v$v" != "$GITHUB_REF_NAME" ]; then echo "Tag $GITHUB_REF_NAME but package.json says $v"; exit 1; fi
+
+      - name: Syntax check
+        shell: bash
+        run: |
+          for f in *.js; do node --check "$f"; done
+          node tools/check-html.js dashboard.html
+
+      - name: Settings and clean-up tests
+        run: node --test --test-name-pattern="settings|report" test/unit.test.js
+
+      - name: Build and upload to a draft release
+        run: npx electron-builder --win --publish always
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

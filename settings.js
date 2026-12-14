@@ -11,7 +11,7 @@ const DEFAULTS = {
   time: { playHours: 4, awayHours: 8 },
   plan: { shop: true, keepGold: 0, combat: true, skipStyles: [], careful: true },
   alerts: { on: false, level: true, rank: true, step: true, mats: true, idle: true, quiet: false, quietFrom: "23:00", quietTo: "08:00" },
-  app: { startWithWindows: false, keepRunning: false, lessCpu: false },
+  app: { startWithWindows: false, keepRunning: false, lessCpu: false, autoUpdate: true },
 };
 const ONE_OF = { "look.theme": ["system", "light", "dark"], "look.textSize": ["normal", "large"], "look.openOn": ["plan", "quests", "last"] };
 const RANGE = { "time.playHours": [0.5, 24], "time.awayHours": [1, 24], "plan.keepGold": [0, 1e12] };

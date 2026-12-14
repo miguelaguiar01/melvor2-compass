@@ -1260,15 +1260,18 @@ const skippedStyles = () => new Set(CFG.plan.combat ? CFG.plan.skipStyles : STYL
 function gotSettings(s) { if (!s || !s.look) return; const was = CFG.alerts.on; CFG = s; store.set("melvorSettings", s); applyLook(); if (S) S.settings = s; if (s.alerts.on && !was && setsReady) alertsTurnedOn(); setsReady = true; }
 let setsReady = false;
 // change one setting ("look.theme"): shown at once, then the copy the app kept (it checks every value)
+// only the answer to the latest change is used, or a slow answer to an earlier click would undo a quicker one
+let setSeq = 0, setBusy = 0;
 async function setS(key, v) {
-  const [a, b] = key.split("."), patch = b ? { [a]: { [b]: v } } : { [a]: v };
+  const [a, b] = key.split("."), patch = b ? { [a]: { [b]: v } } : { [a]: v }, my = ++setSeq;
   const local = JSON.parse(JSON.stringify(CFG)); if (b) local[a][b] = v; else local[a] = v;
-  gotSettings(local); render();
+  gotSettings(local); render(); setBusy++;
   try {
     const r = await fetch("/api/settings", { method: "POST", headers: { "content-type": "application/json", "x-planner": "1" }, body: JSON.stringify(patch) });
     const j = await r.json(); if (!r.ok) throw new Error(j.error || r.status);
-    gotSettings(j.settings); render();
+    if (my === setSeq) { gotSettings(j.settings); render(); }
   } catch (e) { toast("Couldn't save that setting", String(e.message || e), "bad"); }
+  finally { setBusy--; }
 }
 // a button on the Settings page (look for saves, clear saved plans, read game data, open a folder)
 async function doAct(what, done) {
@@ -1467,7 +1470,7 @@ const SR_SETS = [["Theme", "look.theme", "dark light"], ["Text size", "look.text
   ["Hours I play a day", "time.playHours", "finish date"], ["Hours away", "time.awayHours", "overnight"], ["Buy materials when it's quicker", "plan.shop", "shop"], ["Keep at least", "plan.keepGold", "gold GP"],
   ["Put combat in the plan", "plan.combat", ""], ["Combat styles to plan", "plan.skipStyles", "melee ranged magic slayer prayer"], ["Risky tasks wait until 99", "plan.careful", "danger"],
   ["Pop-ups", "alerts.on", "alerts notifications"], ["Level-ups and 99s", "alerts.level", "alerts"], ["New guild rank", "alerts.rank", "alerts"], ["Next route step", "alerts.step", "alerts"], ["Materials running out", "alerts.mats", "alerts"], ["Nothing is training", "alerts.idle", "alerts"], ["Quiet hours", "alerts.quiet", "alerts night"],
-  ["Start with Windows", "app.startWithWindows", "app"], ["Keep running when closed", "app.keepRunning", "app tray"], ["Use less CPU", "app.lessCpu", "app threads"]];
+  ["Start with Windows", "app.startWithWindows", "app"], ["Keep running when closed", "app.keepRunning", "app tray"], ["Use less CPU", "app.lessCpu", "app threads"], ["Check for updates", "app.autoUpdate", "app update new version"]];
 function srFind(q) {
   const words = srNorm(q).split(/\s+/).filter(Boolean); if (!words.length) return [];
   const order = { Page: 0, Skill: 1, Character: 2, Setting: 3, Quest: 4, Item: 5, Step: 6 };
@@ -3262,8 +3265,27 @@ function problemHtml() {
   const rp = route().page === "report" ? "" : ` <a class="more" href="#/report">Report this ›</a>`;
   return out.map((h) => note("bad", h + rp)).join("");
 }
+// new versions (main.js asks GitHub; nothing else is sent)
+function updTxt() {
+  const u = S?.app?.update;
+  if (!u) return "Asks GitHub for a new version every few hours. Nothing else is sent.";
+  if (u.state === "checking") return "Checking…";
+  if (u.state === "none") return "You have the latest version";
+  if (u.state === "downloading") return `Downloading ${u.version || "a new version"}${u.pct ? ` (${u.pct}%)` : ""}`;
+  if (u.state === "ready") return `${u.version} is ready: restart to update`;
+  if (u.state === "available") return `${u.version} is out`;
+  return "Couldn't check: " + (u.msg || "no answer");
+}
+function updNews() {
+  const u = S?.app?.update;
+  if (!u || !u.version || (u.state !== "ready" && u.state !== "available") || store.get("updSeen", null) === u.state + u.version) return "";
+  const later = `<button class="btn sm" onclick="newsSeen('updSeen', ${esc(JSON.stringify(u.state + u.version))})">Later</button>`;
+  if (u.state === "ready") return note("good", `<div class="news-h"><b>Melvor Compass ${esc(u.version)} is ready</b><span><button class="btn sm primary" onclick="doAct('installUpdate', ['Restarting to update', ''])">Restart now</button> ${later}</span></div><div class="tiny">Or it updates the next time you close the app.</div>`);
+  return note("info", `<div class="news-h"><b>Melvor Compass ${esc(u.version)} is out</b>${later}</div><div class="tiny"><a href="${esc(u.url)}" target="_blank" rel="noopener">Download it from GitHub ›</a></div>`);
+}
 function newsHtml() {
   const out = [], A = S?.app, G = S?.game;
+  const un = updNews(); if (un) out.push(un);
   const ok = (k, v) => `<button class="btn sm" onclick="newsSeen(${esc(JSON.stringify(k))}, ${esc(JSON.stringify(v))})">Got it</button>`;
   const notes = plannerNotes();
   if (notes.length) out.push(note("good", `<div class="news-h"><b>Melvor Compass updated to ${esc(A.version)}</b>${ok("plannerVersion", A.version)}</div>
@@ -3350,7 +3372,8 @@ function viewSettings() {
     row("Start with Windows", "", tg("app.startWithWindows", C.app.startWithWindows, "Start with Windows")),
     row("Keep running when closed", "Sits in the taskbar tray for alerts and quick switching", tg("app.keepRunning", C.app.keepRunning, "Keep running when closed")),
     row("Use less CPU", "One thread only: plans take longer, the PC stays quicker", tg("app.lessCpu", C.app.lessCpu, "Use less CPU")),
-  ], `<div class="sbtns"><button type="button" class="btn" onclick="doAct('clearPlans', ['Saved plans cleared', 'The app is working everything out again.'])">Clear saved plans</button><button type="button" class="btn" onclick="doAct('rereadGame', ['Reading the game data again', 'This takes a minute. The plan updates after.'])">Read game data again</button><button type="button" class="btn" onclick="doAct('openData')">Open data folder</button></div><div class="sfoot"><span class="tiny">Version ${esc(S.app?.version || "")}</span><span><a class="more" href="#/report">Report a problem ›</a> · <a class="more" href="#/about">About ›</a></span></div>`);
+    row("Check for updates", esc(updTxt()), tg("app.autoUpdate", C.app.autoUpdate, "Check for updates")),
+  ], `<div class="sbtns"><button type="button" class="btn" onclick="doAct('checkUpdate', ['Checking for a new version', ''])">Check now</button><button type="button" class="btn" onclick="doAct('clearPlans', ['Saved plans cleared', 'The app is working everything out again.'])">Clear saved plans</button><button type="button" class="btn" onclick="doAct('rereadGame', ['Reading the game data again', 'This takes a minute. The plan updates after.'])">Read game data again</button><button type="button" class="btn" onclick="doAct('openData')">Open data folder</button></div><div class="sfoot"><span class="tiny">Version ${esc(S.app?.version || "")}</span><span><a class="more" href="#/report">Report a problem ›</a> · <a class="more" href="#/about">About ›</a></span></div>`);
   return ph("Settings", "Saved on this PC. Changes apply at once.") + `<div class="sec">${chars}</div><div class="sgrid"><div class="scol">${look}${plan}</div><div class="scol">${alerts}${time}${app}</div></div>`;
 }
 // ---------- Report a problem (#/report): a GitHub issue filled in with the app's details ----------
@@ -3395,7 +3418,7 @@ function viewAbout() {
   return ph("About Melvor Compass", "A free, unofficial companion for Melvor Idle 2.") + `<div class="card pad about">
     <p><b>Melvor Compass is an unofficial, free, fan-made tool made by MAguiar.</b> It is not affiliated with, endorsed by or sponsored by Games by Malcs PTY LTD or Jagex Limited.</p>
     <p>Melvor Idle 2: A RuneScape Adventure, and its names, icons, artwork and game data, are © Games by Malcs PTY LTD. MELVOR IDLE is a trademark of Games by Malcs PTY LTD. RuneScape and Jagex are trademarks of Jagex Limited. All other rights reserved by their respective owners.</p>
-    <p>Game images and data are read from <b>your own installed copy</b> of the game while the app runs. They are not included in or distributed with this app. Your save file is only ever read, never changed.</p>
+    <p>Game images and data are read from <b>your own installed copy</b> of the game while the app runs. They are not included in or distributed with this app. Your save file is only ever read, never changed. Nothing about you or your save is sent anywhere: the app only goes online to ask GitHub for a new version (Settings › Check for updates).</p>
     <p>Get the game on <a href="https://store.steampowered.com/app/3218350/Melvor_Idle_2/" target="_blank" rel="noopener">Steam</a>.</p>
     <p>Melvor Compass is free software under the GPL-3.0 licence. The code is on <a href="https://github.com/miguelaguiar01/melvor2-compass" target="_blank" rel="noopener">GitHub</a>. Found a problem? <a href="#/report">Report it</a>.</p>
     <p class="tiny">The app's font is Barlow, © 2017 The Barlow Project Authors, used under the SIL Open Font License 1.1.</p>
@@ -4622,11 +4645,11 @@ function setStatus() {
 let lastUpdate = 0;
 async function tick() {
   try {
-    const s = await (await fetch("/api/state", { cache: "no-store" })).json();
+    const seq0 = setSeq, s = await (await fetch("/api/state", { cache: "no-store" })).json();
     if (s.status === "starting" && !S && s.lastError) document.getElementById("view").innerHTML = `<div class="card pad"><h2>Can't read your save yet</h2><p>${esc(s.lastError)}</p><p class="tiny">The app tries again every few seconds. If this stays, the save may be from a newer game version than this app knows.</p></div>`;
     if (s.status === "nosave" && !S) document.getElementById("view").innerHTML = `<div class="card pad"><h2>No save yet</h2><p>${esc(s.message)}</p><p class="tiny">Looking in ${esc(s.where || "")}</p></div>`;
     if (s.status !== "ok") { document.getElementById("status").innerHTML = `<span class="dot stale"></span><span class="txt">${esc(s.lastError ? "Save error" : "Waiting…")}</span>`; document.getElementById("status").title = s.lastError ? "Error reading the save: " + s.lastError : "Waiting for the game to write a save"; return; }
-    S = s; noteSeen(); setStatus(); gotSettings(s.settings); migrateOld(); drawWho();
+    S = s; noteSeen(); setStatus(); if (seq0 === setSeq && !setBusy) gotSettings(s.settings); else S.settings = CFG; migrateOld(); drawWho();
     if (s.problem) { const el = document.getElementById("status"); el.querySelector(".dot")?.classList.add("stale"); el.title = "Problem: " + s.problem.msg; }
     const busy = document.activeElement && /INPUT|SELECT/.test(document.activeElement.tagName);
     const ver = [s.updatedAt, ...["master", "routes", "combatPlan", "agility"].map((k) => (s[k]?.at || "") + "/" + (s[k]?.failed?.at || "")), s.problem?.at, s.game?.dataWarning, JSON.stringify(s.settings || null), (s.saves?.list || []).map((x) => x.id + x.level + x.current + x.pinned).join()].join("|");

@@ -1,7 +1,7 @@
 {
   "name": "melvor-compass",
   "productName": "Melvor Compass",
-  "version": "0.2.4",
+  "version": "0.3.0",
   "description": "Unofficial Melvor Idle 2 companion: reads your save (never writes it) and shows the exact order to reach 100%.",
   "main": "main.js",
   "license": "GPL-3.0-only",
@@ -37,15 +37,36 @@
     ],
     "win": {
       "target": [
-        "portable",
-        "zip"
+        "nsis",
+        "portable"
       ],
-      "artifactName": "Melvor-Compass-${version}-${arch}.${ext}",
+      "artifactName": "Melvor-Compass-${version}.${ext}",
       "icon": "melvor-compass.ico"
     },
     "portable": {
       "artifactName": "Melvor-Compass-${version}-portable.exe",
       "unpackDirName": true
-    }
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "artifactName": "Melvor-Compass-Setup-${version}.${ext}",
+      "shortcutName": "Melvor Compass",
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "runAfterFinish": true,
+      "deleteAppDataOnUninstall": false
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "miguelaguiar01",
+        "repo": "melvor2-compass",
+        "releaseType": "draft"
+      }
+    ]
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.11"
   }
 }

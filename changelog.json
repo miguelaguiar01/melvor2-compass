@@ -1,5 +1,14 @@
 [
   {
+    "version": "0.3.0",
+    "date": "2026-12-14",
+    "title": "First release",
+    "changes": [
+      "Download Melvor Compass from GitHub: an installer that keeps itself up to date, or a portable exe.",
+      "Settings › Check for updates: on by default, and the only time the app goes online."
+    ]
+  },
+  {
     "version": "0.2.4",
     "date": "2026-12-14",
     "title": "A new name",

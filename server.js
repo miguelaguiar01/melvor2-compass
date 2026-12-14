@@ -775,7 +775,9 @@ refresh().finally(() => readSaveInfo().catch(() => {}));
 
 // ---- settings: what a change does right away ----
 // hooks main.js fills in (they need Electron): open a folder, start with Windows, keep running in the tray
-const hooks = { openPath: null, onSettings: null };
+const hooks = { openPath: null, onSettings: null, checkUpdate: null, installUpdate: null };
+// new versions (main.js fills it in): {state: "checking" | "none" | "downloading" | "ready" | "available" | "error", version, url, msg, at}
+let appUpdate = null;
 // planner threads restart (the env they start with changes): the plans on screen stay, marked as updating
 function restartWorkers() {
   for (const w of [agWorker, rtWorker, cpWorker]) try { w?.terminate(); } catch {}
@@ -806,6 +808,8 @@ const ACTIONS = {
   rereadGame: () => { setTimeout(() => { try { fs.rmSync(path.join(dataDir(), "cache", "MelvorBase.stamp"), { force: true }); gameStamp = null; badStamp = null; lastStampCheck = 0; checkGameUpdate(); } catch (e) { noteErr("game data", e); } }, 50); return {}; },
   openData: () => { if (!hooks.openPath) throw new Error("only in the app"); hooks.openPath(dataDir()); return {}; },
   openSaves: () => { if (!hooks.openPath) throw new Error("only in the app"); hooks.openPath(SAVE_ROOT); return {}; },
+  checkUpdate: () => { if (!hooks.checkUpdate) throw new Error("only in the app"); hooks.checkUpdate(); return {}; },
+  installUpdate: () => { if (!hooks.installUpdate) throw new Error("only in the app"); setTimeout(() => hooks.installUpdate(), 200); return {}; },
 };
 // a change must come from this app's own page: JSON with our header (a plain form on another site can send neither,
 // and a script on another site is stopped by the browser before it can), and no other site's Origin
@@ -849,7 +853,7 @@ const web = http.createServer((req, res) => {
   }
   if (req.url.startsWith("/api/state")) {
     res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" });
-    return res.end(JSON.stringify({ ...state, lastError: lastErr?.msg || null, problem: lastErr, app: APP, game: gameInfo && { ...gameInfo, save: saveFormat, dataWarning }, settings, saves: savesList() }));
+    return res.end(JSON.stringify({ ...state, lastError: lastErr?.msg || null, problem: lastErr, app: { ...APP, update: appUpdate }, game: gameInfo && { ...gameInfo, save: saveFormat, dataWarning }, settings, saves: savesList() }));
   }
   if (req.url === "/api/report") {
     const det = REPORT.details({ state, app: APP, game: gameInfo && { ...gameInfo, save: saveFormat, dataWarning }, problem: lastErr, stack: lastErr ? lastStack : null, settings, saves: savesList().list || [] });
@@ -878,6 +882,7 @@ module.exports.settings = () => settings;
 module.exports.setSettings = setSettings;
 module.exports.saves = savesList;
 module.exports.hooks = hooks;
+module.exports.setUpdate = (u) => { appUpdate = u ? { ...u, at: Date.now() } : null; };
 module.exports.act = (what) => ACTIONS[what]?.();
 module.exports.ready = new Promise((resolve, reject) => {
   let tries = 0;

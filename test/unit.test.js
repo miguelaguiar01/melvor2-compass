@@ -748,7 +748,7 @@ test("settings: defaults, a damaged or missing file, and saving", () => {
 test("settings: every toggle flips, and bad values fall back", () => {
   const SET = require(path.join(ROOT, "settings")), D = SET.DEFAULTS;
   // each on/off switch on the page
-  const toggles = { look: ["shortLists", "shortNumbers"], plan: ["shop", "combat", "careful"], alerts: ["on", "level", "rank", "step", "mats", "idle", "quiet"], app: ["startWithWindows", "keepRunning", "lessCpu"] };
+  const toggles = { look: ["shortLists", "shortNumbers"], plan: ["shop", "combat", "careful"], alerts: ["on", "level", "rank", "step", "mats", "idle", "quiet"], app: ["startWithWindows", "keepRunning", "lessCpu", "autoUpdate"] };
   for (const [g, keys] of Object.entries(toggles)) for (const k of keys) {
     const flipped = SET.merge(D, { [g]: { [k]: !D[g][k] } });
     assert.equal(flipped[g][k], !D[g][k], `${g}.${k} flips`);

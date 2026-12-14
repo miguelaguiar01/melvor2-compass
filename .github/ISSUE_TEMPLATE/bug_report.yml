@@ -1,0 +1,43 @@
+name: Report a problem
+description: Something is wrong, missing or hard to use in Melvor Compass.
+title: "Problem: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time. The easiest way to fill this in is **Report a problem** in the app (About, Settings or the tray menu): it adds the app details for you.
+        Reports are public, so don't paste anything private.
+  - type: textarea
+    id: what
+    attributes:
+      label: What went wrong?
+      description: What happened, and where in the app. You can paste a screenshot here.
+      placeholder: "The Plan says Woodcutting 71 → 80 takes 4 h, but…"
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+      description: If a number looks wrong, what does the game show?
+    validations:
+      required: false
+  - type: textarea
+    id: steps
+    attributes:
+      label: How to make it happen again
+      description: Only if you know. A few steps is plenty.
+      placeholder: |
+        1. Open Combat › Magic
+        2. …
+    validations:
+      required: false
+  - type: textarea
+    id: details
+    attributes:
+      label: App details
+      description: Filled in by the app. If you came here directly, the version is on the About page.
+      render: text
+    validations:
+      required: false

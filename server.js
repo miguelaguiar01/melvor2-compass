@@ -25,6 +25,7 @@ const HISTORY = path.join(dataDir(), "history.jsonl");
 // your settings (settings.js): the Settings page changes them through POST /api/settings; main.js reads them for the
 // tray and Windows start-up (exports.settings / exports.setSettings / exports.hooks)
 const SET = require("./settings");
+const REPORT = require("./report");
 const SETTINGS_FILE = path.join(dataDir(), "settings.json");
 let settings = SET.load(SETTINGS_FILE);
 // "Use less CPU": planner threads only (no helpers). An env value set by hand always wins.
@@ -163,8 +164,9 @@ let snapshots = [], histChar = null; // {t, c: save id, xp:{skill:xp}}
 let state = { status: "starting" };
 // the last problem, kept outside `state` (which is rebuilt on every refresh) and served with it; a refresh that reads the
 // save clears it again, so it only shows while something is still wrong
-let lastErr = null, saveFails = 0, badStamp = null;
-const noteErr = (where, e) => { lastErr = { where, msg: String(e?.message || e).split("\n")[0], at: Date.now() }; console.error(where + ":", e?.stack || e); };
+let lastErr = null, lastStack = null, saveFails = 0, badStamp = null;
+// lastStack goes only into a bug report (Report a problem), never into the state
+const noteErr = (where, e) => { lastErr = { where, msg: String(e?.message || e).split("\n")[0], at: Date.now() }; lastStack = e?.stack ? String(e.stack) : null; console.error(where + ":", e?.stack || e); };
 // a planner that fails keeps its last good plan (marked `failed`), so one bad re-plan never wipes the page
 const keepOk = (prev, err, key) => prev?.status === "ok" ? { ...prev, computing: false, key: key ?? prev.key, failed: { error: String(err), at: Date.now() } } : { status: "error", key: key ?? null, error: String(err), at: Date.now() };
 
@@ -814,7 +816,7 @@ function readJson(req, cb) {
   req.on("data", (c) => { n += c.length; if (n > 65536) { req.destroy(); return; } parts.push(c); });
   req.on("end", () => { let v; try { v = JSON.parse(Buffer.concat(parts).toString("utf8") || "{}"); } catch { return cb(null); } cb(v && typeof v === "object" && !Array.isArray(v) ? v : null); });
 }
-const sendJson = (res, code, v) => { res.writeHead(code, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify(v)); };
+const sendJson = (res, code, v) => { res.writeHead(code, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" }); res.end(JSON.stringify(v)); };
 
 // Only this app's own page may talk to the server: a web page in a normal browser could otherwise reach
 // 127.0.0.1 through a DNS name pointed at it (DNS rebinding) and read your save data. Its Host header gives it away.
@@ -849,6 +851,10 @@ const web = http.createServer((req, res) => {
     res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" });
     return res.end(JSON.stringify({ ...state, lastError: lastErr?.msg || null, problem: lastErr, app: APP, game: gameInfo && { ...gameInfo, save: saveFormat, dataWarning }, settings, saves: savesList() }));
   }
+  if (req.url === "/api/report") {
+    const det = REPORT.details({ state, app: APP, game: gameInfo && { ...gameInfo, save: saveFormat, dataWarning }, problem: lastErr, stack: lastErr ? lastStack : null, settings, saves: savesList().list || [] });
+    return sendJson(res, 200, { repo: REPORT.REPO, details: det });
+  }
   if (req.url === "/api/settings" || req.url === "/api/do") {
     if (req.method === "GET" && req.url === "/api/settings") return sendJson(res, 200, { settings });
     if (!postOk(req)) return sendJson(res, 403, { error: "Only the app's own page can change settings." });
@@ -861,7 +867,7 @@ const web = http.createServer((req, res) => {
     });
   }
   // read fresh each time (so an edit shows on reload); if the file can't be read, the last good copy keeps the app working
-  try { pageHtml = fs.readFileSync(path.join(__dirname, "dashboard.html")); } catch (e) { noteErr("page", e); if (!pageHtml) { res.writeHead(500, { "content-type": "text/plain; charset=utf-8" }); return res.end("Melvor Planner's page is missing. Close the app and start it again."); } }
+  try { pageHtml = fs.readFileSync(path.join(__dirname, "dashboard.html")); } catch (e) { noteErr("page", e); if (!pageHtml) { res.writeHead(500, { "content-type": "text/plain; charset=utf-8" }); return res.end("Melvor Compass's page is missing. Close the app and start it again."); } }
   res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-cache", "content-security-policy": CSP, "x-frame-options": "DENY", "referrer-policy": "no-referrer" });
   res.end(pageHtml);
 });

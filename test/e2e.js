@@ -90,6 +90,14 @@ async function run() {
     const H = s.history || [];
     if (!H.some((h) => h.xp?.Woodcutting === 1)) problems.push("history: this character's older line was lost (a damaged line stopped the loading?)");
     if (H.some((h) => h.xp?.Woodcutting === 999999999)) problems.push("history: another character's line shows up");
+    // Report a problem: the details carry the versions, and nothing personal (reports are public)
+    const rp = await get(srv.port, "/api/report"); let rj = null; try { rj = JSON.parse(rp.body); } catch {}
+    if (rp.status !== 200 || !rj?.details || !/^https:\/\/github\.com\//.test(rj.repo || "")) problems.push("report: /api/report gave " + rp.status);
+    else {
+      if (!rj.details.includes("Melvor Compass " + s.app.version)) problems.push("report: the app version is missing");
+      const leaks = [os.homedir(), ROOT, srv.data, s.char, ...(s.saves?.list || []).map((x) => x.name).filter((n) => n && n.length >= 3)].filter((x) => x && rj.details.toLowerCase().includes(String(x).toLowerCase()));
+      if (leaks.length) problems.push("report: personal details leak into it: " + leaks.join(", "));
+    }
     // the pages: every page at 290 px and 1280 px (skip with --no-ui)
     if (!args.has("--no-ui")) for (const p of await uiCheck(srv.port)) problems.push(p);
     const snap = normalize(s);

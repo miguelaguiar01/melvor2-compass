@@ -712,6 +712,24 @@ test("page: a skill step's gather rows count your bank once, in Plan order", () 
 });
 
 // ---------- Settings (settings.js): every switch on the Settings page goes through merge, so bad input can't get in ----------
+test("report: versions and what failed, with paths, ids, emails and character names taken out", () => {
+  const R = require(path.join(ROOT, "report"));
+  const home = "C:\\Users\\Miguel", app = home + "\\Documents\\Melvor Compass";
+  const t = R.details({
+    home, appDir: app, osName: "Windows", osRelease: "10.0.26300", arch: "x64", electron: "45.6.1",
+    state: { status: "ok", routes: { status: "ok" }, master: { status: "ok", failed: { error: "Error: boom\n    at f (" + app + "\\routes.js:12:3)\n    at g (" + home + "\\x.js:1:1)" } }, combatPlan: { status: "error", error: "bad" }, agility: { status: "waiting" } },
+    app: { version: "9.9.9" }, game: { version: "0.11.8.0", build: "123", save: { version: 34, known: 33, ok: false } },
+    problem: { where: "save", msg: "cut short in save_cf958e80-9a85-4ad4-af29-5a968a3fbc7b of pZz at D:\\Users\\Someone\\steam\\76561198000000000\\saves", at: 0 },
+    stack: "Error: x\n    at y (c:/users/miguel/Documents/Melvor Compass/server.js:5)\n mail a.b+c@mail.example.com · Testing",
+    settings: { plan: { shop: false, keepGold: 5, combat: true, skipStyles: ["Magic"], careful: true }, app: { lessCpu: true } },
+    saves: [{ name: "pZz" }, { name: "Test" }, { name: "Al" }],
+  }, 600000);
+  for (const want of ["Melvor Compass 9.9.9 · Windows 10.0.26300 (x64) · Electron 45.6.1", "Melvor Idle 2 0.11.8 · Steam build 123 · save format 34 (built for 33)",
+    "plan order ok (failed)", "combat plan error", "shop off · keep 5 GP · combat on (skip Magic)", "less CPU", "Problem (10 min ago): save:", "combat plan failed: bad",
+    "<app>\\routes.js:12:3", "~\\x.js", "<app>/server.js", "save_<id>", "<character>", "<steam id>", "D:\\Users\\<user>", "<email>", "Testing"]) assert.ok(t.includes(want), want + "\n" + t);
+  for (const leak of ["Miguel", "miguel", "pZz", "cf958e80", "76561198000000000", "Someone", "a.b+c@"]) assert.ok(!t.includes(leak), leak + " leaked\n" + t);
+});
+
 test("settings: defaults, a damaged or missing file, and saving", () => {
   const SET = require(path.join(ROOT, "settings")), dir = tmp("set"), f = path.join(dir, "settings.json");
   const d = SET.load(f);

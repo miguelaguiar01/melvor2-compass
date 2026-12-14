@@ -11,7 +11,7 @@ app.disableHardwareAcceleration();
 
 const PAGES = ["#/plan", "#/", "#/skills", "#/skill/Woodcutting", "#/skill/Fishing", "#/skill/Hunting", "#/guild", "#/quests",
   ...["Melee", "Ranged", "Magic", "Slayer", "Prayer", "Guild"].map((t) => "#/combat|" + t),
-  "#/farming", "#/ranching", "#/upgrades", "#/routes", "#/routes/Woodcutting", "#/routes/Agility", "#/away", "#/settings", "#/about"];
+  "#/farming", "#/ranching", "#/upgrades", "#/routes", "#/routes/Woodcutting", "#/routes/Agility", "#/away", "#/settings", "#/about", "#/report"];
 
 // runs in the page: draw one page, open every fold, measure
 const probe = (page) => `(async () => {

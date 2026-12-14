@@ -158,6 +158,7 @@ function trayMenu() {
     { label: "Go to", submenu: [go("Plan", "#/plan"), go("Quests", "#/quests"), go("Guild", "#/guild"), go("Combat", "#/combat"), go("Settings", "#/settings")] },
     { label: "Alerts", type: "checkbox", checked: st.alerts.on, click: (m) => srv.setSettings({ alerts: { on: m.checked } }) },
     { type: "separator" },
+    { label: "Report a problem", click: () => showWin("#/report") },
     { label: "Quit", click: () => { quitting = true; app.quit(); } },
   ]);
 }

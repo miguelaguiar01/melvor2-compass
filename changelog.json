@@ -5,6 +5,7 @@
     "title": "A new name",
     "changes": [
       "Melvor Planner is now Melvor Compass.",
+      "Report a problem from the app (About, Settings or the tray): it fills in a GitHub issue for you.",
       "The bar showing what you're doing is back on the Plan page.",
       "Search finds settings and characters too.",
       "Clearer Farming and Ranching tips, and tables that fit narrow windows."

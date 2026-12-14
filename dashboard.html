@@ -902,6 +902,12 @@
   footer.legal a { color: var(--text-secondary); text-decoration: underline; }
   .about p { margin: 0 0 12px; line-height: 1.55; max-width: 70ch; }
   .about p:last-child { margin-bottom: 0; }
+  /* Report a problem */
+  .rp { display: flex; flex-direction: column; gap: 10px; }
+  .rp-l { font-weight: 600; }
+  .rp textarea { width: 100%; box-sizing: border-box; min-height: 120px; resize: vertical; background: var(--bg-inset); border: 1px solid var(--border-strong); color: var(--text-primary); border-radius: var(--r-md); padding: 8px 10px; font: inherit; line-height: 1.45; color-scheme: dark light; }
+  .rp .sbtns { padding: 0; border: 0; }
+  .rp-det { margin: 0; padding: 10px 12px; background: var(--bg-inset); border-radius: var(--r-md); font-size: 12px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 320px; overflow-y: auto; }
   .about a { color: var(--accent-link); }
   .pv-more { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; background: none; border: 0; border-top: 1px solid var(--border-default); color: var(--accent-link); font: inherit; font-size: 14px; font-weight: 600; padding: 12px 4px; cursor: pointer; text-align: left; }
   .pv-more .tiny { font-weight: 400; }
@@ -1401,10 +1407,11 @@ function render() {
   // the More sheet and the character list close when you go to another page, not on every live redraw
   if (render.at !== location.hash) { render.at = location.hash; document.body.classList.remove("sheet", "who-open"); }
   document.body.dataset.page = r.page || "plan"; // pages style themselves by this
+  if (r.page !== "report") RP.from = location.hash || "#/";
   const v = document.getElementById("view");
   let html;
   try {
-    html = r.page === "skills" ? viewSkills() : r.page === "skill" ? viewSkill(r.arg) : r.page === "guild" ? viewGuild() : r.page === "combat" ? viewCombat() : r.page === "agility" ? viewAgility() : r.page === "upgrades" ? viewUpgrades() : r.page === "farming" ? viewFarming() : r.page === "ranching" ? viewRanching() : r.page === "routes" ? viewRoutes(r.arg) : r.page === "away" ? viewAway() : r.page === "quests" ? viewQuests() : r.page === "about" ? viewAbout() : r.page === "settings" ? viewSettings() : viewPlan(r.page === "plan" ? r.arg : null);
+    html = r.page === "skills" ? viewSkills() : r.page === "skill" ? viewSkill(r.arg) : r.page === "guild" ? viewGuild() : r.page === "combat" ? viewCombat() : r.page === "agility" ? viewAgility() : r.page === "upgrades" ? viewUpgrades() : r.page === "farming" ? viewFarming() : r.page === "ranching" ? viewRanching() : r.page === "routes" ? viewRoutes(r.arg) : r.page === "away" ? viewAway() : r.page === "quests" ? viewQuests() : r.page === "about" ? viewAbout() : r.page === "report" ? viewReport() : r.page === "settings" ? viewSettings() : viewPlan(r.page === "plan" ? r.arg : null);
     html += LEGAL_FOOT;
   } catch (e) { html = `<div class="card pad err">Couldn't draw this page: ${esc(e.message)}</div>`; console.error(e); }
   // wide tables keep where you scrolled them to (the page is redrawn every few seconds)
@@ -1433,7 +1440,7 @@ const srNorm = (t) => String(t || "").toLowerCase().normalize("NFD").replace(/[�
 function srIndex() {
   if (srIndex.m && srIndex.at === S.updatedAt) return srIndex.m;
   const L = [];
-  const pages = [["Plan", "#/plan"], ["Skills", "#/skills"], ["Combat", "#/combat"], ["Guild", "#/guild"], ["Quests", "#/quests"], ["Farming", "#/farming"], ["Ranching", "#/ranching"], ["Upgrades", "#/upgrades"], ["Overnight", "#/away"], ["Settings", "#/settings"], ["All routes", "#/routes"], ["About", "#/about"]];
+  const pages = [["Plan", "#/plan"], ["Skills", "#/skills"], ["Combat", "#/combat"], ["Guild", "#/guild"], ["Quests", "#/quests"], ["Farming", "#/farming"], ["Ranching", "#/ranching"], ["Upgrades", "#/upgrades"], ["Overnight", "#/away"], ["Settings", "#/settings"], ["All routes", "#/routes"], ["About", "#/about"], ["Report a problem", "#/report"]];
   for (const [t, h] of pages) L.push({ kind: "Page", t, href: h });
   for (const k of S.skills || []) L.push({ kind: "Skill", t: k.name, d: `level ${k.level}`, icon: k.icon, href: skHref(k.name) });
   const CK = S.master?.status === "ok" ? buildChecklist() : null;
@@ -3252,7 +3259,8 @@ function problemHtml() {
   const failed = Object.keys(PLAN_NAMES).filter((k) => S?.[k]?.failed);
   if (failed.length) out.push(`The ${failed.map((k) => PLAN_NAMES[k]).join(" and ")} couldn't be updated with your latest save (${first(S[failed[0]].failed.error)}). You're seeing the last good one; it tries again when your levels or gear change.`);
   if (S?.game?.dataWarning) out.push(`The app couldn't read the game's own data (${first(S.game.dataWarning)}), so it's using the copy from before. Anything new in the game may be missing until that's fixed.`);
-  return out.map((h) => note("bad", h)).join("");
+  const rp = route().page === "report" ? "" : ` <a class="more" href="#/report">Report this ›</a>`;
+  return out.map((h) => note("bad", h + rp)).join("");
 }
 function newsHtml() {
   const out = [], A = S?.app, G = S?.game;
@@ -3312,7 +3320,7 @@ function viewSettings() {
     [`<div class="opts" role="radiogroup" aria-label="Character">${opt(!C.char, null, "Follow the game", "Plans whichever save you played last", tagH("Default", "doing"))}${L.map((s) => opt(C.char === s.id, s.id, saveFull(s, L), [s.level ? "Total level " + fmt(s.level) : "", s.skill ? (s.action ? s.skill + ": " + pretty(s.action) : s.skill) : "", "saved " + agoTxt(s.at)].filter(Boolean).join(" · "), (playingNow(s) ? tagH("Playing now", "done") : "") + (s.current ? tagH("Planned", "doing") : ""), s.skill ? skillIcon(s.skill) : null)).join("")}</div>`,
       S.saves?.pinMissing ? note("warn", "The save you picked isn't there any more, so the app follows the game.") : ""],
     `<div class="sfoot"><span class="tiny">Looking in ${esc(S.saves?.where || "")}</span><button type="button" class="lnk" onclick="doAct('openSaves')">Open folder ›</button></div>`,
-    `<button type="button" class="btn pri" onclick="doAct('rescan', ['Looked for saves', 'The list is up to date.'])">↻ Look for saves again</button>`);
+    `<button type="button" class="btn primary" onclick="doAct('rescan', ['Looked for saves', 'The list is up to date.'])">↻ Look for saves again</button>`);
   const look = card("Look", "", [
     row("Theme", "", seg("look.theme", C.look.theme, [["system", "System"], ["light", "Light"], ["dark", "Dark"]])),
     row("Text size", "Large is easier to read in a narrow window", seg("look.textSize", C.look.textSize, [["normal", "Normal"], ["large", "Large"]])),
@@ -3342,8 +3350,46 @@ function viewSettings() {
     row("Start with Windows", "", tg("app.startWithWindows", C.app.startWithWindows, "Start with Windows")),
     row("Keep running when closed", "Sits in the taskbar tray for alerts and quick switching", tg("app.keepRunning", C.app.keepRunning, "Keep running when closed")),
     row("Use less CPU", "One thread only: plans take longer, the PC stays quicker", tg("app.lessCpu", C.app.lessCpu, "Use less CPU")),
-  ], `<div class="sbtns"><button type="button" class="btn" onclick="doAct('clearPlans', ['Saved plans cleared', 'The app is working everything out again.'])">Clear saved plans</button><button type="button" class="btn" onclick="doAct('rereadGame', ['Reading the game data again', 'This takes a minute. The plan updates after.'])">Read game data again</button><button type="button" class="btn" onclick="doAct('openData')">Open data folder</button></div><div class="sfoot"><span class="tiny">Version ${esc(S.app?.version || "")}</span><a class="more" href="#/about">About ›</a></div>`);
+  ], `<div class="sbtns"><button type="button" class="btn" onclick="doAct('clearPlans', ['Saved plans cleared', 'The app is working everything out again.'])">Clear saved plans</button><button type="button" class="btn" onclick="doAct('rereadGame', ['Reading the game data again', 'This takes a minute. The plan updates after.'])">Read game data again</button><button type="button" class="btn" onclick="doAct('openData')">Open data folder</button></div><div class="sfoot"><span class="tiny">Version ${esc(S.app?.version || "")}</span><span><a class="more" href="#/report">Report a problem ›</a> · <a class="more" href="#/about">About ›</a></span></div>`);
   return ph("Settings", "Saved on this PC. Changes apply at once.") + `<div class="sec">${chars}</div><div class="sgrid"><div class="scol">${look}${plan}</div><div class="scol">${alerts}${time}${app}</div></div>`;
+}
+// ---------- Report a problem (#/report): a GitHub issue filled in with the app's details ----------
+// The details come from the server (/api/report) with paths, ids and character names taken out. Your own words stay in
+// RP.what, so a redraw never wipes them.
+const RP = { det: null, repo: null, at: 0, busy: false, what: "", from: "" };
+async function rpLoad() {
+  if (RP.busy || (RP.det && Date.now() - RP.at < 30000)) return;
+  RP.busy = true;
+  try { const r = await (await fetch("/api/report", { cache: "no-store" })).json(); RP.det = r.details; RP.repo = r.repo; RP.at = Date.now(); } catch {}
+  RP.busy = false;
+  if (route().page === "report" && !document.activeElement?.matches?.("#rp-what")) render();
+}
+const rpText = () => (RP.from ? "Page: " + RP.from + "\n" : "") + (RP.det || "");
+function rpUrl() {
+  const what = RP.what.trim(), first = what.split("\n")[0].slice(0, 70);
+  const q = (det) => `${RP.repo}/issues/new?template=bug_report.yml&title=${encodeURIComponent("Problem: " + first)}&what=${encodeURIComponent(what)}&details=${encodeURIComponent(det)}`;
+  // GitHub refuses very long links: cut the details first (Copy report always has all of it)
+  let det = rpText(), u = q(det);
+  while (u.length > 7500 && det.length > 200) { det = det.slice(0, Math.floor(det.length * 0.8)) + "\n… (cut: use Copy report in the app for the rest)"; u = q(det); }
+  return u;
+}
+function rpOpen() { if (!RP.repo) return; window.open(rpUrl(), "_blank", "noopener"); toast("Opened GitHub", "Check the report there and press Submit.", "good"); }
+async function rpCopy() {
+  const t = (RP.what.trim() ? RP.what.trim() + "\n\n" : "") + "App details\n" + rpText();
+  try { await navigator.clipboard.writeText(t); toast("Report copied", "Paste it into a GitHub issue or anywhere else.", "good"); }
+  catch { toast("Couldn't copy", "Select the details on this page and copy them by hand.", "bad"); }
+}
+function viewReport() {
+  rpLoad();
+  const ok = !!RP.det;
+  return ph("Report a problem", "Something wrong, missing or hard to use? Report it on GitHub.") + `<div class="sec"><div class="card pad rp">
+    <label class="rp-l" for="rp-what">What went wrong?</label>
+    <textarea id="rp-what" rows="5" maxlength="3000" placeholder="What happened and where. If a number looks wrong, say which one and what the game shows." oninput="RP.what = this.value">${esc(RP.what)}</textarea>
+    <div class="sbtns"><button type="button" class="btn primary" onclick="rpOpen()"${ok ? "" : " disabled"}>Open on GitHub</button><button type="button" class="btn" onclick="rpCopy()"${ok ? "" : " disabled"}>Copy report</button></div>
+    <div class="tiny">You need a free GitHub account. Nothing is sent until you press Submit there, where you can also add a screenshot. Reports are public.</div>
+  </div></div>
+  <div class="sec"><div class="card pad rp"><h2>Added to your report</h2><div class="sub">Versions and anything that went wrong in the app. No save, character names or folder paths.</div>
+    <pre class="rp-det">${ok ? esc(rpText()) : "Getting the details…"}</pre></div></div>`;
 }
 function viewAbout() {
   return ph("About Melvor Compass", "A free, unofficial companion for Melvor Idle 2.") + `<div class="card pad about">
@@ -3351,6 +3397,7 @@ function viewAbout() {
     <p>Melvor Idle 2: A RuneScape Adventure, and its names, icons, artwork and game data, are © Games by Malcs PTY LTD. MELVOR IDLE is a trademark of Games by Malcs PTY LTD. RuneScape and Jagex are trademarks of Jagex Limited. All other rights reserved by their respective owners.</p>
     <p>Game images and data are read from <b>your own installed copy</b> of the game while the app runs. They are not included in or distributed with this app. Your save file is only ever read, never changed.</p>
     <p>Get the game on <a href="https://store.steampowered.com/app/3218350/Melvor_Idle_2/" target="_blank" rel="noopener">Steam</a>.</p>
+    <p>Melvor Compass is free software under the GPL-3.0 licence. The code is on <a href="https://github.com/miguelaguiar01/melvor2-compass" target="_blank" rel="noopener">GitHub</a>. Found a problem? <a href="#/report">Report it</a>.</p>
     <p class="tiny">The app's font is Barlow, © 2017 The Barlow Project Authors, used under the SIL Open Font License 1.1.</p>
     <details class="fold" data-k="about-ofl" ontoggle="if (this.open && !this.dataset.got) { this.dataset.got = 1; fetch('/fonts/OFL.txt').then((r) => r.text()).then((x) => { this.querySelector('pre').textContent = x; }); }"><summary>Font licence</summary><pre class="tiny" style="white-space:pre-wrap;overflow-wrap:anywhere">Loading…</pre></details>
   </div>
@@ -4576,7 +4623,7 @@ let lastUpdate = 0;
 async function tick() {
   try {
     const s = await (await fetch("/api/state", { cache: "no-store" })).json();
-    if (s.status === "starting" && !S && s.lastError) document.getElementById("view").innerHTML = `<div class="card pad"><h2>Can't read your save yet</h2><p>${esc(s.lastError)}</p><p class="tiny">The planner tries again every few seconds. If this stays, the save may be from a newer game version than this planner knows.</p></div>`;
+    if (s.status === "starting" && !S && s.lastError) document.getElementById("view").innerHTML = `<div class="card pad"><h2>Can't read your save yet</h2><p>${esc(s.lastError)}</p><p class="tiny">The app tries again every few seconds. If this stays, the save may be from a newer game version than this app knows.</p></div>`;
     if (s.status === "nosave" && !S) document.getElementById("view").innerHTML = `<div class="card pad"><h2>No save yet</h2><p>${esc(s.message)}</p><p class="tiny">Looking in ${esc(s.where || "")}</p></div>`;
     if (s.status !== "ok") { document.getElementById("status").innerHTML = `<span class="dot stale"></span><span class="txt">${esc(s.lastError ? "Save error" : "Waiting…")}</span>`; document.getElementById("status").title = s.lastError ? "Error reading the save: " + s.lastError : "Waiting for the game to write a save"; return; }
     S = s; noteSeen(); setStatus(); gotSettings(s.settings); migrateOld(); drawWho();

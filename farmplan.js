@@ -368,7 +368,9 @@ function farmPlan({ O, components, BON, levelOf, bank, models = [] }) {
   const autoCost = plotRows.filter((x) => x.owned && x.state !== "empty" && x.wineHr > 0);
   const autoGp = autoCost.reduce((a, x) => a + x.wineHr * wineGp, 0), handGp = autoCost.reduce((a, x) => a + (x.manualHr || 0), 0);
   if (autoGp > 0 && handGp > 0 && autoGp > handGp) tips.push({ kind: "info", icon: icon(WINE), title: "Harvest by hand", sub: `Wine costs more than crops earn: ${K(autoGp)} GP/hr Wine vs ${K(handGp)} GP/hr by hand` });
-  if (wineHr > 0 && winHave / wineHr < 24) tips.push({ kind: winHave / wineHr < 8 ? "bad" : "warn", icon: icon(WINE), title: "Get more Wine", sub: `runs out in ${(winHave / wineHr).toFixed(0)} h · ${wineHr.toFixed(1)} Wine/hr for automation` });
+  // when harvesting by hand pays better, running out of Wine is no loss (the tip above says to harvest by hand)
+  const handWins = autoGp > 0 && handGp > 0 && autoGp > handGp;
+  if (!handWins && wineHr > 0 && winHave / wineHr < 24) tips.push({ kind: winHave / wineHr < 8 ? "bad" : "warn", icon: icon(WINE), title: "Get more Wine", sub: `runs out in ${(winHave / wineHr).toFixed(0)} h · ${wineHr.toFixed(1)} Wine/hr for automation` });
   for (const c of categories) for (const r of c.rows.filter((y) => y.growing && y.seedHours === 0)) tips.push({ kind: "bad", icon: icon(r.seeds[0]?.id), title: `Get ${r.seeds[0]?.name || "seeds"}`, sub: `none left: ${r.name} won't replant${src(r) ? " · " + src(r) : ""}` });
   for (const c of categories) for (const r of c.rows.filter((y) => y.growing && y.seedHours > 0 && y.seedHours < 24)) tips.push({ kind: r.seedHours < 8 ? "warn" : "info", icon: icon(r.seeds[0]?.id), title: `Get more ${r.seeds[0]?.name}`, sub: `lasts ${r.seedHours.toFixed(0)} h · ${c.owned} ${c.name.toLowerCase()} plot${c.owned > 1 ? "s" : ""}` });
 
@@ -383,7 +385,7 @@ function farmPlan({ O, components, BON, levelOf, bank, models = [] }) {
     mill,
     level, xp: comp.Experience || 0, tick, plots: plotRows, owned, categories, compostTable, waterTable, buy, tips,
     totals: { nowXp: nowXp + millNow, millXp: millNow, millBest, nowGp, bestXpHr: bestXpHr + millBest, bestGpHr, wineHr, wine: winHave, wineGp, plotsOwned: plotRows.filter((x) => x.owned).length, plotsTotal: plotRows.length },
-    note: "Plots are read from your save. Rates use the game's own rules for grow time, yield, pests and disease. They assume each plot is replanted as soon as it's harvested. Net GP/hr is the harvest's sell value minus seeds, compost and Wine.",
+    note: "Plots are read from your save, with the game's own rules for grow time, yield, pests and disease. Rates assume each plot is replanted as soon as it's harvested. Net GP/hr is what the harvest sells for, minus seeds, compost and Wine.",
   };
 }
 

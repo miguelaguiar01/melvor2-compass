@@ -7,7 +7,8 @@ const zlib = require("zlib");
 // and keep everything produced before the "unexpected end of file" error.
 function brotliLenient(buf) {
   return new Promise((resolve, reject) => {
-    const d = zlib.createBrotliDecompress();
+    // a real save unpacks to ~2 MB: stop at 256 MB so a broken or hostile file can't fill the memory
+    const d = zlib.createBrotliDecompress({ maxOutputLength: 256 << 20 });
     const chunks = [];
     d.on("data", (c) => chunks.push(c));
     d.on("error", (e) => (chunks.length ? resolve(Buffer.concat(chunks)) : reject(e)));
@@ -43,7 +44,7 @@ function tryRecord(b, start, end, depth) {
   try {
     for (let i = 0; i < n; i++) {
       const key = r.str();
-      if (!key || key.length > 200 || !KEY_RE.test(key)) return null;
+      if (!key || key.length > 200 || !KEY_RE.test(key) || key === "__proto__") return null;
       const size = r.i32();
       if (size < 0 || r.p + size > end) return null;
       out[key] = decodeValue(b, r.p, r.p + size, depth + 1);
@@ -160,7 +161,18 @@ function rawNums(raw) {
   return o;
 }
 
+// Each byte range is decoded once per save (`seen`): a record that fails on its last bytes is retried as a list of
+// records, and without this every level of nesting doubled the work (a crafted save of a few hundred bytes could hang
+// the app). Past 64 levels a value stays raw: real saves nest under 10.
+let seen = new Map();
 function decodeValue(b, start, end, depth) {
+  const k = start * 4294967296 + end;
+  if (seen.has(k)) return seen.get(k);
+  const v = depth > 64 ? { _raw: b.subarray(start, end).toString("hex") } : decodeValue1(b, start, end, depth);
+  seen.set(k, v);
+  return v;
+}
+function decodeValue1(b, start, end, depth) {
   const len = end - start;
   const rec = len >= 4 ? tryRecord(b, start, end, depth) : null;
   if (rec) return rec;
@@ -204,6 +216,7 @@ async function parseSave(path) {
   const count = r.i32();
   if (count <= 0 || count > 10000) throw new Error("save looks damaged (" + count + " components)");
   const comps = {};
+  seen = new Map();
   for (let i = 0; i < count; i++) {
     const name = r.str();
     const size = r.i32();
@@ -213,6 +226,7 @@ async function parseSave(path) {
     comps[name] = wornFirst(decodeValue(b, r.p, r.p + size, 0));
     r.p += size;
   }
+  seen = new Map();
   return { header: headerInfo(b, start), who: whoOf(b), version: b.readInt32LE(0), components: comps }; // version: the save format (this decoder knows 33)
 }
 

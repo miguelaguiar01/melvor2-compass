@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Melvor Compass</title>
 <style>
-  :root { color-scheme: light; --bg-app: #F6F6FB; --bg-panel: #FDFDFF; --bg-inset: #ECECF1; --bg-hover: #ECECF1; --border-default: #D3D4D9; --border-strong: #BABABF; --text-primary: #121216; --text-secondary: #4A4A4E; --text-muted: #636367; --text-onAccent: #FDFDFF; --accent-ribbon: #076A75; --accent-link: #076A75; --accent-focus: #009EAF; --action-start: #0C711F; --action-startHover: #015814; --action-stop: #B00A1D; --action-stopHover: #880B16; --action-secondary: #ECECF1; --status-done: #0C711F; --status-doing: #076A75; --status-warn: #815208; --status-blocked: #B00A1D; --status-doneSoft: #E1FFE1; --status-doingSoft: #E1FBFF; --status-warnSoft: #FFF3E6; --status-blockedSoft: #FFF2F0; --bar-track: #E0E1E6; --bar-xp: #2D74CA; --bar-guild: #8459C3; --bar-hp: #CC3336; --bar-done: #118D29; --value-xp: #0E5CAF; --value-gp: #725A09; --value-guild: #6D41A9; --page: var(--bg-app); --card: var(--bg-panel); --ink: var(--text-primary); --ink2: var(--text-secondary); --ink3: var(--text-muted); --line: var(--border-default); --hover: var(--bg-hover); --track: var(--bar-track); --accent: var(--status-doing); --accent-ink: var(--accent-link); --accent-soft: var(--status-doingSoft); --good: var(--status-done); --good-ink: var(--status-done); --good-soft: var(--status-doneSoft); --warn: var(--status-warn); --warn-ink: var(--status-warn); --warn-soft: var(--status-warnSoft); --bad: var(--status-blocked); --shadow: none; }
+  :root { color-scheme: light; --bg-app: #F6F6FB; --bg-panel: #FDFDFF; --bg-inset: #ECECF1; --bg-hover: #ECECF1; --border-default: #D3D4D9; --border-strong: #BABABF; --text-primary: #121216; --text-secondary: #4A4A4E; --text-muted: #636367; --text-onAccent: #FDFDFF; --accent-ribbon: #076A75; --accent-link: #076A75; --accent-focus: #007C8A; --action-start: #0C711F; --action-startHover: #015814; --action-stop: #B00A1D; --action-stopHover: #880B16; --action-secondary: #ECECF1; --status-done: #0C711F; --status-doing: #076A75; --status-warn: #815208; --status-blocked: #B00A1D; --status-doneSoft: #E1FFE1; --status-doingSoft: #E1FBFF; --status-warnSoft: #FFF3E6; --status-blockedSoft: #FFF2F0; --bar-track: #E0E1E6; --bar-xp: #2D74CA; --bar-guild: #8459C3; --bar-hp: #CC3336; --bar-done: #118D29; --value-xp: #0E5CAF; --value-gp: #725A09; --value-guild: #6D41A9; --page: var(--bg-app); --card: var(--bg-panel); --ink: var(--text-primary); --ink2: var(--text-secondary); --ink3: var(--text-muted); --line: var(--border-default); --hover: var(--bg-hover); --track: var(--bar-track); --accent: var(--status-doing); --accent-ink: var(--accent-link); --accent-soft: var(--status-doingSoft); --good: var(--status-done); --good-ink: var(--status-done); --good-soft: var(--status-doneSoft); --warn: var(--status-warn); --warn-ink: var(--status-warn); --warn-soft: var(--status-warnSoft); --bad: var(--status-blocked); --shadow: none; }
   @media (prefers-color-scheme: dark) { :root:where(:not([data-theme="light"])) { color-scheme: dark; --bg-app: #121216; --bg-panel: #1E1E21; --bg-inset: #18181B; --bg-hover: #252529; --border-default: #2D2D31; --border-strong: #39393D; --text-primary: #ECECF1; --text-secondary: #BABABF; --text-muted: #9B9BA0; --text-onAccent: #FDFDFF; --accent-ribbon: #076A75; --accent-link: #57D1E3; --accent-focus: #37B7C8; --action-start: #0C711F; --action-startHover: #118D29; --action-stop: #B00A1D; --action-stopHover: #CC3336; --action-secondary: #2D2D31; --status-done: #54BF5C; --status-doing: #57D1E3; --status-warn: #FEA92F; --status-blocked: #FE736C; --status-doneSoft: #022D07; --status-doingSoft: #012A2F; --status-warnSoft: #351E01; --status-blockedSoft: #4A0207; --bar-track: #2D2D31; --bar-xp: #468DE5; --bar-guild: #B58BF9; --bar-hp: #E9504D; --bar-done: #37A643; --value-xp: #92C1FD; --value-gp: #E3B831; --value-guild: #C9ACFE; --page: var(--bg-app); --card: var(--bg-panel); --ink: var(--text-primary); --ink2: var(--text-secondary); --ink3: var(--text-muted); --line: var(--border-default); --hover: var(--bg-hover); --track: var(--bar-track); --accent: var(--status-doing); --accent-ink: var(--accent-link); --accent-soft: var(--status-doingSoft); --good: var(--status-done); --good-ink: var(--status-done); --good-soft: var(--status-doneSoft); --warn: var(--status-warn); --warn-ink: var(--status-warn); --warn-soft: var(--status-warnSoft); --bad: var(--status-blocked); --shadow: none; } }
   :root[data-theme="dark"] { color-scheme: dark; --bg-app: #121216; --bg-panel: #1E1E21; --bg-inset: #18181B; --bg-hover: #252529; --border-default: #2D2D31; --border-strong: #39393D; --text-primary: #ECECF1; --text-secondary: #BABABF; --text-muted: #9B9BA0; --text-onAccent: #FDFDFF; --accent-ribbon: #076A75; --accent-link: #57D1E3; --accent-focus: #37B7C8; --action-start: #0C711F; --action-startHover: #118D29; --action-stop: #B00A1D; --action-stopHover: #CC3336; --action-secondary: #2D2D31; --status-done: #54BF5C; --status-doing: #57D1E3; --status-warn: #FEA92F; --status-blocked: #FE736C; --status-doneSoft: #022D07; --status-doingSoft: #012A2F; --status-warnSoft: #351E01; --status-blockedSoft: #4A0207; --bar-track: #2D2D31; --bar-xp: #468DE5; --bar-guild: #B58BF9; --bar-hp: #E9504D; --bar-done: #37A643; --value-xp: #92C1FD; --value-gp: #E3B831; --value-guild: #C9ACFE; --page: var(--bg-app); --card: var(--bg-panel); --ink: var(--text-primary); --ink2: var(--text-secondary); --ink3: var(--text-muted); --line: var(--border-default); --hover: var(--bg-hover); --track: var(--bar-track); --accent: var(--status-doing); --accent-ink: var(--accent-link); --accent-soft: var(--status-doingSoft); --good: var(--status-done); --good-ink: var(--status-done); --good-soft: var(--status-doneSoft); --warn: var(--status-warn); --warn-ink: var(--status-warn); --warn-soft: var(--status-warnSoft); --bad: var(--status-blocked); --shadow: none; }
   * { box-sizing: border-box; }
@@ -377,6 +377,8 @@
   .pitem b { font-variant-numeric: tabular-nums; font-size: 13px; }
   .pitem .tiny { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
   @media (max-width: 640px) { .plotrows .prow { grid-template-columns: 1fr; } .hbars .row { grid-template-columns: minmax(100px, 40%) 1fr 56px; } }
+  /* phones: the name gets its own line over the bar, so it isn't cut to two letters */
+  @media (max-width: 480px) { .hbars .row { grid-template-columns: 1fr 56px; row-gap: 3px; } .hbars .row .lab { grid-column: 1 / -1; } .hbars .row .lab .nm { white-space: normal; } }
 
   .skill { display: block; padding: 14px; transition: border-color .12s; }
   .skill:hover { border-color: var(--ink3); }
@@ -565,6 +567,7 @@
   .srow .seg { flex: none; }
   .tg { width: 40px; height: 22px; flex: none; border-radius: 11px; border: 0; padding: 0; background: var(--border-strong); position: relative; cursor: pointer; transition: background .15s; }
   .tg i { position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: var(--text-primary); transition: left .15s; }
+  .tg:not(.on) { box-shadow: inset 0 0 0 1px var(--text-muted); }
   .tg.on { background: var(--status-doing); }
   .tg.on i { left: 21px; background: var(--text-onAccent); }
   .tg:disabled { opacity: .45; cursor: default; }
@@ -937,6 +940,8 @@
   .folds > details.fold { margin-top: 0 !important; }
   .unx { display: grid; grid-template-columns: 22px 28px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 9px 0; border-bottom: 1px solid var(--border-default); }
   .unx:last-child { border-bottom: 0; }
+  .un-h { font-size: 12px; color: var(--text-muted); text-transform: uppercase; letter-spacing: .04em; padding: 10px 0 2px; }
+  .un-h:first-child { padding-top: 0; }
   .unx .unn { font-family: var(--f-display); color: var(--text-muted); font-size: 13px; text-align: right; }
   .unx > .ic { width: 28px; height: 28px; object-fit: contain; }
   .unx .t { font-weight: 600; }
@@ -1146,7 +1151,7 @@
   .srch-keys { border-top: 1px solid var(--border-default); }
   .flash { animation: srflash 1.6s ease-out; }
   @keyframes srflash { from { background: color-mix(in srgb, var(--status-doing) 30%, transparent); } }
-  @media (prefers-reduced-motion: reduce) { .flash { animation: none; outline: 2px solid var(--accent-focus); } }
+  @media (prefers-reduced-motion: reduce) { .flash { animation: none; outline: 2px solid var(--accent-focus); } .updating .spin { animation: none; } }
   @media (max-width: 720px) { .srch-keys { display: none; } #srch { padding-top: 12px; } }
   @media (max-width: 720px) {
     #live .lv-s { display: none; }
@@ -1184,7 +1189,7 @@
   <a href="#/skills" data-r="skills"><img src="/icon?p=Assets%2FIcons%2FMining.png" alt=""><span>Skills</span></a>
   <a href="#/combat" data-r="combat"><img src="/icon?p=Assets%2FIcons%2FCombat.png" alt=""><span>Combat</span></a>
   <a href="#/guild" data-r="guild"><img src="/icon?p=Assets%2FIcons%2FMastery_Icon_48.png" alt=""><span>Guild</span></a>
-  <button type="button" data-r="more" onclick="document.body.classList.toggle('sheet')"><span class="more-ic">☰</span><span>More</span></button>
+  <button type="button" data-r="more" aria-expanded="false" aria-controls="rail" onclick="sheetOpen()"><span class="more-ic">☰</span><span>More</span></button>
 </nav>
 <main id="view"><div class="empty">Waiting for your save…</div></main>
 <a id="live" href="#/"></a>
@@ -1194,7 +1199,7 @@
 const nf = new Intl.NumberFormat("en-GB");
 const cf = new Intl.NumberFormat("en-GB", { notation: "compact", maximumFractionDigits: 1 });
 const fmt = (n) => n == null || !isFinite(n) ? "–" : nf.format(Math.round(n));
-const cpt = (n) => n == null || !isFinite(n) ? "–" : Math.abs(n) < 10000 || (typeof CFG !== "undefined" && !CFG.look.shortNumbers) ? fmt(n) : cf.format(n);
+const cpt = (n) => n == null || !isFinite(n) ? "–" : Math.abs(n) < 10000 || (typeof CFG !== "undefined" && !CFG.look.shortNumbers) ? fmt(n) : cf.format(n).replace(/m$/, "M").replace(/bn$/, "B");
 const esc = (t) => String(t ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const pct = (x) => Math.max(0, Math.min(100, 100 * x)).toFixed(1) + "%";
 function dur(ms) {
@@ -1342,8 +1347,9 @@ const usable = (r) => !r.risk && (r.supplyHr == null || r.supplyHr >= 0.25);
 function riskTxt(k, skill) {
   const hp = skillOf("Hitpoints")?.level || 0;
   if (!k || (k.safeHp && hp >= k.safeHp)) return "";
-  const often = k.everyH == null ? "" : k.everyH < 100 ? ` (about one death every ${rtH(k.everyH)})` : " (rarely)";
-  return `This can kill you${often}: a fail hits for up to ${fmt(k.hit)} and auto-eat ${k.eatAt > (S.health?.eatAt ?? 0) ? `will only start at ${fmt(k.eatAt)} HP by then` : `only starts at ${fmt(S.health?.eatAt ?? k.eatAt ?? 0)} HP`}. Dying stops the run and can take an item off your ${skill} toolbelt. ${k.safeHp && k.safeHp <= 99 ? `Safe from Hitpoints ${k.safeHp}.` : "Keep an eye on it."}`;
+  const often = k.everyH == null ? "" : k.everyH < 100 ? ` (about once every ${rtH(k.everyH)})` : " (rarely)";
+  const eat = k.eatAt > (S.health?.eatAt ?? 0) ? k.eatAt : S.health?.eatAt ?? k.eatAt ?? 0;
+  return `Can kill you${often}: a fail hits up to ${fmt(k.hit)} and auto-eat starts at ${fmt(eat)} HP.${k.safeHp && k.safeHp <= 99 ? ` Safe from Hitpoints ${k.safeHp}.` : ""}`;
 }
 // the short form, for long lists: the full sentence is in the tooltip
 const riskBrief = (k, skill) => { const t = riskTxt(k, skill); return t ? `<span class="ckwarn" title="${esc(t)}">Can kill you: hits up to ${fmt(k.hit)}.${k.safeHp && k.safeHp <= 99 ? ` Safe from Hitpoints ${k.safeHp}.` : ""}</span>` : ""; };
@@ -1396,6 +1402,15 @@ function supplyChip(r) {
   return `<span class="chip mchip"${tip}>${r.supplyHr >= 10 ? "10h+" : dur(r.supplyHr * 3600e3)} of materials</span>`;
 }
 
+// Live redraws replace the HTML every few seconds: keep keyboard focus on the same control (found again by its tag,
+// handler, link and text, and which one of those it was), so Tab users don't fall back to the top of the page.
+function keepFocus(box) {
+  const a = document.activeElement;
+  if (!a || a === document.body || !box.contains(a)) return () => {};
+  const key = (el) => [el.tagName, el.getAttribute("onclick") || "", el.getAttribute("href") || "", el.getAttribute("data-k") || "", (el.textContent || "").trim().slice(0, 60)].join("|");
+  const sel = "a, button, summary, input, select, textarea, [tabindex]", k = key(a), nth = [...box.querySelectorAll(sel)].filter((el) => key(el) === k).indexOf(a);
+  return () => { const el = [...box.querySelectorAll(sel)].filter((x) => key(x) === k)[Math.max(0, nth)]; if (el && document.activeElement !== el) el.focus({ preventScroll: true }); };
+}
 // ---------- router ----------
 function route() { const h = location.hash.replace(/^#\/?/, ""); const [page, arg] = h.split("/"); return { page: page || "", arg: arg ? decodeURIComponent(arg) : null }; }
 window.addEventListener("hashchange", () => { render(); window.scrollTo(0, 0); });
@@ -1412,7 +1427,7 @@ function render() {
   document.querySelector('#tabs [data-r="more"]')?.classList.toggle("on", moreOn);
   // the More sheet and the character list close when you go to another page, not on every live redraw
   const fresh = render.at !== location.hash;
-  if (fresh) { render.at = location.hash; document.body.classList.remove("sheet", "who-open"); }
+  if (fresh) { render.at = location.hash; document.body.classList.remove("sheet", "who-open"); document.querySelector('#tabs [data-r="more"]')?.setAttribute("aria-expanded", "false"); }
   document.body.dataset.page = r.page || "plan"; // pages style themselves by this
   if (r.page !== "report") RP.from = location.hash || "#/";
   const v = document.getElementById("view");
@@ -1424,6 +1439,7 @@ function render() {
   // wide tables keep where you scrolled them to (the page is redrawn every few seconds)
   const sideKey = (el, i) => location.hash + "|" + i + "|" + (el.querySelector("th, td, .t")?.textContent || "").slice(0, 30);
   const side = new Map([...v.querySelectorAll(".scroll")].map((el, i) => [sideKey(el, i), el.scrollLeft]).filter(([, x]) => x > 0));
+  const refocus = keepFocus(v);
   v.innerHTML = html; tip.style.display = "none";
   try { calm(v, r.page); } catch (e) { console.error(e); }
   try { const u = updatingHtml(); if (u) { const h = v.querySelector(":scope > .ph"); h ? h.insertAdjacentHTML("afterend", u) : v.insertAdjacentHTML("afterbegin", u); } } catch (e) { console.error(e); }
@@ -1435,7 +1451,11 @@ function render() {
   drawCharts();
   if (side.size) v.querySelectorAll(".scroll").forEach((el, i) => { const x = side.get(sideKey(el, i)); if (x) el.scrollLeft = x; });
   v.querySelectorAll(".scroll").forEach(markScroll);
+  // button groups (tabs, sorts) say which one is picked
+  v.querySelectorAll(".seg > button:not([role])").forEach((b) => b.setAttribute("aria-pressed", String(b.classList.contains("on"))));
+  if (!fresh) refocus();
   // the full plan opens on the block you're in, not at the top
+  if (fresh) { const h = v.querySelector("h1")?.textContent.trim(); document.title = !h ? "Melvor Compass" : h.includes("Melvor Compass") ? h : h + " · Melvor Compass"; }
   if (fresh && location.hash === "#/plan/full") { const c = v.querySelector(".ckblock.cur"); if (c) requestAnimationFrame(() => c.scrollIntoView({ block: "start" })); }
 }
 // a table wider than the window fades at the right edge until you scroll to its end
@@ -1525,7 +1545,7 @@ function srOpen() {
   let el = document.getElementById("srch");
   if (!el) {
     el = document.createElement("div"); el.id = "srch";
-    el.innerHTML = `<div class="srch-box" role="dialog" aria-label="Search"><input type="search" placeholder="Search skills, steps, items, quests, settings" aria-label="Search" autocomplete="off"><div class="srch-res" role="listbox"></div><div class="tiny srch-keys">↑ ↓ to pick · Enter to open · Esc to close</div></div>`;
+    el.innerHTML = `<div class="srch-box" role="dialog" aria-modal="true" aria-label="Search"><input type="search" placeholder="Search skills, steps, items, quests, settings" aria-label="Search" autocomplete="off"><div class="srch-res" role="listbox"></div><div class="tiny srch-keys">↑ ↓ to pick · Enter to open · Esc to close</div></div>`;
     document.body.appendChild(el);
     el.addEventListener("click", (e) => { if (e.target === el) srClose(); const a = e.target.closest(".srch-hit"); if (a) srGo(SR.hits[+a.dataset.i], e); });
     const inp = el.querySelector("input");
@@ -1537,10 +1557,20 @@ function srOpen() {
     });
   }
   document.body.classList.remove("sheet");
+  srOpen.from = document.activeElement !== document.body ? document.activeElement : null;
   el.hidden = false; SR.open = true; SR.sel = 0;
   const inp = el.querySelector("input"); inp.value = ""; srDraw(); inp.focus();
 }
-function srClose() { const el = document.getElementById("srch"); if (el) el.hidden = true; SR.open = false; }
+function srClose() { const el = document.getElementById("srch"); if (el) el.hidden = true; SR.open = false; const b = srOpen.from; srOpen.from = null; if (b?.isConnected) b.focus({ preventScroll: true }); }
+// the More sheet (narrow windows): focus goes into it and Esc brings you back to More
+function sheetOpen(on) {
+  const open = on ?? !document.body.classList.contains("sheet"), btn = document.querySelector('#tabs [data-r="more"]');
+  document.body.classList.toggle("sheet", open); btn?.setAttribute("aria-expanded", String(open));
+  if (open) document.querySelector("#rail a, #rail button")?.focus({ preventScroll: true }); else btn?.focus({ preventScroll: true });
+}
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && document.body.classList.contains("sheet")) sheetOpen(false); });
+// Tab can't leave the search box while it's open
+document.addEventListener("focusin", (e) => { if (SR.open && !document.getElementById("srch")?.contains(e.target)) srClose(); });
 // ---------- character switcher: top of the side rail (wide) or of the More sheet (narrow) ----------
 const agoTxt = (t) => { const m = Math.max(0, (Date.now() - t) / 60e3); return m < 1 ? "just now" : m < 60 ? Math.round(m) + " min ago" : m < 48 * 60 ? Math.round(m / 60) + " h ago" : Math.round(m / 1440) + " days ago"; };
 const saveName = (s) => s.name || "Save " + String(s.id).replace(/^save_/, "").slice(0, 8);
@@ -1562,11 +1592,13 @@ function drawWho() {
   const el = document.getElementById("who"); if (!el || !S) return;
   const L = S.saves?.list || [], cur = L.find((s) => s.current) || null;
   const nm = cur ? saveName(cur) : "Character", ic = S.activity?.skill ? skillIcon(S.activity.skill) : null, open = document.body.classList.contains("who-open");
+  const refocus = keepFocus(el);
   el.innerHTML = `<button type="button" class="who-b" aria-haspopup="menu" aria-expanded="${open}" aria-label="Character: ${esc(nm)}. Switch" title="Switch character" onclick="whoOpen()">
       <span class="who-av${cur && playingNow(cur) ? " live" : ""}">${ic ? img(ic, "") : ""}</span>
       <span class="who-txt"><span class="who-n1">${esc(nm)}</span><span class="who-n2">${cur?.level ? "Total level " + fmt(cur.level) : ""}${S.activity?.skill ? " · " + esc(S.activity.skill) : ""}</span></span>
       <span class="who-sw">${open ? "Close ▴" : "Switch ▾"}</span><span class="who-c">▾</span>
     </button>${open ? whoList() : ""}`;
+  refocus();
 }
 function whoOpen(on) {
   const was = document.body.classList.contains("who-open"), inside = document.getElementById("who")?.contains(document.activeElement);
@@ -1775,7 +1807,7 @@ function viewSkills() {
   };
   list.sort(sorters[ui.skillSort] || sorters.level);
   const seg = [["level", "Level"], ["next", "Next level"], ["guild", "Guild rank"], ["name", "A–Z"]]
-    .map(([v, l]) => `<button class="${ui.skillSort === v ? "on" : ""}" onclick="ui.skillSort='${v}';store.set('melvorSkillSort','${v}');render()">${l}</button>`).join("");
+    .map(([v, l]) => `<button class="${ui.skillSort === v ? "on" : ""}" onclick="ui.skillSort=${esc(JSON.stringify(v))};store.set('melvorSkillSort',ui.skillSort);render()">${l}</button>`).join("");
   const tot = S.skills.reduce((a, k) => a + k.level, 0), n99 = S.skills.filter((k) => k.level >= 99).length;
   const gs = S.guild?.summary || [], gE = gs.reduce((a, g) => a + (g.earned || 0), 0), gT = gs.reduce((a, g) => a + (g.total || 0), 0);
   const head = ph("Skills", "Pick a skill for its best actions, guild tasks and route to 99.",
@@ -1848,7 +1880,7 @@ function viewSkill(name) {
     rank = `<div class="sec"><div class="sec-h"><div><h2>Where to fight</h2><div class="sub">${name === "Hitpoints" ? "Hitpoints XP" : "Combat XP for the skill your stance trains"}, from your own fights.</div></div><a class="more" href="#/combat">All combat</a></div>
       <div class="card scroll">${combatTable(S.combat.rows, name === "Hitpoints" ? "hp" : "xp", false)}</div></div>`;
   } else if (R) {
-    rank = `<div class="sec"><div class="sec-h"><div><h2>${R.passive ? (name === "Ranching" ? "Your animals" : "Crops") : "Best actions"}</h2><div class="sub">${R.passive ? "Passive XP from what you own." : "Ranked by XP per hour, from your live gear, upgrades and bonuses."}</div></div>
+    rank = `<div class="sec"><div class="sec-h"><div><h2>${R.passive ? (name === "Ranching" ? "Your animals" : "Crops") : "Best actions"}</h2><div class="sub">${R.passive ? "Passive XP from what you own." : "Ranked by XP per hour, from your live gear, upgrades and bonuses. Actions you are short of materials for, or that can kill you, come after."}</div></div>
       ${R.passive ? "" : `<label class="check"><input type="checkbox" ${ui.showLocked ? "checked" : ""} onchange="ui.showLocked=this.checked;render()"> Show locked</label>`}</div>
       <div class="card scroll">${R.passive ? passiveTable(name, R) : rankTable(R)}</div>
       <details class="how" data-k="how-${esc(name)}"><summary>How this is worked out</summary><div class="body">
@@ -1925,6 +1957,8 @@ function gMatRows(t) {
   const M = (t.matUse || []).map((u) => ({ ...u, have: Math.min(u.have, u.need), short: Math.max(0, u.need - u.have) }));
   return M.some((u) => u.short > 0) ? ckMatsHtml(M) + mkFold(chainRows(M, ownTake(M))) : "";
 }
+// "you have N / M", or for a level task your level ("level 28 / 30") and for a technique its XP
+const haveTxt = (t, have) => { const m = t.type === "Level" && String(t.what).match(/level (\d+)$/); return m ? `level ${levelAtXp(have)} / ${m[1]}` : /TechniqueLevel/.test(t.type || "") ? `${cpt(Math.floor(have))} / ${cpt(t.need)} XP` : `you have ${cpt(Math.floor(have))} / ${cpt(t.need)}`; };
 // one row per goal: what to do, tiers merged, how; time to the next tier and points; bar with "you have N"
 function gTaskRows(tasks, { withSkill = true, max = 999, from = 0 } = {}) {
   const G = tierGroups(tasks);
@@ -1933,7 +1967,7 @@ function gTaskRows(tasks, { withSkill = true, max = 999, from = 0 } = {}) {
     const sub = [withSkill ? esc(t.skill) : "", g.tiers ? esc(g.tiers) : "", how ? `<span class="${warnHow ? "warn" : ""}">${esc(how)}</span>` : ""].filter(Boolean).join(" · ");
     return `<div class="gtr">${img(skillIcon(t.skill), "ic")}<div><div class="gw">${esc(cap(t.what))}</div><div class="gs">${sub}</div>${gMatRows(t)}</div>
       <div class="gr"><b>${hrs(t.hours)}</b><span class="p">+${g.pts} pt${g.pts === 1 ? "" : "s"}</span>${g.ts.length > 1 && g.hoursAll > t.hours ? `<span class="tiny" style="display:block">all: ${hrs(g.hoursAll)}</span>` : ""}</div>
-      ${t.need != null ? `<div class="gb"><div class="bar guild"><i style="width:${pct(Math.min(1, g.have / t.need))}"></i></div><span>you have ${cpt(Math.floor(g.have))} / ${cpt(t.need)}</span></div>` : ""}</div>`;
+      ${t.need != null ? `<div class="gb"><div class="bar guild"><i style="width:${pct(Math.min(1, g.have / t.need))}"></i></div><span>${haveTxt(t, g.have)}</span></div>` : ""}</div>`;
   }).join("");
 }
 function guildTable(tasks, withSkill = true, max = 999, from = 0) { return `<div class="panel-b">${gTaskRows(tasks, { withSkill, max, from })}</div>`; }
@@ -1952,12 +1986,12 @@ function viewGuild() {
   const head = ph("Mastery Guild", "Every guild task you can do now, quickest first. Tiers of the same goal are shown together.",
     st("Points earned", `${fmt(earned)} / ${fmt(total)}`, `${g.summary.length} skills`) + st("Can be timed", fmt(g.totalEstimated), `tasks · ${fmt(g.pointsEstimated)} pts`) + st("Not yet", fmt(g.notEstimated), `tasks · ${fmt(g.pointsUnestimated)} pts`));
   const quick = doNow(`<div class="grid2" style="gap:0 24px">${(() => { const L = actOrder(g.activities).slice(0, 6), h = Math.ceil(L.length / 2); return [L.slice(0, h), L.slice(h)].map((c) => `<div>${c.map((a) => actRow(a)).join("")}</div>`).join(""); })()}</div>`, { right: `<span class="tiny">quickest guild points: one activity, within 2 hours</span>` });
-  const sel = `<select onchange="ui.guildSkill=this.value;render()">${skills.map((s) => `<option ${s === ui.guildSkill ? "selected" : ""}>${esc(s)}</option>`).join("")}</select>`;
+  const sel = `<select aria-label="Skill" onchange="ui.guildSkill=this.value;render()">${skills.map((s) => `<option ${s === ui.guildSkill ? "selected" : ""}>${esc(s)}</option>`).join("")}</select>`;
   const fast = `<div class="sec">${panel("Fastest tasks", gTaskRows(tasks, { withSkill: ui.guildSkill === "All", max: pvShown("guild-fast-" + ui.guildSkill, FIRST) }) + pvButton("guild-fast-" + ui.guildSkill, FIRST, nGoals, { step: 20, what: "goals" }) + `<details class="how" data-k="guild-note"><summary>How times are worked out</summary><div class="body"><div>${esc(g.note)}</div></div></details>`, { right: sel })}</div>`;
   const buy = (g.buyable || []).length ? `<div class="sec">${panel("Points you can buy", `<div class="tiny" style="padding:6px 0 2px">Tasks you can finish now with gold, cheapest per point first.</div>` + g.buyable.map((t) => `<div class="lrow">${img(skillIcon(t.skill), "ic")}<div class="grow"><div class="t">${esc(cap(t.what))}</div><div class="d">${esc(t.skill)} · ${esc(cap(t.how))}</div></div><div class="r"><b class="gp">${cpt(t.cost)}</b><span class="tiny">GP · +${t.points} pt${t.points === 1 ? "" : "s"}</span></div></div>`).join(""))}</div>` : "";
   const rk = `<div class="sec"><div class="sec-h"><div><h2>Ranks</h2><div class="sub">Closest to the next rank first.</div></div></div><div class="rkgrid">${ranks.map(rankCard).join("")}</div></div>`;
   const bmax = Math.max(1, ...g.blockers.map((b) => b.points));
-  const blk = `<div class="sec">${panel("Not in the plan yet", `<div class="tiny" style="padding:6px 0 8px">${fmt(g.notEstimated)} tasks (${fmt(g.pointsUnestimated)} points) can't be timed yet. Points by reason:</div><div class="hbar">${g.blockers.map((b) => `<div class="lab">${esc(b.reason)}</div><div class="bar" data-tip="${esc(`<b>${esc(b.reason)}</b><br>${fmt(b.points)} points · ${fmt(b.tasks)} tasks`)}"><i style="width:${pct(b.points / bmax)}"></i></div><div class="val">${fmt(b.points)}</div>`).join("")}</div>`)}</div>`;
+  const blk = `<div class="sec">${panel("Can't be timed at your levels yet", `<div class="tiny" style="padding:6px 0 8px">${fmt(g.notEstimated)} tasks (${fmt(g.pointsUnestimated)} points). The Plan does most of them later, at higher levels; <a href="#/plan/full">what it leaves out ›</a>. Points by reason:</div><div class="hbar">${g.blockers.map((b) => `<div class="lab">${esc(b.reason)}</div><div class="bar" data-tip="${esc(`<b>${esc(b.reason)}</b><br>${fmt(b.points)} points · ${fmt(b.tasks)} tasks`)}"><i style="width:${pct(b.points / bmax)}"></i></div><div class="val">${fmt(b.points)}</div>`).join("")}</div>`)}</div>`;
   return head + quick + fast + buy + rk + blk;
 }
 
@@ -1989,7 +2023,7 @@ function viewCombatHistory() {
   if (!c) return `<div class="card empty">No combat data yet.</div>`;
   if (c.error) return `<div class="card pad err">Couldn't build the combat ranking: ${esc(c.error)}</div>`;
   const seg = [["xp", "Combat XP"], ["hp", "Hitpoints XP"], ["gp", "Gold"], ["kills", "Kills"]]
-    .map(([v, l]) => `<button class="${ui.combatSort === v ? "on" : ""}" onclick="ui.combatSort='${v}';render()">${l}</button>`).join("");
+    .map(([v, l]) => `<button class="${ui.combatSort === v ? "on" : ""}" onclick="ui.combatSort=${esc(JSON.stringify(v))};render()">${l}</button>`).join("");
   const T99 = c.to99 || [], food = c.food;
   const to99 = T99.length ? `<div class="sec" style="margin-top:0"><div class="sec-h"><div><h2>Combat skills to 99</h2><div class="sub">Each skill on its best enemy (20+ kills), with the food it takes and the gold and loot it brings in. Your bank's food: ${food?.foods?.length ? food.foods.slice(0, 4).map((f) => fmt(f.qty) + " " + esc(f.name)).join(", ") + ` (${fmt(food.heal)} HP of healing)` : "none"}.</div></div></div>
     <div class="card scroll"><table><thead><tr><th class="l">Skill</th><th class="l">Fight</th><th>XP/hr</th><th>99 in</th><th>HP to heal</th><th>Food</th><th>Gold + loot</th></tr></thead><tbody>
@@ -2075,13 +2109,13 @@ function cpFightStats(f, skill, extra = "") {
 function viewCombat() {
   const P = S.combatPlan;
   const lvS = P?.levels ? ["Attack", "Strength", "Defence", "Hitpoints", "Ranged", "Magic", "Prayer", "Slayer"].map((k) => `<span class="cl-lv" title="${k}" aria-label="${k} ${P.levels[k]}">${img(P.skillIcons?.[k], "ic s")}<span class="cl-n"><b>${P.levels[k]}</b><span class="tiny">${k === "Hitpoints" ? "HP" : k}</span></span></span>`).join("") : "";
-  const head = ph("Combat", "What to wear, where to fight and when to switch, from your levels, gear and bonuses." + (P?.computing ? " Updating for your new levels…" : ""), lvS ? `<div class="cl-lvs">${lvS}</div>` : "");
+  const head = ph("Combat", "What to wear, where to fight and when to switch, from your levels, gear and bonuses." + (P?.computing ? " Updating…" : ""), lvS ? `<div class="cl-lvs">${lvS}</div>` : "");
   if (!P || !P.styles) {
     if (P?.status === "error") return head + `<div class="card pad err">The combat planner hit an error: ${esc(P.error)}</div>` + cpHistory();
     return head + `<div class="card pad"><div class="sub">Working out your combat plan (about half a minute)…</div></div>` + cpHistory();
   }
   const tab = ui.cpTab || "Melee";
-  const tabs = `<div class="seg cp-tabs" style="margin:20px 0 4px;flex-wrap:wrap;max-width:100%">${["Melee", "Ranged", "Magic", "Slayer", "Prayer", "Guild"].map((t) => `<button class="${tab === t ? "on" : ""}" onclick="ui.cpTab='${t}';store.set('melvorCpTab','${t}');render()">${img(t === "Guild" ? "/icon?p=Assets%2FIcons%2FMastery_Icon.png" : P.skillIcons?.[t === "Melee" ? "Attack" : t], "ic s")} ${t}</button>`).join("")}</div>`;
+  const tabs = `<div class="seg cp-tabs" style="margin:20px 0 4px;flex-wrap:wrap;max-width:100%">${["Melee", "Ranged", "Magic", "Slayer", "Prayer", "Guild"].map((t) => `<button class="${tab === t ? "on" : ""}" onclick="ui.cpTab=${esc(JSON.stringify(t))};store.set('melvorCpTab',ui.cpTab);render()">${img(t === "Guild" ? "/icon?p=Assets%2FIcons%2FMastery_Icon.png" : P.skillIcons?.[t === "Melee" ? "Attack" : t], "ic s")} ${t}</button>`).join("")}</div>`;
   CP_FIRST = null;
   const body = tab === "Guild" ? cpGuild(P) : tab === "Slayer" ? cpSlayer(P) : tab === "Prayer" ? cpPrayer(P) : cpStyle(P, tab);
   const dn = CP_FIRST && CP_FIRST.style === tab ? `<div class="sec" style="margin-top:12px">${cpDoNow(CP_FIRST)}</div>` : "";
@@ -2110,12 +2144,12 @@ function cpGuild(P) {
       <div class="bt"><span class="nm"><span class="who">${img(cpEIc(f.id), "ic s")}<span>${esc(f.dungeon ? f.dungeon + ": " + f.name : f.name)}</span>${img(icon(f.pStyle === "Melee" ? "Attack" : f.pStyle), "ic s")}<span class="tiny">${esc(f.stanceName || pretty(f.stance || ""))}</span></span></span><span class="tiny">${f.tasks.length} tasks${f.fromPlan ? " · needs gear first" : ""}</span></div>
       <div class="bb"><div class="hb cgstack"><i class="cur" style="width:${(f.pts2h / fmax * 100).toFixed(1)}%"></i><i style="width:${((f.pts8h - f.pts2h) / fmax * 100).toFixed(1)}%"></i></div><span class="val">${f.pts2h} <span class="tiny">/ ${f.pts8h}</span></span></div></summary>
       <div class="cgtasks">${f.tasks.map((t) => `<div class="cgt"><span class="who">${img(icon(t.skill), "ic s")}<span>${esc(t.what)}${t.onTask || t.prayMin ? `<span class="tiny" style="display:block${t.off ? ";color:var(--warn-ink)" : ""}">${[t.onTask ? (t.off ? "only while it's your Slayer task (it isn't now)" : "counts: it's your Slayer task") : "", t.prayMin ? `keep prayers costing ${t.prayMin}+ points on` : ""].filter(Boolean).join(" · ")}</span>` : ""}</span></span><span class="tiny">${t.need != null ? fmt(t.have || 0) + "/" + fmt(t.need) + " · " : ""}${ptsTxt(t.points)}</span><b>${t.hours < 1 / 60 ? "now" : dur(t.hours * 3600e3)}</b></div>`).join("")}</div></details>`).join("")}</div>
-      <div class="tiny legend"><span class="sym now">■</span> points finished within 2 h · <span class="sym best">■</span> within 8 h · click a fight for its tasks</div></div></div>`;
+      <div class="tiny legend"><span class="sym now">■</span> points finished within 2 h · <span class="sym best">■</span> within 8 h · pick a fight to see its tasks</div></div></div>`;
   const tmax = 8;
   const quick = `<div class="sec"><h2 class="sh">Quickest combat guild tasks</h2><div class="card pad"><div class="blist">${G.tasks.slice(0, 15).map((t) => `<div class="brow"><div class="bt"><span class="nm"><span class="who">${img(icon(t.skill), "ic s")}<span>${esc(t.what)}</span></span></span><span class="chip">${ptsTxt(t.points)}</span></div>
       <div class="bb">${hb(Math.min(1, t.hours / tmax), t.hours <= 2 ? "cur" : "")}<span class="val">${t.hours < 1 / 60 ? "now" : dur(t.hours * 3600e3)}</span></div><div class="tiny">${esc(t.how || "")}</div></div>`).join("")}</div><div class="tiny legend">Bar = up to 8 h</div></div></div>`;
   const bmax = Math.max(1, ...G.blocked.map((b) => b.points));
-  const blocked = G.blocked.length ? `<div class="sec"><h2 class="sh">Not reachable yet</h2><div class="card pad">${barRows(G.blocked.map((b) => ({ name: b.reason, val: b.points, valTxt: fmt(b.points) + (b.points === 1 ? " pt" : " pts"), cls: "lock", title: `${b.tasks} tasks, e.g.\n` + b.examples.join("\n") })), bmax)}<div class="tiny legend">${G.blocked.reduce((a, b) => a + b.tasks, 0)} combat tasks can't be timed yet · hover a bar for examples</div></div></div>` : "";
+  const blocked = G.blocked.length ? `<div class="sec"><h2 class="sh">Not reachable yet</h2><div class="card pad">${barRows(G.blocked.map((b) => ({ name: b.reason, val: b.points, valTxt: fmt(b.points) + (b.points === 1 ? " pt" : " pts"), cls: "lock", title: `${b.tasks} tasks, e.g.\n` + b.examples.join("\n") })), bmax)}<div class="tiny legend">${fmt(G.blocked.reduce((a, b) => a + b.tasks, 0))} combat tasks can't be timed yet · tap a bar for examples</div></div></div>` : "";
   return ranks + fights + quick + blocked;
 }
 
@@ -2267,23 +2301,25 @@ function cpRoute(P, style, st) {
   let tot = 0, foodTot = 0;
   // runes and arrows: what each step uses (after what your gear saves) and what's left to make, from the whole-game plan
   const MS = S.master?.useSig && S.master.useSig === P.useSig ? (S.master.steps || []).find((x) => x.combat && x.skill === style) : null;
-  const usesTxt = (list) => (list || []).filter((u) => u.qty >= 0.5).map((u) => `${cpt(u.qty)} ${esc(pid(u.id))}`).join(" + ");
-  const addUse = (list) => { for (const u of list || []) use[pid(u.id)] = (use[pid(u.id)] || 0) + u.qty; };
+  const usesTxt = (list) => (list || []).filter((u) => u.qty >= 0.5).map((u) => `${cpt(Math.ceil(u.qty - 1e-6))} ${esc(pid(u.id))}`).join(" + ");
+  const addUse = (list) => { for (const u of list || []) if (!u.food) use[pid(u.id)] = (use[pid(u.id)] || 0) + u.qty; };
   // the runes and ammo each fight uses, taken from your bank in route order (worn ammo counts), then what making the rest takes
   const cbank = { ...(S.bank || {}) };
   for (const [id, q] of Object.entries(S.combatLive?.quiver || {})) cbank[id] = (cbank[id] || 0) + q;
   const ctake = (id, need) => { const k = "MelvorBase:" + sid(id), have = Math.min(need, Math.max(0, cbank[k] || 0)); cbank[k] = (cbank[k] || 0) - have; return have; };
-  const matsBox = (list, q) => {
-    const L = (list || []).filter((u) => u.qty >= 0.5); if (!L.length) return "";
+  const matsBox = (list, q, left = 1) => {
+    const L = (list || []).map((u) => ({ ...u, qty: u.qty * left })).filter((u) => u.qty >= 0.5); if (!L.length) return "";
     const rows = (q?.rows || []).filter((x) => x.hours > 0.01);
-    const M = L.map((u) => { const need = Math.ceil(u.qty - 1e-6), x = rows.find((y) => y.id === sid(u.id)); return matRow({ id: u.id, item: pid(u.id) }, need, ctake(u.id, need), x ? `Make them: ${x.skill} → ${x.action}` : ""); });
-    const make = mkFold(rows.map((x) => x.kind === "train" ? x : { ...x, kind: "make" }));
+    const M = L.map((u) => { const need = Math.ceil(u.qty - 1e-6), x = rows.find((y) => y.id === sid(u.id)); return matRow({ id: u.id, item: pid(u.id) }, need, ctake(u.id, need), x ? getHow(x.skill, x.action) : ""); });
+    const make = M.some((m) => m.short > 0) ? mkFold(rows.map((x) => x.kind === "train" ? x : { ...x, kind: "make" })) : "";
     return ckMatsHtml(M) + make + (q?.stuck?.length ? `<div class="ckwarn">Not counted: ${esc(q.stuck.join("; "))}</div>` : "");
   };
   let firstAct = null;
   const cards = acts.map((a, j) => {
     const n = j + 1, r = a.r, me = j === doing;
-    const sq = MS?.supply?.[a.i], mk = matsBox(a.kind === "stop" ? a.d.uses : r.uses, a.kind === "stop" ? sq?.stops?.[(r.detours || []).indexOf(a.d)] : sq?.main);
+    // how much of this step is still to do: XP to its level for training, the slowest task for a stop
+    const left = a.kind === "stop" ? Math.max(0, Math.min(1, ...a.d.tasks.map((t) => (t.need - haveOf(t)) / Math.max(1e-9, t.need - t.from)))) : (() => { const k = skillOf(r.skill), T = S.xpTable; return k && T && r.to > r.from ? Math.max(0, Math.min(1, (T[r.to] - k.xp) / Math.max(1, T[r.to] - T[r.from]))) : 1; })();
+    const sq = MS?.supply?.[a.i], mk = matsBox(a.kind === "stop" ? a.d.uses : r.uses, a.kind === "stop" ? sq?.stops?.[(r.detours || []).indexOf(a.d)] : sq?.main, left);
     addUse(a.kind === "stop" ? a.d.uses : r.uses);
     if (a.kind === "stop") {
       const d = a.d; tot += d.hours;
@@ -2291,9 +2327,9 @@ function cpRoute(P, style, st) {
       // time left: the slowest task, scaled by what you've done since the plan was made
       const leftFrac = Math.max(0, ...d.tasks.map((t) => (t.need - haveOf(t)) / Math.max(1e-9, t.need - t.from)));
       const xpTxt = Object.entries(d.xpHr || {}).filter(([k, v]) => v > 0 && k !== "Hitpoints").map(([k, v]) => `+${cpt(v * d.hours)} ${esc(k)} XP`).join(" · ");
-      if (j === 0) firstAct = { title: `Fight ${d.enemyName} in ${d.stanceName}`, icon: cpEIc(d.enemy), sub: [d.areaName, d.weapon?.name].filter(Boolean).join(" · "), hours: d.hours * (me ? leftFrac : 1), me, r, d };
+      if (j === 0) firstAct = { title: `Fight ${d.enemyName} in ${d.stanceName} stance`, icon: cpEIc(d.enemy), sub: [d.areaName, d.weapon?.name].filter(Boolean).join(" · "), hours: d.hours * (me ? leftFrac : 1), me, r, d };
       return `<div class="ck stop${me ? " me" : ""}${j === 0 ? " next" : ""}" data-step="${esc([style, "stop", d.enemy, d.stance, r.skill, r.from].join("|"))}"><div class="rnum">${n}</div><div class="ckb">
-        <div class="ckh"><div class="who">${img(cpEIc(d.enemy), "ic s")}<div><span class="kind">Guild stop</span><b>Fight ${esc(d.enemyName)} in ${esc(d.stanceName)}</b><div class="tiny">${esc(d.areaName || "")} · ${esc(d.weapon?.name || "")}${xpTxt ? " · " + xpTxt : ""}</div>${mk}</div></div>
+        <div class="ckh"><div class="who">${img(cpEIc(d.enemy), "ic s")}<div><span class="kind">Guild stop</span><b>Fight ${esc(d.enemyName)} in ${esc(d.stanceName)} stance</b><div class="tiny">${esc(d.areaName || "")} · ${esc(d.weapon?.name || "")}${xpTxt ? " · " + xpTxt : ""}</div>${mk}</div></div>
           <span class="ckhr rt-hr">${rtH(d.hours * (me ? leftFrac : 1))}<span class="tiny">${me ? "left" : `${fmt(tot)} h total`}</span></span></div>
         ${me ? `<div class="nowbar">● You're doing this now</div>` : ""}
         <div class="glist">${taskRows(d.tasks, true)}${taskRows(d.moves || [], false)}</div>
@@ -2322,12 +2358,12 @@ function cpRoute(P, style, st) {
       !r.setup.spell && r.uses?.length && !mk ? `Uses ${usesTxt(r.uses)}` : "",
     ].filter(Boolean).join("<br>");
     // three parts on the sub line; where it is, food and prayer go one line down
-    const where = [r.areaName, r.prayer ? prayTxt(r.prayer) : "", foodN != null ? `${cpt(foodN)} ${food?.name || "food"}` : ""].filter(Boolean).join(" · ");
-    const title = `Fight ${r.enemyName} in ${pretty(r.stance)}`;
+    const where = [r.areaName, r.prayer ? prayTxt(r.prayer) : "", foodN != null && !(mk && r.uses?.some((u) => u.food)) && foodN * left >= 0.5 ? `${cpt(Math.ceil(foodN * left - 1e-6))} ${food?.name || "food"}` : ""].filter(Boolean).join(" · ");
+    const title = `Fight ${r.enemyName} in ${pretty(r.stance)} stance`;
     if (j === 0) firstAct = { title, icon: cpEIc(r.enemy), sub: `${r.skill} ${r.from} → ${r.to} · ${cpt(r.xpHr)} XP/hr`, hours: me ? hLeft(r, r.skill, r.to, r.xpHr) : r.hours, me, r };
     return `<div class="ck train${me ? " me" : ""}${j === 0 ? " next" : ""}" data-step="${esc([style, "train", r.skill, r.from, r.to, r.enemy].join("|"))}"><div class="rnum">${n}</div><div class="ckb">
       <div class="ckh"><div class="who">${img(cpEIc(r.enemy), "ic s")}<div><span class="kind">Train</span><b>${esc(title)}</b><div class="tiny">${esc(r.skill)} ${r.from} → ${r.to} · ${esc(r.setup.items.Weapon?.name || "no weapon")} · ${cpt(r.xpHr)} XP/hr</div>${where ? `<div class="tiny">${esc(where)}</div>` : ""}${mk}</div></div>
-        <span class="ckhr rt-hr">${rtH(r.hours * (me ? 1 - frac : 1))}<span class="tiny">${me ? "left" : `${fmt(tot)} h total`}</span></span></div>
+        <span class="ckhr rt-hr">${rtH(me ? hLeft(r, r.skill, r.to, r.xpHr ?? r.fight?.xpHr?.[r.skill] ?? 0) : r.hours)}<span class="tiny">${me ? "left" : `${fmt(tot)} h total`}</span></span></div>
       ${me ? `<div class="nowbar">● You're doing this now · ${esc(r.skill)} ${sf ? sf.fromLv + " → " + r.to + ", " + Math.round(sf.frac * 100) : Math.round(frac * 100)}% done</div>` : ""}
       ${pick}${changes}${gl}
       ${ups.map((u) => `<div class="rankup">${img(P.skillIcons?.[u.skill], "ic s")} Rank up: <b>${esc(u.name)}</b><span class="tiny">${esc(rankGivesTxt({ gives: givesOf[u.skill + "|" + u.name] }))}</span></div>`).join("")}
@@ -2336,7 +2372,7 @@ function cpRoute(P, style, st) {
   });
   CP_FIRST = firstAct ? { ...firstAct, style } : null;
   const a0 = acts[0];
-  const off = cur && doing !== 0 ? `<div class="offplan">You're fighting <b>${esc(cur.enemyName)}</b> in ${esc(pretty(cur.stance))}${doing > 0 ? `: that's step ${doing + 1}, but step 1 comes first` : ": that isn't on this plan"}. Step 1 is <b>${a0 ? (a0.kind === "stop" ? `${esc(a0.d.enemyName)} in ${esc(a0.d.stanceName)}` : `${esc(a0.r.skill)} on ${esc(a0.r.enemyName)} in ${esc(pretty(a0.r.stance))}`) : ""}</b>.</div>` : "";
+  const off = cur && doing !== 0 ? `<div class="offplan">You're fighting <b>${esc(cur.enemyName)}</b> in ${esc(pretty(cur.stance))} stance${doing > 0 ? `: that's step ${doing + 1}, but step 1 comes first` : ": that isn't on this plan"}. Step 1 is <b>${a0 ? (a0.kind === "stop" ? `${esc(a0.d.enemyName)} in ${esc(a0.d.stanceName)}` : `${esc(a0.r.skill)} on ${esc(a0.r.enemyName)} in ${esc(pretty(a0.r.stance))}`) : ""}</b>.</div>` : "";
   const SHOW = 4;
   const list = moreList("rt-rest-" + style, cards, SHOW, { step: 10, what: "steps", note: (sh) => `${cards.length - sh} left` });
   const GR = R.guild;
@@ -2356,7 +2392,7 @@ function cpRoute(P, style, st) {
   const sub = style === "Melee" ? "Do the steps in order: guild stops first, with a weapon you already have, then the training." : "Do the steps in order: guild stops first, then the training.";
   return `<div class="sec"><div class="sec-h"><div><h2>${esc(style)}: what to do, in order</h2><div class="sub">${at99 ? "You're already 99, so these are the guild fights left, using a weapon you already have or can make." : sub} The list updates from your save as you play.</div></div></div>
     ${off}${craftNote(R)}<div class="ckitems">${list}</div>
-    <div class="tiny" style="margin:8px 0 14px">${R.unfinished ? "Stopped early: past this point nothing you can reach is safe enough." : at99 ? (cards.length ? `About ${fmt(tot)} hours of guild fights: you're already 99` : "You're already 99, and no guild fight within reach is left") : `About ${fmt(tot)} hours of fighting to 99`}${MS?.supplyHours > 1 ? `, plus ${fmt(MS.supplyHours)} hours making ${style === "Magic" ? "runes" : "ammo"}${(() => { const g = MS.gained.filter((x) => x.to > x.from).sort((a, b) => b.xp - a.xp)[0]; return g ? ` (which also trains ${esc(g.skill)} ${g.from} → ${Math.min(99, g.to)})` : ""; })()}` : ""}${foodTot > 0 && food ? `, eating about ${cpt(foodTot)} ${esc(food.name)} (you have ${fmt(food.qty)})` : ""}${Object.keys(use).length ? `, using about ${Object.entries(use).map(([k, v]) => `${cpt(v)} ${esc(k)}`).join(", ")}` : ""}.</div>
+    <div class="tiny" style="margin:8px 0 14px">${R.unfinished ? "Stopped early: past this point nothing you can reach is safe enough." : at99 ? (cards.length ? `About ${fmt(tot)} hours of guild fights: you're already 99` : "You're already 99, and no guild fight within reach is left") : `About ${fmt(tot)} hours of fighting to 99`}${MS?.supplyHours > 1 ? `, plus ${fmt(MS.supplyHours)} hours making ${makesWhat(style)}${(() => { const g = MS.gained.filter((x) => x.to > x.from).sort((a, b) => b.xp - a.xp)[0]; return g ? ` (which also trains ${esc(g.skill)} ${g.from} → ${Math.min(99, g.to)})` : ""; })()}` : ""}${foodTot > 0 && food ? `, eating about ${cpt(foodTot)} ${esc(food.name)} (you have ${fmt(food.qty)})` : ""}${Object.keys(use).length ? `, using about ${Object.entries(use).map(([k, v]) => `${cpt(v)} ${esc(k)}`).join(", ")}` : ""}.</div>
     ${gsum}</div>
     ${cpHowWorked(P)}`;
 }
@@ -2365,12 +2401,9 @@ function cpRoute(P, style, st) {
 const craftNote = (R) => { const k = Object.entries(R.craft || {}).filter(([s, l]) => (skillOf(s)?.level || 1) < l); return k.length ? `<div class="tiny" style="margin:0 0 10px">Later gear here needs <b>${k.map(([s, l]) => `${esc(s)} ${l}`).join(", ")}</b>. The Plan trains that before this route.</div>` : ""; };
 function cpHowWorked(P) {
   return `<details class="how" data-k="cp-how"><summary>How this is worked out</summary><div class="body">
-    <div>Hit chance, max hit, armour and attack speed use the game's own formulas with your levels, gear, star nodes, shop upgrades, pets and prayers.</div>
-    <div>A fight counts as <b>safe</b> when the enemy's biggest hit is at most ${Math.round(P.rules.safeHit * 100)}% of your max HP: auto-eat keeps you above that while you have food. Fights that cost more than ${P.rules.foodBars} full health bars of food an hour are avoided.</div>
-    <div>Enemies with <b>special attacks or passives</b> (stuns, bleed, poison, healing and so on) are played out swing by swing over a few hundred kills. For them "safe" also means no effect tick takes more than ${Math.round(P.rules.safeHit * 100)}% of your HP. Hover a <span class="chip">specials</span> tag to see what an enemy does.</div>
-    <div>Each new enemy's attack timer starts over, so it only gets the swings that fit before it dies.</div>
-    <div>Not counted yet: area effects (those areas are left out) and enemies with ward (left out too).</div>
-    </div></details>`;
+    <div>Hit chance, max hit, armour and attack speed use the game's own formulas with your levels, gear and bonuses.</div>
+    <div>A fight is <b>safe</b> when no enemy hit or effect tick takes more than ${Math.round(P.rules.safeHit * 100)}% of your max HP, so auto-eat keeps you alive while you have food.</div>
+    <div>Enemies with special attacks are played out swing by swing. Areas with area effects or ward are left out.</div></div></details>`;
 }
 
 // ---- slayer ----
@@ -2403,7 +2436,7 @@ function cpSlayer(P) {
       <td>${m.unlocked && m.xpHr > 0 ? cpt(m.xpHr) : "–"}</td><td>${m.unlocked && m.coinsHr > 0 ? cpt(m.coinsHr) : "–"}</td><td>${fmt(m.avgTaskKills)} kills</td><td class="wrap">${m.unlocked ? esc(m.skip.join(", ")) || "–" : `<span class="tiny">${Sl.route.some((q) => q.master === m.id) ? "see the route below for when it's worth it" : "not on your route"}</span>`}</td></tr>`).join("")}
     </tbody></table></div></div>`;
   const shown = Sl.masters.find((m) => m.id === (ui.cpMaster || Sl.best)) || best;
-  const pick = `<select onchange="ui.cpMaster=this.value;render()">${Sl.masters.map((m) => `<option value="${esc(m.id)}" ${shown && m.id === shown.id ? "selected" : ""}>${esc(m.name)}</option>`).join("")}</select>`;
+  const pick = `<select aria-label="Slayer master" onchange="ui.cpMaster=this.value;render()">${Sl.masters.map((m) => `<option value="${esc(m.id)}" ${shown && m.id === shown.id ? "selected" : ""}>${esc(m.name)}</option>`).join("")}</select>`;
   const enemies = shown ? `<div class="sec"><div class="sec-h"><div><h2>${esc(shown.name)}'s tasks</h2><div class="sub">Every enemy this master can give you, with your best style and setup for it.</div></div>${pick}</div>
     <div class="card scroll"><table><thead><tr><th class="l">Enemy</th><th class="l">Where</th><th class="l">Use</th><th>Kills/hr</th><th>Slayer XP/hr</th><th>Coins/hr</th><th>Food/hr</th><th class="l"></th></tr></thead><tbody>
     ${shown.rows.map((r) => `<tr class="${r.areaLocked ? "locked" : ""}"><td class="first"><div class="who">${img(cpEIc(r.enemy), "ic s")}<span>${esc(r.name)}</span>${S.combatPlan?.enemyInfo?.[r.enemy] ? ` <span class="chip" title="${esc([...S.combatPlan.enemyInfo[r.enemy].attacks.map((a) => a.name + ' (' + Math.round(a.chance * 100) + '%): ' + a.text + (a.effects.length ? '; ' + a.effects.join('; ') : '')), ...S.combatPlan.enemyInfo[r.enemy].passives.map((p) => p.name + ': ' + p.text)].join(' | '))}">specials</span>` : ""}</div></td><td class="l">${esc(r.areaName)}${r.areaLocked ? `<div class="tiny">needs ${esc(r.lockText)}</div>` : ""}</td>
@@ -2428,7 +2461,7 @@ function cpPrayer(P) {
   const style = ui.cpPrayStyle && Pr.byStyle[ui.cpPrayStyle] ? ui.cpPrayStyle : Object.keys(Pr.byStyle)[0];
   const B = Pr.byStyle[style];
   if (!B) return `<div class="card pad"><div class="sub">No fight to measure prayers against yet.</div></div>`;
-  const seg = `<div class="seg">${Object.keys(Pr.byStyle).map((s) => `<button class="${s === style ? "on" : ""}" onclick="ui.cpPrayStyle='${s}';render()">${s}</button>`).join("")}</div>`;
+  const seg = `<div class="seg">${Object.keys(Pr.byStyle).map((s) => `<button class="${s === style ? "on" : ""}" onclick="ui.cpPrayStyle=${esc(JSON.stringify(s))};render()">${s}</button>`).join("")}</div>`;
   const best = B.rows.find((r) => r.id === B.best);
   const active = Pr.active.map((id) => B.rows.find((r) => r.id === id)).filter(Boolean);
   const drain = (r) => r.ptsHr - B.bonePtsHr;
@@ -2518,7 +2551,7 @@ function ckSkillItems(skill, segs) {
       if (g.plots) continue;
       const { src, act } = matSrc(g); listed += g.h || 0;
       if (src === "Shop") { out.push({ kind: "buy", skill, title: `Buy ${cpt(Math.ceil(g.qty))} ${g.item}`, sub: `${cpt(g.gp)} GP in the shop · for ${skill}`, hours: g.h || 0, icon: ckSkIc(skill), gath: g, segUse }); continue; }
-      out.push({ kind: "gather", skill: src || skill, title: `Gather ${cpt(g.qty)} ${g.item}`, sub: `${src}: ${act} · for ${skill}`, hours: g.h || 0, icon: ckSkIc(src) || ckSkIc(skill), warn: riskTxt(g.risk, src), gath: g, segUse, match: { skill: src, action: act } });
+      out.push({ kind: "gather", skill: src || skill, title: `${GATHERS.has(src) || GET_VERB[src] ? getVerb(src) : "Get"} ${cpt(g.qty)} ${g.item}`, sub: `${src}: ${act} · for ${skill}`, hours: g.h || 0, icon: ckSkIc(src) || ckSkIc(skill), warn: riskTxt(g.risk, src), gath: g, segUse, match: { skill: src, action: act } });
     }
     const growTxt = matLine(grow);
     const det = (sg.tasks || []).filter((t) => t.mode !== "along"), along = (sg.tasks || []).filter((t) => t.mode === "along");
@@ -2545,7 +2578,7 @@ function buyMats(b) {
   if (!b.mats?.length) return null;
   const U = S.upgrades, u = U && [...(U.best || []), ...Object.values(U.bySkill || {}).flat()].find((x) => x.id === b.id);
   const L = b.mats.map((m) => { const x = u?.mats?.find((y) => y.name === m.item); const st = x?.steps?.[x.steps.length - 1];
-    return x && { id: x.id, item: x.name, icon: x.icon, need: m.qty, how: st?.how ? "Get them: " + st.how.replace(": ", " → ") : "" }; });
+    return x && { id: x.id, item: x.name, icon: x.icon, need: m.qty, how: st?.how ? (([k, ...a]) => getHow(k, a.join(": ")))(st.how.split(": ")) : "" }; });
   return L.every(Boolean) ? L : null;
 }
 const BAIT_NOTE = / as bait: about [0-9,.k]+ needed, you have [0-9,.k]+$/;
@@ -2559,13 +2592,13 @@ const matNeeds = (ts) => {
 // where the rest of a material comes from, in words
 function wayTxt(ways) {
   if (!ways?.length) return "";
-  const one = (w) => { const { src, act } = matSrc(w); return w.plots ? "grow them in your plots" : src === "Shop" ? `buy them in the shop (${cpt(w.gp)} GP)` : act ? `${src} → ${act}` : src; };
+  const one = (w, n) => { const { src, act } = matSrc(w); return w.plots ? `Grow ${n || "them"} in your plots` : src === "Shop" ? `Buy ${n || "them"} in the shop (${cpt(w.gp)} GP)` : act ? getHow(src, act) + (n ? ` (${n})` : "") : src; };
   // one line per way: a task's tiers often get theirs the same way, so add those up
   const G = new Map();
   for (const w of ways) { const { src, act } = matSrc(w), k = w.plots ? "plots" : src + "|" + act, g = G.get(k); if (g) { g.qty = (g.qty || 0) + (w.qty || 0); g.gp = (g.gp || 0) + (w.gp || 0); } else G.set(k, { ...w }); }
   const L = [...G.values()];
-  if (L.length === 1) return "Get them: " + one(L[0]);
-  return "Get them: " + L.map((w) => `${cpt(Math.ceil(w.qty))} by ${one(w).replace(/ them/, "")}`).join(" · ");
+  if (L.length === 1) return one(L[0]);
+  return L.map((w) => one(w, cpt(Math.ceil(w.qty)))).join(" · ");
 }
 const sid = (id) => String(id).replace(/^MelvorBase:/, "");
 // "A, B and C" (no comma before "and")
@@ -2615,8 +2648,8 @@ function srcIndex() {
   srcIndex.m = m; srcIndex.at = S.updatedAt; return m;
 }
 const srcRow = (skill, act) => [...(S.models || []), ...(S.extras || [])].find((m) => m.skill === skill)?.rows?.find((r) => r.name === act);
-// the way a material row already names ("Get them: Woodcutting → Teak Tree", the shop, your plots)
-const hintOf = (how) => { const h = String(how || ""); if (/ · /.test(h)) return null; if (/plots/.test(h)) return { plots: true }; const sh = h.match(/shop \(([^)]*) GP\)/); if (sh) return { shop: true, gp: sh[1] }; const m = h.match(/^(?:Get|Make) them: ([A-Za-z]+) → (.+)$/); return m ? { skill: m[1], act: m[2] } : null; };
+// the way a material row already names ("Cut Teak Tree", the shop, your plots)
+const hintOf = (how) => { const h = String(how || ""); if (/ · /.test(h)) return null; if (/plots/.test(h)) return { plots: true }; const sh = h.match(/shop \(([^)]*) GP\)/); if (sh) return { shop: true, gp: sh[1] }; return HOW_OF.get(h.replace(/ \([^)]*\)$/, "")) || null; };
 // what getting the missing part of each material takes, inputs first; take(id, n) hands back what the bank still covers
 function chainRows(list, take) {
   const out = [];
@@ -2647,17 +2680,29 @@ const prayTxt = (p) => p ? `${p.need > (skillOf("Prayer")?.level || 1) ? `from P
 const rankGivesTxt = (r) => r?.gives?.length ? r.gives.join(", ") : "";
 // runes and arrows a fight needs and the bank doesn't cover (supply.js, planned in Plan order): what to make, before the fight
 const GATHERS = new Set(["Mining", "Woodcutting", "Fishing", "Hunting", "Thieving", "Farming", "Ranching"]);
+// "Fish 950 Raw Salmon", "Cook 54 Salmon": the verb for getting an item with a skill
+const GET_VERB = { Fishing: "Fish", Woodcutting: "Cut", Mining: "Mine", Hunting: "Trap", Thieving: "Steal", Farming: "Grow", Ranching: "Collect", Cooking: "Cook", Smithing: "Smith", Fletching: "Fletch", Crafting: "Craft", Runecrafting: "Craft", Herblore: "Brew", Firemaking: "Burn" };
+const getVerb = (skill) => GET_VERB[skill] || "Make";
+// where to get something, as an action: "Fish at Rapid Runs", "Cook Salmon"
+// (each sentence remembers what it came from, so "Making them takes" can follow it back: hintOf)
+const HOW_OF = new Map();
+const getHow = (skill, act) => { if (!act) return skill || ""; const t = rtDo(skill, act); HOW_OF.set(t, { skill, act }); return t; };
 const pid = (id) => S.combatPlan?.names?.[id] || pretty(String(id).replace(/^MelvorBase:/, ""));
 const FOLD_H = 0.25; // a material that takes under 15 minutes is named in the step it's for, not given its own
+// what a style's making time goes on: food when a food is picked, plus its runes or arrows
+const makesWhat = (style) => { const f = !!S.combatPlan?.food, x = style === "Magic" ? "runes" : style === "Ranged" ? "arrows" : ""; return x && f ? x + " and food" : x || (f ? "food" : "supplies"); };
 function supplyItems(q, why, step) {
   if (!q) return [];
   const out = []; let small = [];
-  for (const it of q.rows.filter((x) => x.kind === "train" || x.qty >= 0.5).map((x) => supplyItem(q, x, why, step))) {
-    const last = it.row === q.rows[q.rows.length - 1];
+  // rows under half an item aren't shown ("make 0 Salmon"); the last row shown closes the list, so the small rows
+  // folded into it are never lost
+  const rows = q.rows.filter((x) => x.kind === "train" || x.qty >= 0.5);
+  for (const it of rows.map((x) => supplyItem(q, x, why, step))) {
+    const last = it.row === rows[rows.length - 1];
     if (!last && it.row.kind === "make" && it.hours < FOLD_H) { small.push(it); continue; }
     if (small.length && (last || it.label === "Make")) {
       it.parts = small; it.hours += small.reduce((a, x) => a + x.hours, 0);
-      it.first = small.map((x) => `${(x.label || "make").toLowerCase()} ${cpt(x.row.qty)} ${x.row.item}`).join(", ");
+      it.first = small.map((x) => `${(x.row.kind === "buy" ? "buy" : getVerb(x.row.skill)).toLowerCase()} ${cpt(x.row.qty)} ${x.row.item}`).join(", ");
       if (it.match) it.match = { ...it.match, also: small.map((x) => x.match) };
       small = [];
     }
@@ -2671,7 +2716,7 @@ function foldSupply(sup, it) {
   const h = sup.reduce((a, x) => a + (x.hours || 0), 0);
   if (!sup.length || h >= FOLD_H || sup.some((x) => x.kind === "train")) return [...sup, it];
   const all = sup.flatMap((x) => [...(x.parts || []), x]).filter((x) => x.row);
-  const words = all.map((x) => `${(x.label || "make").toLowerCase()} ${cpt(x.row.qty)} ${x.row.item}`).join(", ");
+  const words = all.map((x) => `${(x.row.kind === "buy" ? "buy" : getVerb(x.row.skill)).toLowerCase()} ${cpt(x.row.qty)} ${x.row.item}`).join(", ");
   return [{ ...it, hours: (it.hours || 0) + h, first: [it.first, words].filter(Boolean).join("; "), fparts: all, fsup: sup[0].supply,
     match: it.match ? { ...it.match, also: [...(it.match.also || []), ...all.map((x) => x.match).filter(Boolean)] } : it.match }];
 }
@@ -2679,12 +2724,15 @@ function supplyItem(q, x, why, step) {
   return { row: x, ...(x.kind === "train"
     ? { kind: "train", skill: x.skill, title: ckDo(x.skill, x.action), sub: `${x.skill} ${x.from} → ${x.to} · you need level ${x.to} for ${why}`, hours: x.hours, icon: ckSkIc(x.skill), to: x.to, supply: { group: q, step }, match: { skill: x.skill, action: x.action } }
     : { kind: x.kind === "buy" ? "buy" : "gather", label: x.kind === "buy" ? "Buy" : GATHERS.has(x.skill) ? "Gather" : "Make", skill: x.skill === "Shop" ? step.skill : x.skill,
-      title: `${x.kind === "buy" ? "Buy" : GATHERS.has(x.skill) ? "Gather" : "Make"} ${cpt(x.qty)} ${x.item}`, sub: x.kind === "buy" ? `${cpt(x.gp)} GP · for ${why}` : `${x.skill}: ${x.action} · for ${why}`,
+      title: `${x.kind === "buy" ? "Buy" : getVerb(x.skill)} ${cpt(x.qty)} ${x.item}`, sub: x.kind === "buy" ? `${cpt(x.gp)} GP · for ${why}` : `${x.skill}: ${actName(x.action)} · for ${why}`,
       hours: x.hours, icon: ckSkIc(x.skill), supply: { group: q, step }, match: x.kind === "buy" ? null : { skill: x.skill, action: x.action } }) };
 }
 // live: how much of a fight's runes or arrows you already have (the fights before it take theirs first), and what that
 // leaves to make. A fight you're part-way through needs only the rest.
-function supplyLive(blocks) {
+function supplyLive(blocks0) {
+  const a = S.activity, e = S.combatLive?.enemy, st = S.combatLive?.stance;
+  const onIt = (m) => m && (a?.skill === "Combat" ? e && m.combat === e && (!st || !m.stance || m.stance === st) : a?.skill && m.skill === a.skill && ckNorm(m.action) === ckNorm(a.action));
+  const cur = blocks0.find((b) => b.items.some((it) => onIt(it.match))), blocks = cur ? [cur, ...blocks0.filter((b) => b !== cur)] : blocks0;
   const kept = {}, seen = new Map(), bank = { ...(S.bank || {}) }, T = S.xpTable;
   for (const [id, q] of Object.entries(S.combatLive?.quiver || {})) bank[id] = (bank[id] || 0) + q; // the arrows you're wearing are yours to use too
   const stepLeft = (r) => { const k = skillOf(r.skill); if (!k || !T || !(r.to > r.from)) return 1; return Math.max(0, Math.min(1, (T[r.to] - k.xp) / Math.max(1, T[r.to] - T[r.from]))); };
@@ -2726,7 +2774,7 @@ function supplyLive(blocks) {
       // once the step itself is under way its need drops as you go: a few short of it is close enough
       if (r) { it.have = r.have; it.needN = r.need; it.done = r.need - r.have < Math.max(0.5, r.left < 1 ? 0.03 * r.need : 0); }
       // crops to grow for this training: what the bank has of them already
-      if (it.mgrow?.length) it.mrows = it.mgrow.map((g) => { const x = seen.get(it.segUse).get(g); return x ? matRow(g, x.need, x.have, "Get them: grow them in your plots") : null; }).filter((m) => m && m.need > 0);
+      if (it.mgrow?.length) it.mrows = it.mgrow.map((g) => { const x = seen.get(it.segUse).get(g); return x ? matRow(g, x.need, x.have, "Grow them in your plots") : null; }).filter((m) => m && m.need > 0);
       continue;
     }
     // a shop upgrade: its materials, from the bank after the steps before it
@@ -2739,7 +2787,8 @@ function supplyLive(blocks) {
     if (it.fsup) {
       if (!seen.has(it.fsup.group)) seen.set(it.fsup.group, walk(it.fsup.group, it.fsup.step));
       const L = seen.get(it.fsup.group);
-      it.mrows = it.fparts.map((x) => { const y = L.get(x.row); return y ? matRow(x.row, y.need, y.have, x.row.action ? `Get them: ${x.row.skill} → ${x.row.action}` : "") : null; }).filter((m) => m && m.need > 0);
+      const used = new Set(it.fsup.group.used.map((u) => sid(u.id))), how = it.fparts.filter((x) => x.row.action).map((x, i) => (i ? getHow(x.row.skill, x.row.action).replace(/^./, (c) => c.toLowerCase()) : getHow(x.row.skill, x.row.action))).join(", then ");
+      it.mrows = it.fparts.filter((x) => used.has(sid(x.row.id))).map((x) => { const y = L.get(x.row); return y ? matRow(x.row, y.need, y.have, how) : null; }).filter((m) => m && m.need > 0);
       continue;
     }
     const s = it.supply; if (!s) continue;
@@ -2748,13 +2797,13 @@ function supplyLive(blocks) {
     it.have = r.have; it.needN = r.need;
     it.done = [it, ...(it.parts || [])].every((x) => (L.get(x.row)?.miss ?? 0) < 0.5);
     // the small things to make first (folded into this step): what the bank has of each
-    if (it.parts?.length) it.mrows = it.parts.map((x) => { const y = L.get(x.row); return y ? matRow(x.row, y.need, y.have, x.row.action ? `Make them: ${x.row.skill} → ${x.row.action}` : "") : null; }).filter((m) => m && m.need > 0);
+    if (it.parts?.length) it.mrows = it.parts.map((x) => { const y = L.get(x.row); return y ? matRow(x.row, y.need, y.have, x.row.action ? getHow(x.row.skill, x.row.action) : "") : null; }).filter((m) => m && m.need > 0);
   }
   // then what getting the missing ones takes ("Making them takes …"), inputs from what the bank has left, in plan order
   for (const b of blocks) for (const it of b.items) it.mchain = !it.done && (it.mneed || it.mbuy) && it.mrows?.some((m) => m.short > 0) ? chainRows(it.mrows, (id, n) => take(id, n).have) : null;
 }
 // one material row: amounts rounded the way the page shows them
-const matRow = (m, need, have, how) => { const N = Math.ceil(need - 1e-6), H = Math.min(N, Math.floor(have + 1e-6)); return { id: m.id, item: m.item, icon: m.icon, need: N, have: H, short: Math.max(0, N - H), how }; };
+const matRow = (m, need, have, how) => { const N = Math.ceil(need - 1e-6), H = have >= need - 1e-6 ? N : Math.min(N, Math.floor(have + 1e-6)); return { id: m.id, item: m.item, icon: m.icon, need: N, have: H, short: Math.max(0, N - H), how }; };
 // how much of a guild task is still to do, against what the plan started from (1 = all of it)
 function taskLeft(t) {
   const id = t.task || t.id, live = S.guildLive?.[id];
@@ -2767,7 +2816,7 @@ function ckCombatItems(style, R, sup) {
   const out = [];
   for (const [i, r] of (R.steps || []).entries()) {
     const q = sup?.[i];
-    for (const [j, d] of (r.detours || []).entries()) { out.push(...foldSupply(supplyItems(q?.stops?.[j], `${d.enemyName} (guild stop)`, r).map((x) => ({ ...x, forStop: d })), { ref: d, kind: "stop", skill: style, at: r.skill + " " + r.from, title: `Fight ${d.enemyName} in ${d.stanceName}`, sub: `weapon: ${d.weapon?.name || "–"} · ${d.areaName || ""}`, hours: d.hours, icon: cpEIc(d.enemy), tasks: d.tasks.map((t) => ({ ...t, task: t.id })), match: { combat: d.enemy, stance: d.stance } })); }
+    for (const [j, d] of (r.detours || []).entries()) { out.push(...foldSupply(supplyItems(q?.stops?.[j], `${d.enemyName} (guild stop)`, r).map((x) => ({ ...x, forStop: d })), { ref: d, kind: "stop", skill: style, at: r.skill + " " + r.from, title: `Fight ${d.enemyName} in ${d.stanceName} stance`, sub: `weapon: ${d.weapon?.name || "–"} · ${d.areaName || ""}`, hours: d.hours, icon: cpEIc(d.enemy), tasks: d.tasks.map((t) => ({ ...t, task: t.id })), match: { combat: d.enemy, stance: d.stance } })); }
     if (r.hours > 0.004) out.push(...foldSupply(supplyItems(q?.main, `${r.skill} ${r.from} → ${r.to}`, r), { warn: q?.main?.stuck?.length ? `Not counted: ${q.main.stuck.join("; ")}` : "", kind: "train", skill: r.skill, title: `Fight ${r.enemyName}`, sub: `${r.skill} ${r.from} → ${r.to} · ${pretty(r.stance)} stance · weapon: ${r.setup?.items?.Weapon?.name || "–"} · ${cpt(r.xpHr ?? r.fight?.xpHr?.[r.skill])} XP/hr${r.prayer ? " · " + prayTxt(r.prayer) : ""}`, hours: r.hours, xpHr: r.xpHr ?? r.fight?.xpHr?.[r.skill] ?? 0, icon: cpEIc(r.enemy), to: r.to, hpTo: r.hpTo, along: (r.guild || []).map((t) => ({ ...t, task: t.id })), gear: r.changes?.length ? r.changes.filter((c) => c.to).map((c) => c.to.name).join(", ") : "", match: { combat: r.enemy, stance: r.stance }, ranks: r.ranks || [] }));
     else if (r.ranks?.length && out.length) out[out.length - 1].ranks = [...(out[out.length - 1].ranks || []), ...r.ranks];
   }
@@ -2793,7 +2842,7 @@ function buildChecklist() {
     const g = (st?.gained || []).filter((x) => x.to > x.from).sort((a, b) => b.xp - a.xp).slice(0, 2);
     const only = R.steps.every((x) => x.final); // already 99: just the guild fights are left
     return { key: `c-${style}`, phase: only ? 2 : 1, skill: style, combat: true, icon: CP.skillIcons?.[style === "Melee" ? "Attack" : style], title: only ? `${style}: finish the Mastery Guild` : `${style === "Melee" ? "Attack, Strength, Defence" : style} to 99`,
-      note: st?.supplyHours > 1 ? `${rtH(st.supplyHours)} of this is making ${style === "Magic" ? "runes" : "ammo"}${g.length ? `, which also takes ${g.map((x) => `${x.skill} ${x.from} → ${Math.min(99, x.to)}`).join(" and ")}` : ""}` : "",
+      note: st?.supplyHours > 1 ? `${rtH(st.supplyHours)} of this is making ${makesWhat(style)}${g.length ? `, which also takes ${g.map((x) => `${x.skill} ${x.from} → ${Math.min(99, x.to)}`).join(" and ")}` : ""}` : "",
       hours: st ? st.hours : R.totalHours, items: ckCombatItems(style, R, st?.supply), link: "#/combat" };
   };
   // the runes or ammo a Slayer or Prayer step needs go right before it, like on the styles' routes
@@ -2962,12 +3011,12 @@ function ckDoing(CK) {
 }
 function ckItemCard(it, opts = {}) {
   const K = it.label || { train: "Train", gather: "Gather", guild: "Guild tasks", buy: "Buy", stop: "Guild stop", stuck: "Can't plan yet" }[it.kind] || "";
-  const tl = (t, fin) => `<div class="ckt${t.done ? " fin" : ""}">${img(ckSkIc(t.skill), "ic s")}<span>${esc(t.what)}${t.need != null && t.have != null ? ` <span class="tiny">${t.done ? "✓" : cpt(Math.floor(t.have)) + " / " + cpt(t.need)}</span>` : t.done ? ` <span class="tiny">✓</span>` : ""}</span>${t.points ? `<b>+${t.points}</b>` : ""}</div>`;
+  const tl = (t, fin) => `<div class="ckt${t.done ? " fin" : ""}">${img(ckSkIc(t.skill), "ic s")}<span>${esc(rtWhat(t.what))}${t.need != null && t.have != null ? ` <span class="tiny">${t.done ? "✓" : cpt(Math.floor(t.have)) + " / " + cpt(t.need)}</span>` : t.done ? ` <span class="tiny">✓</span>` : ""}</span>${t.points ? `<b>+${t.points}</b>` : ""}</div>`;
   // tiers of one task in a single row: "Kill … · 3 tasks (60 → 400 → 2,000) · 833 / 2,000"
   const tlg = (L) => tierGroups(L).map((g) => {
     if (g.ts.length < 2) return tl(g.ts[0]);
     const last = g.ts[g.ts.length - 1], done = !g.open.length, pts = g.ts.reduce((a, t) => a + (t.points || 0), 0);
-    return `<div class="ckt${done ? " fin" : ""}">${img(ckSkIc(last.skill), "ic s")}<span>${esc(g.goal.what)} <span class="tiny">${esc(g.tiers)}${done ? " · ✓" : last.need != null && g.ts.some((t) => t.have != null) ? ` · ${cpt(Math.floor(g.have))} / ${cpt(last.need)}` : ""}</span></span>${pts ? `<b>+${pts}</b>` : ""}</div>`;
+    return `<div class="ckt${done ? " fin" : ""}">${img(ckSkIc(last.skill), "ic s")}<span>${esc(rtWhat(g.goal.what))} <span class="tiny">${esc(g.tiers)}${done ? " · ✓" : last.need != null && g.ts.some((t) => t.have != null) ? ` · ${cpt(Math.floor(g.have))} / ${cpt(last.need)}` : ""}</span></span>${pts ? `<b>+${pts}</b>` : ""}</div>`;
   });
   const tasks = it.tasks.length ? `<div class="ckts">${tlg(it.tasks).join("")}</div>` : "";
   const along = it.along?.length ? `<div class="tiny ck-al">◆ Also finishes on the way (+${it.along.reduce((a, t) => a + (t.points || 0), 0)})</div><div class="ckts">${moreList("al-" + (it.block?.key || "") + "-" + it.title, tlg(it.along), 2, { small: true })}</div>` : "";
@@ -3020,7 +3069,7 @@ function ggLines(tasks, { max = 99 } = {}) {
 // what the activity is, in words, for the Now card and live strip
 function actNow() {
   const a = S.activity; if (!a?.skill) return null;
-  if (a.skill === "Combat") { const e = S.combatLive?.enemy || a.action, stc = S.combatLive?.stance; return { combat: true, title: `Fight ${pretty(e)}${stc ? " in " + pretty(stc) : ""}`, icon: cpEIc(e), sub: S.combatLive?.task ? `Slayer task: ${pretty(S.combatLive.task.enemy)}, ${S.combatLive.task.killsLeft} left` : "Combat" }; }
+  if (a.skill === "Combat") { const e = S.combatLive?.enemy || a.action, stc = S.combatLive?.stance; return { combat: true, title: `Fight ${pretty(e)}${stc ? " in " + pretty(stc) + " stance" : ""}`, icon: cpEIc(e), sub: S.combatLive?.task ? `Slayer task: ${pretty(S.combatLive.task.enemy)}, ${S.combatLive.task.killsLeft} left` : "Combat" }; }
   const k = skillOf(a.skill);
   return { title: a.action ? rtDo(a.skill, a.action) : "Train " + a.skill, icon: k?.icon || skillIcon(a.skill), sub: k ? `${a.skill} level ${k.level}` : a.skill, k };
 }
@@ -3050,7 +3099,12 @@ function stepFrac(skill, from, to) {
 // Plan, the live bar and Combat all use it, so they show the same number
 function hLeft(it, skill = it.skill, to = it.to, xpHr = it.xpHr) {
   const k = it.hours > 0 && to && xpHr > 0 && skillOf(skill), T = S.xpTable;
-  return k && T?.[to] != null ? Math.min(it.hours, Math.max(0, T[to] - k.xp) / xpHr) : it.hours;
+  if (k && T?.[to] != null) return Math.min(it.hours, Math.max(0, T[to] - k.xp) / xpHr);
+  // guild steps and stops: the share of their tasks still to do; gather and make steps: the share still short
+  const ts = (it.tasks || []).filter((t) => t.hours > 0);
+  if (ts.length) return Math.min(it.hours, ts.reduce((a, t) => a + (t.done ? 0 : t.hours * taskLeft(t)), 0) + Math.max(0, it.hours - ts.reduce((a, t) => a + t.hours, 0)));
+  if (it.needN > 0) return it.hours * Math.max(0, Math.min(1, 1 - (it.have || 0) / it.needN));
+  return it.hours;
 }
 function stepProgress(it) {
   const t = (it.tasks || []).find((x) => !x.done && x.need);
@@ -3307,9 +3361,9 @@ function plannerNotes() {
 const changeList = (notes) => notes.map((c) => `<div class="cl-v"><b>${esc(c.version)}</b> · ${esc(c.title || "")}<span class="tiny"> · ${esc(c.date || "")}</span></div><ul class="cl">${c.changes.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>`).join("");
 function updatingHtml() {
   const any = ["master", "combatPlan", "routes"].some((k) => S?.[k]?.cached && !S[k].failed);
-  if (any) return `<div class="updating tiny"><span class="spin"></span>Showing your last plan while it updates with your save (about 20 s)</div>`;
+  if (any) return `<div class="updating tiny"><span class="spin"></span>Showing your last plan while it updates with your save</div>`;
   // only where the plan's numbers are on show, and only when an update takes a while (the plan on screen holds meanwhile)
-  return S?.master?.settling && Date.now() - (S.master.settlingAt || 0) > 30e3 && ["", "plan", "combat"].includes(route().page) ? `<div class="updating tiny"><span class="spin"></span>Updating your plan with your new levels…</div>` : "";
+  return S?.master?.settling && Date.now() - (S.master.settlingAt || 0) > 30e3 && ["", "plan", "combat"].includes(route().page) ? `<div class="updating tiny"><span class="spin"></span>Updating your plan…</div>` : "";
 }
 // anything that went wrong, in plain words: the page keeps showing the last good result meanwhile
 const PLAN_NAMES = { master: "plan order", routes: "skill routes", combatPlan: "combat plan", agility: "Agility course" };
@@ -3495,7 +3549,7 @@ const CALM = {
   guild: { keep: [/^Fastest tasks/], meta: {
     "Fastest tasks": (s) => `${fmt(s.querySelectorAll(".gtr").length)} tasks, quickest first`,
     "Ranks": () => { const c = (S.guild?.summary || []).filter((g) => g.next).sort((a, b) => a.toNext - b.toNext)[0]; return c ? `${c.next} in ${c.toNext} pts` : ""; },
-    "Not in the plan yet": () => { const B = S.guild?.blockers || []; return `${fmt(B.reduce((a, b) => a + b.tasks, 0))} tasks · ${fmt(B.reduce((a, b) => a + b.points, 0))} pts`; },
+    "Can't be timed at your levels yet": () => { const B = S.guild?.blockers || []; return `${fmt(B.reduce((a, b) => a + b.tasks, 0))} tasks · ${fmt(B.reduce((a, b) => a + b.points, 0))} pts`; },
   } },
   farming: { keep: [], meta: {
     "Your plots": (s) => fmt(s.querySelectorAll(".ptile").length) + " plots",
@@ -3713,7 +3767,7 @@ function scopeHtml(outside, outPts) {
 function openFold(e, k) {
   e.preventDefault();
   const d = document.querySelector(`details[data-k="${k}"]`);
-  if (d) { d.open = true; ui.fold.set(k, true); d.scrollIntoView({ behavior: "smooth", block: "start" }); }
+  if (d) { d.open = true; ui.fold.set(k, true); d.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" }); }
 }
 // The page is rebuilt from the save every few seconds. Every fold keeps the state you gave it, open or closed.
 // Folds with a data-k use it; the rest get a key from the page, the nearest named fold around them and their own title
@@ -3751,8 +3805,9 @@ function viewPlan(sub) {
   // always running: farming, ranching and the grain mill
   const bg = [...(S.farm?.tips || []).map((t) => ({ ...t, where: "Farming", href: "#/farming" })), ...(S.ranch?.tips || []).map((t) => ({ ...t, where: "Ranching", href: "#/ranching" }))].filter((t) => t.kind === "bad" || t.kind === "warn" || t.gain).slice(0, 8);
   const bgRow = (t) => `<a class="lrow" href="${t.href}">${t.icon ? img(t.icon, "ic") : img(skillIcon(t.where === "Ranching" ? "Ranching" : "Farming"), "ic")}<div class="grow"><div class="t">${esc(t.title)}</div><div class="d${t.kind === "bad" || t.kind === "warn" ? " warn" : ""}">${esc(t.sub || "")}</div></div><div class="r">${t.gain ? `<b class="xp">${esc(t.gain)}</b>` : ""}<span class="tiny">${esc(t.where)}</span></div></a>`;
-  const bgFarm = bg.filter((t) => t.where === "Farming").length >= bg.filter((t) => t.where === "Ranching").length;
-  const keep = panel("In the background", (bg.length ? bg.slice(0, 2).map(bgRow).join("") : `<div class="tiny" style="padding:8px 0">All good right now.</div>`) + (bg.length > 2 ? `<div class="tiny" style="padding:6px 0 0">${bg.length - 2} more on Farming and Ranching</div>` : ""), { link: bgFarm ? "#/farming" : "#/ranching", linkText: bgFarm ? "Farming" : "Ranching" });
+  // the link goes where the rows shown are; the rest are counted per page, each with its own link
+  const bgFarm = (bg[0]?.where || "Farming") === "Farming", rest = bg.slice(2), restBy = ["Farming", "Ranching"].map((w) => [w, rest.filter((t) => t.where === w).length]).filter(([, n]) => n);
+  const keep = panel("In the background", (bg.length ? bg.slice(0, 2).map(bgRow).join("") : `<div class="tiny" style="padding:8px 0">All good right now.</div>`) + (restBy.length ? `<div class="tiny" style="padding:6px 0 0">More: ${restBy.map(([w, n]) => `<a href="#/${w.toLowerCase()}">${n} on ${w} ›</a>`).join(" · ")}</div>` : ""), { link: bgFarm ? "#/farming" : "#/ranching", linkText: bgFarm ? "Farming" : "Ranching" });
   const OV = ovParts();
   const quick = panel("Guild points", (S.guild?.activities || []).filter((a) => !aBlocked(a)).slice(0, 2).map((a) => actRow(a, "#/guild")).join("") + (OV.close || []).slice(0, 1).map((x) => `<a class="lrow" href="#/skill/${encodeURIComponent(x.skill)}">${ring(x.nextAt ? x.earned / x.nextAt : 1, 30, 4)}<div class="grow"><div class="t">${esc(x.next)}</div><div class="d">${esc(x.skill)} · ${x.earned} / ${x.nextAt} pts</div></div><div class="r"><b>${x.toNext}</b><span class="tiny">to go</span></div></a>`).join("") || `<div class="tiny" style="padding:8px 0">No quick guild tasks found.</div>`, { link: "#/guild", linkText: "Guild" });
   const SHOW = 40;
@@ -3783,10 +3838,10 @@ function viewPlan(sub) {
     st("Everything", rtH(CK.total), `${fmt(CK.items)} steps · ${byTxt(CK.total)}`) + st("Every skill to 99", rtH(p1.reduce((a, b) => a + b.hours, 0)), `${p1.length} left · ${byTxt(p1.reduce((a, b) => a + b.hours, 0))}`) + st("Then every guild", rtH(p2.reduce((a, b) => a + b.hours, 0)), waitTxt || "phase 2"));
   // focus mode: the step you're on and the next few; everything else one click away
   const allLeft = CK.blocks.flatMap((b) => b.left).sort((a, b) => a.n - b.n), cur = doing || next;
-  const stillOpen = doing ? allLeft.filter((x) => x.n < doing.n).slice(0, 2) : [];
+  const before = doing ? allLeft.filter((x) => x.n < doing.n) : [], stillOpen = before.slice(0, 2);
   const upcoming = cur ? allLeft.filter((x) => x.n > cur.n).slice(0, 3) : [];
   const unRow = (it, tag) => `<div class="unx"><span class="unn">${it.n}</span>${img(it.icon, "ic")}<div class="grow"><div class="t">${capT(it.title)}${tag ? ` <span class="tag warn">${tag}</span>` : ""}${/kill you/.test(it.warn || "") ? ` <span class="tag warn">Can kill you</span>` : ""}</div><div class="d">${esc(it.sub || (it.kind === "guild" && it.tasks?.length ? `${it.block.skill || ""} guild · ${it.tasks.length} task${it.tasks.length > 1 ? "s" : ""}`.trim() : it.block.title))}</div>${!it.done && it.mrows?.some((m) => m.short > 0) ? `<div class="d warn-ink">Short of ${esc(it.mrows.filter((m) => m.short > 0).slice(0, 2).map((m) => m.item).join(", "))}${it.mrows.filter((m) => m.short > 0).length > 2 ? " +" + (it.mrows.filter((m) => m.short > 0).length - 2) : ""}</div>` : ""}</div><span class="unh">${it.hours > 0 ? rtH(it.hours) : ""}</span></div>`;
-  const upNext = stillOpen.length || upcoming.length ? panel("Up next", stillOpen.map((x) => unRow(x, "Still open")).join("") + upcoming.map((x) => unRow(x)).join(""), { link: "#/plan/full", linkText: "Full plan" }) : "";
+  const upNext = stillOpen.length || upcoming.length ? panel("Up next", (stillOpen.length ? `<div class="un-h">Earlier steps still open (${fmt(before.length)})</div>` + stillOpen.map((x) => unRow(x)).join("") + (upcoming.length ? `<div class="un-h">After this step</div>` : "") : "") + upcoming.map((x) => unRow(x)).join(""), { link: "#/plan/full", linkText: "Full plan" }) : "";
   if (sub === "full") {
     const fhead = `<a class="crumb" href="#/plan">‹ Plan</a>` + ph("Full plan", "Every step to 100%, in order. The block you're in is open.",
       st("Everything", rtH(CK.total), `${fmt(CK.items)} steps · ${byTxt(CK.total)}`) + st("Every skill to 99", rtH(p1.reduce((a, b) => a + b.hours, 0)), `${p1.length} left · ${byTxt(p1.reduce((a, b) => a + b.hours, 0))}`) + st("Then every guild", rtH(p2.reduce((a, b) => a + b.hours, 0)), waitTxt || "phase 2"));
@@ -4002,7 +4057,7 @@ function viewAway() {
   const o = awayOpts(), H = Math.max(0.5, +o.hours || 8);
   const C = awayCands(H);
   const head = ph("Overnight", "What to leave running while you're away. Each one is averaged over the whole time, so running out of materials or food counts.",
-    `<div class="ph-ctl"><label class="ph-lab"><span>Away for</span><input type="number" min="1" max="24" step="0.5" value="${H}" onchange="setAway('hours', +this.value)"><span>hours</span></label><span>· plan for</span><div class="seg">${[["gp", "Gold"], ["xp", "XP"]].map(([v, l]) => `<button class="${o.goal === v ? "on" : ""}" onclick="setAway('goal','${v}')">${l}</button>`).join("")}</div></div>`);
+    `<div class="ph-ctl"><label class="ph-lab"><span>Away for</span><input type="number" min="1" max="24" step="0.5" value="${H}" onchange="setAway('hours', +this.value)"><span>hours</span></label><span>· plan for</span><div class="seg">${[["gp", "Gold"], ["xp", "XP"]].map(([v, l]) => `<button class="${o.goal === v ? "on" : ""}" onclick="setAway('goal',${esc(JSON.stringify(v))})">${l}</button>`).join("")}</div></div>`);
   let body;
   if (o.goal === "gp") {
     const top = C.filter((c) => c.gp > 0).sort((a, b) => b.gp - a.gp).slice(0, 12);
@@ -4289,7 +4344,7 @@ const RT_ACTS = { Firemaking: "burns", Cooking: "cooks", Herblore: "brews", Hunt
 function rtMatsHtml(M, skill) {
   if (!M.length) return "";
   const ok = M.every((u) => u.short <= 0);
-  return `<div class="rt-mats${ok ? " ok" : ""}"><div class="rt-mats-h">${ok ? "✓ You have the materials" : "Materials"}</div>${M.map((u) => `<div class="rt-mat">${img(u.icon, "ic s")}<span class="nm">${fmt(u.need)} ${esc(u.item)}</span><span class="st ${u.short > 0 ? "warn-ink" : "good-ink"}">${u.short > 0 ? `have ${fmt(u.have)} · short ${fmt(u.short)}` : "✓ in bank"}</span>${u.keep && u.saves >= 1 ? `<span class="keep tiny">${Math.round(u.keep * 100)}% keep chance: ~${fmt(u.saves)} back (not counted)</span>` : ""}</div>${u.short > 0 && u.how ? `<div class="tiny rt-mat-how">Get them: ${esc(u.how.split(": ")[0])} → ${esc(u.how.split(": ").slice(1).join(": "))}${u.from.length ? " · uses " + u.from.map((x) => `${fmt(x.need)} ${esc(x.item)} <span class="${x.have >= x.need ? "good-ink" : "warn-ink"}">(have ${fmt(x.have)})</span>`).join(" + ") : ""}</div>` : ""}`).join("")}</div>`;
+  return `<div class="rt-mats${ok ? " ok" : ""}"><div class="rt-mats-h">${ok ? "✓ You have the materials" : "Materials"}</div>${M.map((u) => `<div class="rt-mat">${img(u.icon, "ic s")}<span class="nm">${fmt(u.need)} ${esc(u.item)}</span><span class="st ${u.short > 0 ? "warn-ink" : "good-ink"}">${u.short > 0 ? `have ${fmt(u.have)} · short ${fmt(u.short)}` : "✓ in bank"}</span>${u.keep && u.saves >= 1 ? `<span class="keep tiny">${Math.round(u.keep * 100)}% keep chance: ~${fmt(u.saves)} back (not counted)</span>` : ""}</div>${u.short > 0 && u.how ? `<div class="tiny rt-mat-how">${esc(getHow(u.how.split(": ")[0], u.how.split(": ").slice(1).join(": ")))}${u.from.length ? " · uses " + u.from.map((x) => `${fmt(x.need)} ${esc(x.item)} <span class="${x.have >= x.need ? "good-ink" : "warn-ink"}">(have ${fmt(x.have)})</span>`).join(" + ") : ""}</div>` : ""}`).join("")}</div>`;
 }
 function rtTable(R, FS, act) {
   const rows = rtRows(R);
@@ -4509,7 +4564,7 @@ function viewUpgrades() {
       <div class="r"><b class="${cls}">${g}</b><span class="tiny">${unit}</span></div><div class="x d">Cost: ${upCost(u)}</div></div>`;
     return canFarm ? `<details class="urd" data-k="up-${esc(u.id)}"><summary>${inner}</summary><div class="body">${upFarm(u)}</div></details>` : inner;
   };
-  const best = `<div class="sec">${panel("Best upgrades to work towards", `<div class="tiny" style="padding:6px 0 2px">Ranked by how much faster they make you, per hour it takes to afford them. Click one for how to get it.</div>${U.best.map(row).join("")}`)}</div>`;
+  const best = `<div class="sec">${panel("Best upgrades to work towards", `<div class="tiny" style="padding:6px 0 2px">Ranked by how much faster they make you, per hour it takes to afford them. Open one for how to get it.</div>${U.best.map(row).join("")}`)}</div>`;
   // per skill: the order to buy in, including tiers still locked by level
   // every group, including the ones whose upgrades only unlock or automate things; rated ones first
   const skills = Object.entries(U.bySkill).sort((a, b) => (b[1][0]?.score || 0) - (a[1][0]?.score || 0) || (b[1].some((u) => u.valued) - a[1].some((u) => u.valued)) || a[0].localeCompare(b[0]));
@@ -4521,7 +4576,7 @@ function viewUpgrades() {
 </div>`).join("")}</div></div>`;
   const how = `<details class="fold" data-k="up-how" style="margin-top:24px"><summary>How this is worked out</summary><div class="fold-b sub" style="display:grid;gap:8px">
     <div>${esc(U.note)}</div>
-    <div>Your bonuses come from everything in the save: shop purchases, gear, potions, set bonuses, star nodes, pets and guild ranks. An upgrade's gain is added on top of those. Upgrades that don't make anything faster (Farmhand, Sprinklers, bank space, loadouts and so on) show as "not rated" with what they do.</div>
+    <div>Upgrades that don't make anything faster show as "not rated" with what they do.</div>
   </div></details>`;
   const GS = U.gearSets || [];
   const sets = `<div class="sec"><div class="sec-h"><div><h2>Best gear set for each skill</h2><div class="sub">Every item you own tried in every open toolbelt slot of that skill, equipment set bonuses included.</div></div></div>
@@ -4585,7 +4640,7 @@ function viewAgility() {
     ${seg("swift", [[false, "Light set only"], [true, "Buy the Swift set"]])}
     ${seg("goal", [["fast", "Fastest"], ["marks", "Fastest + marks"]])}
     <label class="check"><input type="checkbox" ${o.stew ? "checked" : ""} onchange="setAgi('stew', this.checked)"> Mullet Stew in the food slot</label>
-    ${A.computing ? `<span class="tiny">Updating for your new levels…</span>` : ""}</div>`;
+    ${A.computing ? `<span class="tiny">Updating…</span>` : ""}</div>`;
 
   const techs = N.techs.map((t) => `<div class="stat" style="min-width:110px"><div class="k">${esc(t.name)}</div><div class="v">${t.unlocked ? t.level : "–"}<span class="tiny"> / 40</span></div><div class="n">${t.unlocked ? `<span class="bar thin" style="display:block;margin-top:4px"><i style="width:${pct(t.level / 40)}"></i></span>` : "unlocks at Agility " + t.unlock}</div></div>`).join("");
   const hero = `<div class="card pad">
@@ -4605,7 +4660,7 @@ function viewAgility() {
     ${tile("Marks by then", cpt(sc.marks), "Agility Marks earned")}
     ${tile("HP lost", cpt(sc.hp), o.stew ? `about ${fmt(sc.stews)} Mullet Stews` : "keep auto-eat above the max hit")}
     ${sc.swift ? tile("Arena tickets", cpt(sc.gp) + " GP", "for the Swift set tokens") : tile("Arena tickets", "0 GP", "no Swift set")}
-    ${g ? tile("vs the reddit route", (sc.hours - g.hours <= 0 ? "−" : "+") + dur(Math.abs(sc.hours - g.hours) * 3600e3), `${fmt(g.hours)} h · ${cpt(g.marks)} marks from here`) : ""}
+    ${g ? tile("vs the usual route", (sc.hours - g.hours <= 0 ? "−" : "+") + dur(Math.abs(sc.hours - g.hours) * 3600e3), `${fmt(g.hours)} h · ${cpt(g.marks)} marks from here`) : ""}
   </div>`;
 
   let tot = 0;
@@ -4636,10 +4691,8 @@ function viewAgility() {
     ${A.farm.light.map((l) => farmRow(l, A.farm.swift.find((s) => s.name === l.name))).join("")}</tbody></table></div></div>`;
 
   const how = `<details class="how" data-k="agi-how"><summary>How this is worked out</summary><div class="body">
-    <div>Every obstacle follows the game's own rules. A technique at or above an obstacle's difficulty always passes and adds a bonus (Climbing +20% repeat on fail, Jumping +1 mark, Evading −8% time, Balancing +15% trap chance, Rappelling +10% skip). Below that, success is 0.95^((difficulty − level + 1) / 2). Traps start at 80%, up to 95%.</div>
-    <div>A fail loses the lap's mark and hits for 1 to the obstacle's max damage. Each lap rolls one mark. Time, marks and damage per lap are worked out exactly; the reddit guide's own steps come out within about 1% of its numbers.</div>
-    <div>The search starts from the guide's order and tries other courses and switch points, keeping anything quicker. "Fastest + marks" counts each mark as 1/${fmt(A.farm[o.swift ? "swift" : "light"][0]?.marksHr)} of an hour, the guide's rule. Guild ranks apply as you reach them. ${sc.swift ? `The Swift set is bought at Agility ${sc.swiftAt} with Arena tokens (${fmt(A.ticketGp)} GP per entry ticket).` : ""}</div>
-    <div>Planned ${A.at ? new Date(A.at).toLocaleTimeString() : ""} in ${(A.computeMs / 1000).toFixed(0)} s. It re-plans when your Agility level, a technique level, your gear or your food changes.</div></div></details>`;
+    <div>Every obstacle follows the game's own rules for success, damage, marks and technique bonuses, worked out exactly for each lap.</div>
+    <div>The search starts from a well-known community route and tries other courses and switch points, keeping anything quicker.${sc.swift ? ` The Swift set is bought at Agility ${sc.swiftAt} with Arena tokens.` : ""}</div></div></details>`;
 
   return title + controls + hero + tiles + table + courses + farm + how;
 }

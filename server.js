@@ -142,7 +142,7 @@ function checkGameUpdate() {
   try {
     const g2 = loadGameData();
     if (g2._stale) { dataWarning = g2._stale; badStamp = st; return; } // keep what we have and try again in a minute
-    game = g2; gameStamp = st; gameLoadedAt = Date.now(); dataWarning = null; spreads.clear();
+    game = g2; gameStamp = st; gameLoadedAt = Date.now(); dataWarning = null; spreads.clear(); WEAPON_TYPES = STANCES = null;
     resetPack(); indexGame();
     resetPlans();
     lastMtime = null; // recompute everything with the new data
@@ -229,7 +229,7 @@ const useOf = (cp) => (cp?.status === "ok" ? combatUse(cp, SET.skipped(settings)
 function kickMaster() {
   const use = useOf(combatPlanS); if (!use || !rtWorker) return;
   if (mAsked === use.sig) return; // the plan made, or being made, already has these numbers
-  mAsked = use.sig; mDue++; settling();
+  mAsked = use.sig; mDue++; settling(); if (!rtBusy) busySince.rt = Date.now();
   master = { ...master, computing: true }; state.master = master;
   rtWorker.postMessage({ masterOnly: true, combatUse: use });
 }
@@ -324,17 +324,25 @@ function questsNow(cpGuild) {
   return q;
 }
 let combatPlanS = { status: "waiting" }, cpBusy = false, cpPending = null, cpWorker = null;
+let WEAPON_TYPES = null, STANCES = null;
 function combatPlanKey(c, BON) {
+  const idSet = (L) => new Set((L || []).map((w) => "MelvorBase:" + String(w.Id).replace(/^MelvorBase:/, "")));
+  WEAPON_TYPES ??= idSet(game.Objects.WeaponType); STANCES ??= idSet(game.Objects.AttackStance);
   const lv = ["Attack", "Strength", "Defence", "Ranged", "Magic", "Hitpoints", "Prayer", "Slayer", "Smithing", "Fletching", "Crafting", "Runecrafting"].map((k) => levelOf(c["MelvorBase:" + k]?.Experience || 0)).join(",");
   const cb = c["MelvorBase:Combat"] || {};
   const raw = (v) => (v && v._raw) || JSON.stringify(v || "");
   // ids only (no HP, timers or kill counts, which change every second of a fight)
-  const ids = (v) => [...Buffer.from((v && v._raw) || "", "hex").toString("latin1").matchAll(/MelvorBase:[A-Za-z0-9_]+/g)].map((m) => m[0]).join(",") || JSON.stringify(v || "").replace(/[0-9.]+/g, "");
+  const idList = (v) => [...Buffer.from((v && v._raw) || "", "hex").toString("latin1").matchAll(/MelvorBase:[A-Za-z0-9_]+/g)].map((m) => m[0]);
+  // a raw blob: its ids only (timers and counters in it move every second); a decoded one: without numbers or raw bytes
+  const ids = (v) => (v && typeof v._raw === "string" ? idList(v).join(",") : JSON.stringify(v || "").replace(/"(_raw|hex)":"[0-9a-f]*"/g, "").replace(/[0-9.]+/g, ""));
+  // the player record also lists the stances that hit you (it changes as the enemy attacks): only the stance chosen
+  // for each weapon type counts
+  const stances = (v) => { const L = idList(v), out = []; for (let i = L.length - 2; i >= 0 && WEAPON_TYPES.has(L[i]) && STANCES.has(L[i + 1]); i -= 2) out.push(L[i] + ">" + L[i + 1]); return out.join(","); };
   const bank = bankItems(c), gearCount = Object.keys(bank).filter((id) => ITEM_GEAR.has(id)).sort().join(",");
   const set = (x) => [...(x || [])].sort().join(",");
   // finished combat guild tasks: the route must drop them (and re-plan) as soon as one completes
   const gdone = ["Attack", "Strength", "Defence", "Hitpoints", "Ranged", "Magic", "Prayer", "Slayer"].map((k) => { try { const r = c["MelvorBase:" + k]?.MasteryGuild?._raw; return r ? Object.entries(decodeGuild(r)).filter(([id, x]) => liveDone(game.Objects, id, x)).length : 0; } catch { return 0; } }).join("."); // equip tasks count too, so finishing one re-plans combat
-  return [lv, gdone, Object.values(cb.Equipment || {}).map(raw).join(""), ids(cb.Areas), ids(cb.Player), ids(cb.Prayer), ids(cb.MagicSpells), gearCount, set(BON.ownedShop), set(BON.nodes), Math.floor(Date.now() / 1800e3)].join("|");
+  return [lv, gdone, Object.values(cb.Equipment || {}).map(raw).join(""), ids(cb.Areas), stances(cb.Player), ids(cb.Prayer), ids(cb.MagicSpells), gearCount, set(BON.ownedShop), set(BON.nodes), Math.floor(Date.now() / 1800e3)].join("|");
 }
 function decorateCombatPlan(r) {
   const icons = {}, eicons = {}, names = {};
@@ -359,7 +367,10 @@ function decorateCombatPlan(r) {
 let cpCraft = null, cpTries = 0, cpArgs = null;
 // the craft sets tried since the last new key, with the whole-game hours each gave: a set that comes round again means
 // the passes bounce between two answers, so the quicker one is kept (the same answer every time)
-let cpSeen = new Map();
+// The same set can come back with slightly different hours (the plan around it moved), so a set keeps the hours of its
+// first pass, and after the one last pass the passes stop whatever comes next: comparing fresh hours each time made
+// two sets take turns being "quicker" and the passes never ended (the plan flipped every few minutes).
+let cpSeen = new Map(), cpFinal = false;
 const craftSig = (cr) => JSON.stringify(Object.keys(cr || {}).sort().map((st) => [st, Object.entries(cr[st] || {}).sort()]).filter(([, l]) => l.length));
 // ---- what the page sees while the plans settle ----
 // A new level re-runs the plans, and recraft() may then re-run the combat and whole-game plans up to 4 more times
@@ -388,11 +399,12 @@ function recraft() {
   const want = craftOf(combatPlanS.craftMarks, at), today = craftOf(combatPlanS.craftMarks, { now: cpArgs.lv }).now || {}, had = combatPlanS.craft || {};
   const next = {}; let change = false;
   for (const [style, w] of Object.entries(want)) { next[style] = {}; for (const [sk, l] of Object.entries(w)) { const t = today[sk] || 0, h = Math.max(t, had[style]?.[sk] || 0), v = Math.max(t, cpTries ? Math.min(h, l) : l); if (v > t) next[style][sk] = v; if (v !== h) change = true; } }
-  cpSeen.set(craftSig(had), { craft: had, h: (master.steps || []).reduce((t, x) => t + (x.hours || 0), 0) });
+  if (!cpSeen.has(craftSig(had))) cpSeen.set(craftSig(had), { craft: had, h: (master.steps || []).reduce((t, x) => t + (x.hours || 0), 0) });
+  if (cpFinal) { settled(); return; }
   if (change && cpSeen.has(craftSig(next))) {
     const best = [...cpSeen.values()].sort((x, y) => x.h - y.h)[0];
     if (craftSig(best.craft) === craftSig(had)) { settled(); return; }
-    cpTries = 4; cpCraft = best.craft; // one last pass with the quicker set, then it settles
+    cpTries = 4; cpCraft = best.craft; cpFinal = true; // one last pass with the quicker set, then it settles
     const a = cpArgs; combatPlanS.key = null;
     kickCombatPlan(a.c, a.BON, a.rows, a.key);
     return;
@@ -406,7 +418,7 @@ function kickCombatPlan(c, BON, rows, again) {
   const key = again || combatPlanKey(c, BON);
   if (key === combatPlanS.key || (cpBusy && key === cpBusy)) return;
   if (cpBusy) { cpPending = { c, BON, rows }; return; }
-  if (!again) { cpTries = 0; cpSeen = new Map(); }
+  if (!again) { cpTries = 0; cpSeen = new Map(); cpFinal = false; }
   cpArgs = { c, BON, rows, key, lv: Object.fromEntries(Object.entries(c).filter(([, v]) => v && typeof v.Experience === "number").map(([k, v]) => [short(k), levelOf(v.Experience)])) };
   cpCraft = cpCraft || combatPlanS.craft || null; // what the last plan settled on (saved plans keep it too)
   if (!cpWorker) {
@@ -447,7 +459,7 @@ try { const P = JSON.parse(fs.readFileSync(PLANS, "utf8")); if (P.stamp === plan
 function resetPlans() {
   for (const w of [agWorker, rtWorker, cpWorker]) try { w?.terminate(); } catch {}
   agWorker = rtWorker = cpWorker = null; agBusy = rtBusy = cpBusy = false; agPending = rtPending = cpPending = null;
-  mDue = 0; mAsked = null; rtAgHours = null; cpCraft = null; cpTries = 0; cpSeen = new Map(); cpArgs = null; shown = null; settlingSince = 0;
+  mDue = 0; mAsked = null; rtAgHours = null; cpCraft = null; cpTries = 0; cpSeen = new Map(); cpFinal = false; cpArgs = null; shown = null; settlingSince = 0;
   agility = { status: "waiting" }; routes = { status: "waiting" }; master = { status: "waiting" }; combatPlanS = { status: "waiting" };
   for (const k of Object.keys(savedParts)) delete savedParts[k];
 }
@@ -604,7 +616,7 @@ function watchdog() {
   const LIMIT = 5 * 60e3, now = Date.now(), slow = (k, busy) => busy && now - (busySince[k] || now) > LIMIT;
   const why = "the planner took over 5 minutes and was stopped";
   if (slow("ag", agBusy)) { try { agWorker?.terminate(); } catch {} agWorker = null; agility = keepOk(agility, why, agBusy); state.agility = agility; agBusy = false; agPending = null; }
-  if (slow("rt", rtBusy)) { try { rtWorker?.terminate(); } catch {} rtWorker = null; mDue = 0; mAsked = null; routes = keepOk(routes, why, rtBusy); master = master?.status === "ok" && !master.failed ? master : keepOk(master, why); state.routes = routes; state.master = master; rtBusy = false; rtPending = null; }
+  if (slow("rt", rtBusy || mDue)) { try { rtWorker?.terminate(); } catch {} rtWorker = null; mDue = 0; mAsked = null; if (rtBusy) routes = keepOk(routes, why, rtBusy); master = master?.status === "ok" && !master.failed ? { ...master, computing: false } : keepOk(master, why); state.routes = routes; state.master = master; rtBusy = false; rtPending = null; }
   if (slow("cp", cpBusy)) { try { cpWorker?.terminate(); } catch {} cpWorker = null; combatPlanS = keepOk(combatPlanS, why, cpBusy); state.combatPlan = combatPlanS; cpBusy = false; cpPending = null; }
 }
 async function refresh() {
@@ -898,7 +910,7 @@ const web = http.createServer((req, res) => {
     return readJson(req, (body) => {
       if (!body) return sendJson(res, 400, { error: "That wasn't valid JSON." });
       if (req.url === "/api/settings") return sendJson(res, 200, { settings: setSettings(body) });
-      const fn = ACTIONS[body.what];
+      const fn = typeof body.what === "string" && Object.hasOwn(ACTIONS, body.what) ? ACTIONS[body.what] : null;
       if (!fn) return sendJson(res, 400, { error: "Unknown action." });
       try { return sendJson(res, 200, { ok: true, ...fn() }); } catch (e) { return sendJson(res, 501, { error: String(e.message || e) }); }
     });
@@ -916,7 +928,7 @@ module.exports.setSettings = setSettings;
 module.exports.saves = savesList;
 module.exports.hooks = hooks;
 module.exports.setUpdate = (u) => { appUpdate = u ? { ...u, at: Date.now() } : null; };
-module.exports.act = (what) => ACTIONS[what]?.();
+module.exports.act = (what) => (Object.hasOwn(ACTIONS, what) ? ACTIONS[what]() : undefined);
 module.exports.ready = new Promise((resolve, reject) => {
   let tries = 0;
   web.on("error", (e) => {

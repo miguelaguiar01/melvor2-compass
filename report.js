@@ -9,13 +9,16 @@ const reEsc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 function scrubber({ names = [], appDir = path.join(__dirname), home = os.homedir() } = {}) {
   // longest first, so the app folder (inside your user folder) is caught before the user folder itself
   const dirs = [[appDir, "<app>"], [home, "~"]].filter(([d]) => d && d.length > 3).sort((a, b) => b[0].length - a[0].length)
-    .flatMap(([d, to]) => [d, d.replace(/\\/g, "/")].map((x) => [new RegExp(reEsc(x), "gi"), to]));
+    .flatMap(([d, to]) => [d, d.replace(/\\/g, "/"), d.replace(/\\/g, "\\\\")].map((x) => [new RegExp(reEsc(x), "gi"), to])); // as written, with /, and JSON-escaped
   const who = [...new Set(names.filter((n) => typeof n === "string" && n.trim().length >= 3).map((n) => n.trim()))]
     .sort((a, b) => b.length - a.length).map((n) => new RegExp(`(?<![\\p{L}\\p{N}])${reEsc(n)}(?![\\p{L}\\p{N}])`, "giu"));
   return (text) => {
     let t = String(text ?? "");
     for (const [re, to] of dirs) t = t.replace(re, to);
-    t = t.replace(/\b[A-Z]:[\\/]Users[\\/][^\\/\s"'`]+/gi, (m) => m.slice(0, m.length - m.split(/[\\/]/).pop().length) + "<user>")
+    // whatever folder a path is in: only the file name is kept, so "D:\OneDrive - Company\Jane\x.sav" says nothing
+    // about you; then any other user folder (names with spaces too, and JSON-escaped paths) loses its name
+    t = t.replace(/(?:\b[A-Z]:|\\Device\\\w+)(?:(?:\\\\|[\\/])[^\\/:*?"<>|\n]+)+/gi, (m) => (/^[A-Z]:(?:\\\\|[\\/])Users(?:\\\\|[\\/])/i.test(m) ? m : "<path>\\" + m.split(/\\\\|[\\/]/).pop()))
+      .replace(/\b([A-Z]:(?:\\\\|[\\/])Users(?:\\\\|[\\/]))[^\\/"'`\n]+?(?=\\|\/|["'`]|$)/gim, "$1<user>")
       .replace(/\b7656119\d{10}\b/g, "<steam id>")
       .replace(/([\\/]steam[\\/])\d{5,}(?=[\\/])/gi, "$1<steam id>")
       .replace(/save_[0-9a-f-]{8,64}/gi, "save_<id>")
@@ -33,7 +36,7 @@ const ago = (at, now) => { const m = Math.round((now - at) / 60000); return m < 
 // game info and settings.
 function details(info, now = Date.now()) {
   const { state = {}, app = {}, game = null, problem = null, stack = null, settings = null, saves = [] } = info || {};
-  const clean = scrubber({ names: saves.map((s) => s.name), appDir: info?.appDir, home: info?.home });
+  const clean = scrubber({ names: saves.flatMap((s) => [s.name, s.slot]), appDir: info?.appDir, home: info?.home });
   const out = [];
   const ver = (v) => String(v || "?").replace(/(\.0)+$/, "");
   out.push(`Melvor Compass ${app.version || "?"} · ${info?.osName || os.type().replace("Windows_NT", "Windows")} ${info?.osRelease || os.release()} (${info?.arch || process.arch})${info?.electron || process.versions.electron ? " · Electron " + (info?.electron || process.versions.electron) : ""}`);

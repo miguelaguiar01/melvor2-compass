@@ -88,7 +88,8 @@ async function findGame() {
     if (r.response === 0) {
       const f = await dialog.showOpenDialog({ title: "Where is Melvor2.exe?", filters: [{ name: "Melvor2.exe", extensions: ["exe"] }], properties: ["openFile"] });
       const p = f.filePaths?.[0];
-      if (!f.canceled && p && /(^|[\\/])melvor2\.exe$/i.test(p)) { process.env.MELVOR_EXE = p; try { fs.mkdirSync(path.dirname(picked), { recursive: true }); fs.writeFileSync(picked, p); } catch {} }
+      // kept for next time only once the game's data has loaded from it (start()), so a wrong file asks again
+      if (!f.canceled && p && /(^|[\\/])melvor2\.exe$/i.test(p)) { process.env.MELVOR_EXE = p; findGame.picked = { file: picked, p }; }
       continue;
     }
     if (r.response === 1) await shell.openExternal("https://store.steampowered.com/app/3218350/Melvor_Idle_2/");
@@ -101,7 +102,7 @@ async function start() {
   // installed copies keep their own files (game-data cache, XP history) in the per-user app data folder
   if (app.isPackaged && !process.env.MELVOR_PLANNER_DATA) process.env.MELVOR_PLANNER_DATA = app.getPath("userData");
   if (!(await findGame())) return;
-  try { srv = require("./server.js"); port = await srv.ready; await waitUp(); } // starts the save listener, the workers and the local web server
+  try { srv = require("./server.js"); port = await srv.ready; await waitUp(); if (findGame.picked) try { fs.mkdirSync(path.dirname(findGame.picked.file), { recursive: true }); fs.writeFileSync(findGame.picked.file, findGame.picked.p); } catch {} } // starts the save listener, the workers and the local web server
   catch (e) { dialog.showErrorBox(NAME, (e.code === "NO_GAME" ? "" : NAME + " couldn't start:\n") + e.message); app.quit(); return; }
   fixShortcuts(); // before the window opens: the taskbar matches the window to its shortcut at creation
   // the page may ask for notifications (alerts) and nothing else: no camera, microphone, location, etc.
@@ -133,9 +134,11 @@ async function start() {
   srv.hooks.installUpdate = installUpdate;
   applyApp(srv.settings());
   await win.loadURL(`http://127.0.0.1:${port}/`);
-  // links to anything outside the dashboard open in your normal browser
-  win.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:/.test(url)) shell.openExternal(url); return { action: "deny" }; });
-  win.webContents.on("will-navigate", (e, url) => { if (!url.startsWith(`http://127.0.0.1:${port}/`)) { e.preventDefault(); if (/^https?:/.test(url)) shell.openExternal(url); } });
+  // links outside the dashboard open in your normal browser, but only to the sites the page links to (GitHub for
+  // reports and releases, Steam for the game), so a slip in the page can never send data anywhere else
+  const outside = (url) => { try { const u = new URL(url); if (u.protocol === "https:" && /^(github\.com|store\.steampowered\.com)$/.test(u.hostname)) shell.openExternal(u.href); } catch {} };
+  win.webContents.setWindowOpenHandler(({ url }) => { outside(url); return { action: "deny" }; });
+  win.webContents.on("will-navigate", (e, url) => { if (!url.startsWith(`http://127.0.0.1:${port}/`)) { e.preventDefault(); outside(url); } });
   // F5 reload, Ctrl +/- zoom, F12 dev tools
   win.webContents.on("before-input-event", (e, i) => {
     if (i.type !== "keyDown") return;

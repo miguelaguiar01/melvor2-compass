@@ -546,7 +546,7 @@ function upgradePlan({ O, components, BON, models, extras, levelOf, gpBoard, bes
   return {
     gold, wallet: Object.fromEntries(Object.entries(W).map(([k, v]) => [curName(k), v])), bestGpHr,
     best: ranked.slice(0, 12), equipFree, equipLocked, bySkill: skills, gearSets, astroPicks, brew, brewSkipped: brew.skipped,
-    note: "Gain is how much faster your best action in that skill gets. Time to afford is the gold you're short of at your best overnight GP/hr, plus gathering any missing materials. Gains marked ≈ are approximate.",
+    note: "Gain is how much faster your best action in that skill gets. Time to afford is the gold you're short of at your best overnight GP/hr, plus gathering any missing materials.",
   };
 }
 

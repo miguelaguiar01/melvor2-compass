@@ -1904,7 +1904,8 @@ function tierKey(t) {
   const need = t.need != null ? [fmt(t.need), String(t.need)] : [];
   let w = String(t.what || "");
   for (const n of need) w = w.split(n).join("#");
-  w = w.replace(/ies$/, "y").replace(/(x|ch|sh|z)es$/, "$1").replace(/ves$/, "fe").replace(/s$/, ""); // "1 Bow" and "5 Bows" are tiers of one goal
+  // "1 Bow" and "5 Bows", "1 major node in Hyden" and "2 major nodes in Hyden" are tiers of one goal: every word loses its plural
+  w = w.split(" ").map((x) => x.replace(/ies$/, "y").replace(/(x|ch|sh|z)es$/, "$1").replace(/ves$/, "fe").replace(/([^s])s$/, "$1")).join(" ");
   return [t.skill, t.type || "", t.item || t.row || "", w].join("|");
 }
 function tierGroups(tasks) {
@@ -2323,7 +2324,7 @@ function cpRoute(P, style, st) {
     // three parts on the sub line; where it is, food and prayer go one line down
     const where = [r.areaName, r.prayer ? prayTxt(r.prayer) : "", foodN != null ? `${cpt(foodN)} ${food?.name || "food"}` : ""].filter(Boolean).join(" · ");
     const title = `Fight ${r.enemyName} in ${pretty(r.stance)}`;
-    if (j === 0) firstAct = { title, icon: cpEIc(r.enemy), sub: `${r.skill} ${r.from} → ${r.to} · ${cpt(r.xpHr)} XP/hr`, hours: r.hours * (me ? 1 - frac : 1), me, r };
+    if (j === 0) firstAct = { title, icon: cpEIc(r.enemy), sub: `${r.skill} ${r.from} → ${r.to} · ${cpt(r.xpHr)} XP/hr`, hours: me ? hLeft(r, r.skill, r.to, r.xpHr) : r.hours, me, r };
     return `<div class="ck train${me ? " me" : ""}${j === 0 ? " next" : ""}" data-step="${esc([style, "train", r.skill, r.from, r.to, r.enemy].join("|"))}"><div class="rnum">${n}</div><div class="ckb">
       <div class="ckh"><div class="who">${img(cpEIc(r.enemy), "ic s")}<div><span class="kind">Train</span><b>${esc(title)}</b><div class="tiny">${esc(r.skill)} ${r.from} → ${r.to} · ${esc(r.setup.items.Weapon?.name || "no weapon")} · ${cpt(r.xpHr)} XP/hr</div>${where ? `<div class="tiny">${esc(where)}</div>` : ""}${mk}</div></div>
         <span class="ckhr rt-hr">${rtH(r.hours * (me ? 1 - frac : 1))}<span class="tiny">${me ? "left" : `${fmt(tot)} h total`}</span></span></div>
@@ -2526,7 +2527,7 @@ function ckSkillItems(skill, segs) {
     // after 99 the route keeps counting XP as levels (up to 120): a level shown on the page stops at 99
     for (const [how, ts] of byHow) out.push({ kind: "guild", skill, at: sg.from, startLv: Math.min(99, sg.from), title: ckDo(skill, String(how).replace(BAIT_NOTE, "")), sub: actNote(how), mneed: matNeeds(ts), hours: ts.reduce((a, t) => a + (t.hours || 0), 0), icon: ckSkIc(skill), tasks: ts.map((t) => ({ ...t, skill })), ...matsOf(ts), warn: [cap(longestWait(ts)), riskStep(ts.find((t) => t.risk)?.risk, skill, how)].filter(Boolean).join(". "), match: { skill, action: how } });
     // the segment's hours include the materials listed above it: the training step shows only its own
-    if (sg.action && sg.hours > 0.004) out.push({ kind: "train", skill, segUse, startLv: Math.min(99, sg.from), first: growTxt, mgrow: grow.filter((g) => g.id), title: ckDo(skill, sg.action), sub: `${skill} ${sg.from} → ${sg.to}` + (sg.xpPerHr ? ` · ${cpt(sg.xpPerHr)} XP/hr` : "") + (actNote(sg.action) ? " · " + actNote(sg.action) : ""), hours: Math.max(0, sg.hours - listed), icon: sg.icon || ckSkIc(skill), warn: riskStep(sg.risk, skill, sg.action), to: sg.to, along: along.map((t) => ({ ...t, skill })), ranks: sg.ranks, match: { skill, action: sg.action } });
+    if (sg.action && sg.hours > 0.004) out.push({ kind: "train", skill, segUse, startLv: Math.min(99, sg.from), first: growTxt, mgrow: grow.filter((g) => g.id), title: ckDo(skill, sg.action), sub: `${skill} ${sg.from} → ${sg.to}` + (sg.xpPerHr ? ` · ${cpt(sg.xpPerHr)} XP/hr` : "") + (actNote(sg.action) ? " · " + actNote(sg.action) : ""), hours: Math.max(0, sg.hours - listed), xpHr: sg.xpPerHr || 0, icon: sg.icon || ckSkIc(skill), warn: riskStep(sg.risk, skill, sg.action), to: sg.to, along: along.map((t) => ({ ...t, skill })), ranks: sg.ranks, match: { skill, action: sg.action } });
     else if (out.length > first) {
       const last = out[out.length - 1]; last.along = [...(last.along || []), ...along.map((t) => ({ ...t, skill }))]; last.ranks = [...(last.ranks || []), ...(sg.ranks || [])];
       // no separate training here: the XP from these guild tasks is what levels the skill
@@ -2651,18 +2652,28 @@ const FOLD_H = 0.25; // a material that takes under 15 minutes is named in the s
 function supplyItems(q, why, step) {
   if (!q) return [];
   const out = []; let small = [];
-  for (const it of q.rows.map((x) => supplyItem(q, x, why, step))) {
+  for (const it of q.rows.filter((x) => x.kind === "train" || x.qty >= 0.5).map((x) => supplyItem(q, x, why, step))) {
     const last = it.row === q.rows[q.rows.length - 1];
     if (!last && it.row.kind === "make" && it.hours < FOLD_H) { small.push(it); continue; }
     if (small.length && (last || it.label === "Make")) {
       it.parts = small; it.hours += small.reduce((a, x) => a + x.hours, 0);
-      it.first = "make " + small.map((x) => `${cpt(x.row.qty)} ${x.row.item}`).join(", ");
+      it.first = small.map((x) => `${(x.label || "make").toLowerCase()} ${cpt(x.row.qty)} ${x.row.item}`).join(", ");
       if (it.match) it.match = { ...it.match, also: small.map((x) => x.match) };
       small = [];
     }
     out.push(it);
   }
   return out;
+}
+// a fight whose whole supply (food, a few runes) takes under 15 minutes: named in the fight's step ("First: gather 8 Raw
+// Salmon, make 8 Salmon"), with its materials box, instead of steps of their own before every fight
+function foldSupply(sup, it) {
+  const h = sup.reduce((a, x) => a + (x.hours || 0), 0);
+  if (!sup.length || h >= FOLD_H || sup.some((x) => x.kind === "train")) return [...sup, it];
+  const all = sup.flatMap((x) => [...(x.parts || []), x]).filter((x) => x.row);
+  const words = all.map((x) => `${(x.label || "make").toLowerCase()} ${cpt(x.row.qty)} ${x.row.item}`).join(", ");
+  return [{ ...it, hours: (it.hours || 0) + h, first: [it.first, words].filter(Boolean).join("; "), fparts: all, fsup: sup[0].supply,
+    match: it.match ? { ...it.match, also: [...(it.match.also || []), ...all.map((x) => x.match).filter(Boolean)] } : it.match }];
 }
 function supplyItem(q, x, why, step) {
   return { row: x, ...(x.kind === "train"
@@ -2725,6 +2736,12 @@ function supplyLive(blocks) {
       it.mrows = it.mneed.map((o) => { const need = o.parts.reduce((a, p) => a + p.need * taskLeft(p.t), 0), r = take(sid(o.id), Math.ceil(need - 1e-6)); return matRow(o, r.need, r.have, wayTxt(o.ways)); }).filter((m) => m.need > 0);
       continue;
     }
+    if (it.fsup) {
+      if (!seen.has(it.fsup.group)) seen.set(it.fsup.group, walk(it.fsup.group, it.fsup.step));
+      const L = seen.get(it.fsup.group);
+      it.mrows = it.fparts.map((x) => { const y = L.get(x.row); return y ? matRow(x.row, y.need, y.have, x.row.action ? `Get them: ${x.row.skill} → ${x.row.action}` : "") : null; }).filter((m) => m && m.need > 0);
+      continue;
+    }
     const s = it.supply; if (!s) continue;
     if (!seen.has(s.group)) seen.set(s.group, walk(s.group, s.step));
     const L = seen.get(s.group), r = L.get(it.row); if (!r) continue;
@@ -2750,9 +2767,8 @@ function ckCombatItems(style, R, sup) {
   const out = [];
   for (const [i, r] of (R.steps || []).entries()) {
     const q = sup?.[i];
-    for (const [j, d] of (r.detours || []).entries()) { out.push(...supplyItems(q?.stops?.[j], `${d.enemyName} (guild stop)`, r).map((x) => ({ ...x, forStop: d }))); out.push({ ref: d, kind: "stop", skill: style, at: r.skill + " " + r.from, title: `Fight ${d.enemyName} in ${d.stanceName}`, sub: `weapon: ${d.weapon?.name || "–"} · ${d.areaName || ""}`, hours: d.hours, icon: cpEIc(d.enemy), tasks: d.tasks.map((t) => ({ ...t, task: t.id })), match: { combat: d.enemy, stance: d.stance } }); }
-    if (r.hours > 0.004) out.push(...supplyItems(q?.main, `${r.skill} ${r.from} → ${r.to}`, r));
-    if (r.hours > 0.004) out.push({ warn: q?.main?.stuck?.length ? `Not counted: ${q.main.stuck.join("; ")}` : "", kind: "train", skill: r.skill, title: `Fight ${r.enemyName}`, sub: `${r.skill} ${r.from} → ${r.to} · ${pretty(r.stance)} stance · weapon: ${r.setup?.items?.Weapon?.name || "–"} · ${cpt(r.xpHr ?? r.fight?.xpHr?.[r.skill])} XP/hr${r.prayer ? " · " + prayTxt(r.prayer) : ""}`, hours: r.hours, icon: cpEIc(r.enemy), to: r.to, hpTo: r.hpTo, along: (r.guild || []).map((t) => ({ ...t, task: t.id })), gear: r.changes?.length ? r.changes.filter((c) => c.to).map((c) => c.to.name).join(", ") : "", match: { combat: r.enemy, stance: r.stance }, ranks: r.ranks || [] });
+    for (const [j, d] of (r.detours || []).entries()) { out.push(...foldSupply(supplyItems(q?.stops?.[j], `${d.enemyName} (guild stop)`, r).map((x) => ({ ...x, forStop: d })), { ref: d, kind: "stop", skill: style, at: r.skill + " " + r.from, title: `Fight ${d.enemyName} in ${d.stanceName}`, sub: `weapon: ${d.weapon?.name || "–"} · ${d.areaName || ""}`, hours: d.hours, icon: cpEIc(d.enemy), tasks: d.tasks.map((t) => ({ ...t, task: t.id })), match: { combat: d.enemy, stance: d.stance } })); }
+    if (r.hours > 0.004) out.push(...foldSupply(supplyItems(q?.main, `${r.skill} ${r.from} → ${r.to}`, r), { warn: q?.main?.stuck?.length ? `Not counted: ${q.main.stuck.join("; ")}` : "", kind: "train", skill: r.skill, title: `Fight ${r.enemyName}`, sub: `${r.skill} ${r.from} → ${r.to} · ${pretty(r.stance)} stance · weapon: ${r.setup?.items?.Weapon?.name || "–"} · ${cpt(r.xpHr ?? r.fight?.xpHr?.[r.skill])} XP/hr${r.prayer ? " · " + prayTxt(r.prayer) : ""}`, hours: r.hours, xpHr: r.xpHr ?? r.fight?.xpHr?.[r.skill] ?? 0, icon: cpEIc(r.enemy), to: r.to, hpTo: r.hpTo, along: (r.guild || []).map((t) => ({ ...t, task: t.id })), gear: r.changes?.length ? r.changes.filter((c) => c.to).map((c) => c.to.name).join(", ") : "", match: { combat: r.enemy, stance: r.stance }, ranks: r.ranks || [] }));
     else if (r.ranks?.length && out.length) out[out.length - 1].ranks = [...(out[out.length - 1].ranks || []), ...r.ranks];
   }
   return out;
@@ -2781,7 +2797,7 @@ function buildChecklist() {
       hours: st ? st.hours : R.totalHours, items: ckCombatItems(style, R, st?.supply), link: "#/combat" };
   };
   // the runes or ammo a Slayer or Prayer step needs go right before it, like on the styles' routes
-  const withMake = (skill, r, i, st, it) => { const q = st?.supply?.[i]?.main; return [...supplyItems(q, `${skill} ${r.from} → ${r.to}`, { ...r, skill }), { ...it, warn: q?.stuck?.length ? `Not counted: ${q.stuck.join("; ")}` : "" }]; };
+  const withMake = (skill, r, i, st, it) => { const q = st?.supply?.[i]?.main; return foldSupply(supplyItems(q, `${skill} ${r.from} → ${r.to}`, { ...r, skill }), { ...it, warn: q?.stuck?.length ? `Not counted: ${q.stuck.join("; ")}` : "" }); };
   const makeNote = (st) => (st?.supplyHours > 1 ? `${rtH(st.supplyHours)} of this is making runes and ammo` : "");
   const slayerBlock = (st) => {
     const RT = CP?.slayer?.route, stuck = CP?.slayer?.stuck;
@@ -3030,6 +3046,12 @@ function stepFrac(skill, from, to) {
   const s0 = sessionStartXp(skill), base = Math.min(T[from] ?? k.xp, s0 ?? k.xp);
   return { frac: Math.max(0, Math.min(1, (k.xp - base) / Math.max(1, T[to] - base))), fromLv: levelAtXp(base) };
 }
+// time left on a training step: the XP still to go at the step's planned rate (never more than the plan gave it). The
+// Plan, the live bar and Combat all use it, so they show the same number
+function hLeft(it, skill = it.skill, to = it.to, xpHr = it.xpHr) {
+  const k = it.hours > 0 && to && xpHr > 0 && skillOf(skill), T = S.xpTable;
+  return k && T?.[to] != null ? Math.min(it.hours, Math.max(0, T[to] - k.xp) / xpHr) : it.hours;
+}
 function stepProgress(it) {
   const t = (it.tasks || []).find((x) => !x.done && x.need);
   if (t) return { frac: Math.min(1, (t.have || 0) / t.need), lab: `Toward: ${t.what}`, val: `${cpt(Math.floor(t.have || 0))} / ${cpt(t.need)}`, cls: "guild" };
@@ -3061,7 +3083,7 @@ function nowCard(CK, doing, next, focus) {
   const ratesF = A ? `<details class="nc-rates" data-k="nc-rates"><summary><span>${R.live ? `<b>${cpt(R.live)}</b> XP/hr now` : "No live rate yet"}${R.pred ? ` · maths says ${cpt(R.pred)} at your level` : ""}</span>${rOff ? `<span class="tag warn">${rOff}</span>` : R.c?.minutes >= 5 ? `<span class="tag done">Matches the maths</span>` : ""}<span class="more">Details</span></summary>${rates}</details>` : "";
   // you started this skill before the plan gets to it: say where the plan has it, not the levels it expects by then
   const early = (it) => { const l = it === doing && it.match?.skill === it.skill ? skillOf(it.skill)?.level : null; return l != null && it.startLv > l ? `You're early, which is fine: the plan does this ${it.startLv >= 99 ? `once ${it.skill} is 99` : `at ${it.skill} ${it.startLv}`}, you're ${l}` : ""; };
-  const itemMain = (it, timeLab) => `<div class="nc-main">${img(it.icon, "ic")}<div class="grow"><div class="nc-title">${capT(it.title)}</div><div class="sub">${esc(early(it) || it.sub || "")}${it.gear ? " · new gear: " + esc(it.gear) : ""}</div>${it.mrows?.length ? ckMatsHtml(it.mrows) + mkFold(it.mchain) : it.first ? `<div class="sub">First: ${esc(it.first)}</div>` : ""}</div><div class="nc-time"><b>${it.hours > 0 ? rtH(it.hours) : "–"}</b><span class="tiny">${timeLab}</span></div></div>`;
+  const itemMain = (it, timeLab) => `<div class="nc-main">${img(it.icon, "ic")}<div class="grow"><div class="nc-title">${capT(it.title)}</div><div class="sub">${esc(early(it) || it.sub || "")}${it.gear ? " · new gear: " + esc(it.gear) : ""}</div>${it.mrows?.length ? ckMatsHtml(it.mrows) + mkFold(it.mchain) : it.first ? `<div class="sub">First: ${esc(it.first)}</div>` : ""}</div><div class="nc-time"><b>${it.hours > 0 ? rtH(hLeft(it)) : "–"}</b><span class="tiny">${timeLab}</span></div></div>`;
   const prog = (it) => { const p = stepProgress(it); return p ? `<div class="nc-prog ${p.cls || "xp"}"><div class="lab"><span>${esc(p.lab)}</span><b>${esc(p.val)}</b></div><div class="bar ${p.cls}"><i style="width:${pct(p.frac)}"></i></div></div>` : ""; };
   const tasks = (it) => { const all = [...(it.tasks || []), ...(it.along || [])]; return all.length ? `<div><div class="nc-h4">Guild tasks this step finishes</div>${ggLines(all, { max: 6 })}</div>` : ""; };
   const after = (it) => { const b = it.block, i = b.left.indexOf(it), nx = b.left[i + 1] || CK.blocks[CK.blocks.indexOf(b) + 1]?.left[0]; return nx ? `<a class="nc-next" href="#/"><span class="tiny">THEN</span>${img(nx.icon, "ic s")}<span class="grow">${capT(nx.title)}</span><span>${nx.hours > 0 ? rtH(nx.hours) : ""}</span></a>` : ""; };
@@ -3069,7 +3091,7 @@ function nowCard(CK, doing, next, focus) {
   if (doing) {
     const open = next && next !== doing ? note("info", `Step ${next.n} is still open: <b>${capT(next.title)}</b>${next.hours > 0 ? `, about ${rtH(next.hours)}` : ""}. Do it whenever you next switch to ${esc(next.block.skill)}.`) : "";
     return `<div class="card nc"><div class="panel-h"><span class="ribbon">Doing now</span><span class="tiny">Step ${doing.n} of ${fmt(CK.items)} · ${esc(doing.block.title)}</span></div>
-      <div class="nc-body">${itemMain(doing, "planned for this step")}${CK.forMat ? note("info", `You're getting <b>${esc(CK.forMat)}</b> for this step.`) : ""}${riskNow()}${prog(doing)}${gainsHtml()}${focus ? ratesF : rates}${tasks(doing)}${ranks(doing)}</div>${focus ? "" : after(doing)}</div>${focus ? "" : open}`;
+      <div class="nc-body">${itemMain(doing, "left on this step")}${CK.forMat ? note("info", `You're getting <b>${esc(CK.forMat)}</b> for this step.`) : ""}${riskNow()}${prog(doing)}${gainsHtml()}${focus ? ratesF : rates}${tasks(doing)}${ranks(doing)}</div>${focus ? "" : after(doing)}</div>${focus ? "" : open}`;
   }
   const head = A ? `<div class="card nc${warm ? "" : " off"}"><div class="panel-h"><span class="ribbon">Doing now</span>${warm ? `<span class="tag">Checking…</span>` : `<span class="tag warn">Not on the plan</span>`}</div>
       <div class="nc-body"><div class="nc-main">${img(A.icon, "ic")}<div class="grow"><div class="nc-title">${esc(A.title)}</div><div class="sub">${esc(A.sub)}</div></div></div>${riskNow()}${warm ? note("info", "The combat plan is still loading (about 2 minutes after the app starts). Your fight is matched to its step once it's ready.") : ""}${CK.near ? note("warn", CK.near.match.prayers ? `Step ${CK.near.n} fights this enemy with <b>${esc(CK.near.match.prayerNames.join(" + "))}</b> on: <b>${capT(CK.near.title)}</b>. Turn ${CK.near.match.prayers.length > 1 ? "them" : "it"} on and it counts.` : `Step ${CK.near.n} fights this enemy, but in <b>${esc(pretty(CK.near.match.stance))}</b> stance: <b>${capT(CK.near.title)}</b>. Switch stance and it counts.`) : ""}${gainsHtml()}${rates}</div></div>`
@@ -3102,7 +3124,7 @@ function drawLive() {
   el.innerHTML = `<div class="lv-who">${img(A.icon, "ic")}<div><div class="lv-t">${doing ? capT(doing.title) : esc(A.title)}${doing ? "" : warm ? `<span class="tag">Checking…</span>` : `<span class="tag warn">Off plan</span>`}</div><div class="lv-s">${doing ? `Step ${doing.n} of ${fmt(CK.items)} · ${esc(doing.block.title)}` : esc(A.sub || "")}</div></div></div>
     ${p ? `<div class="lv-bar"><div class="bar ${p.cls}"><i style="width:${pct(p.frac)}"></i></div><span>${esc(p.val)}</span></div>` : ""}
     ${R.live ? `<div class="lv-num lv-xp"><b>${cpt(R.live)}</b><span class="tiny">XP/hr</span></div>` : ""}
-    ${doing && doing.hours > 0 ? `<div class="lv-num"><b>${rtH(doing.hours)}</b><span class="tiny">this step</span></div>` : ""}<span class="chev">›</span>`;
+    ${doing && doing.hours > 0 ? `<div class="lv-num"><b>${rtH(hLeft(doing))}</b><span class="tiny">left</span></div>` : ""}<span class="chev">›</span>`;
 }
 // ---------- quests: every quest in order, live from the save, with the quickest way to get what each step asks for ----------
 const qDo = (x) => x.do || (x.how ? cap(x.how) : "");
@@ -3135,8 +3157,8 @@ const qMe = (x) => !x.done && (qLive(x) || (!!x.gather && qChain(x.gather).some(
 function qMatsHtml(list) {
   const M = list || [];
   if (!M.some((m) => m.gather)) return "";
-  return `<div class="ck-mats qmats"><div class="rt-mats-h">Materials</div>${M.map((m) => { const have = Math.floor(m.have || 0), short = Math.max(0, m.need - have);
-    return `<div class="rt-mat">${img(m.icon, "ic s")}<span class="nm">${cpt(m.need)} ${esc(m.name)}</span><span class="st ${short > 0 ? "warn-ink" : "good-ink"}">${short > 0 ? `have ${cpt(have)} · short ${cpt(short)}` : "✓ in bank"}</span>${m.gather ? `<div class="qget">${qChainHtml(m.gather)}</div>` : ""}</div>`; }).join("")}</div>`;
+  return `<div class="ck-mats qmats"><div class="rt-mats-h">Materials</div>${M.map((m) => { const have = Math.floor(m.got ?? m.have ?? 0), short = Math.max(0, m.need - have);
+    return `<div class="rt-mat">${img(m.icon, "ic s")}<span class="nm">${cpt(m.need)} ${esc(m.name)}</span><span class="st ${short > 0 ? "warn-ink" : "good-ink"}">${short > 0 ? `have ${cpt(have)} · short ${cpt(short)}` : m.got != null && m.got > Math.floor(m.have || 0) ? "✓ from earlier steps" : "✓ in bank"}</span>${m.gather ? `<div class="qget">${qChainHtml(m.gather)}</div>` : ""}</div>`; }).join("")}</div>`;
 }
 function qItemHtml(x) {
   const me = qMe(x);

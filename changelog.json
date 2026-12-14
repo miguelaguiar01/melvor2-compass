@@ -1,5 +1,15 @@
 [
   {
+    "version": "0.3.3",
+    "date": "2026-12-14",
+    "title": "Food and quests",
+    "changes": [
+      "Food for your fights is planned: what to catch and cook, and the XP it gives.",
+      "Quest materials count what earlier steps already used.",
+      "One time left for your step on every page."
+    ]
+  },
+  {
     "version": "0.3.2",
     "date": "2026-12-14",
     "title": "Small fixes",

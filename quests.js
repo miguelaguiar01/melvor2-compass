@@ -263,9 +263,12 @@ function questModel(opts) {
     const out = [];
     if (!r?.inputs?.length || !(hours > 0)) return out;
     const attemptsHr = r.perHr / (r.successRate || 1);
+    // whole items: what this step gets from what's left (your bank and earlier steps' leftovers) and what it still
+    // needs, so "short 94", "Get 94" and the next step that wants the same item all agree
     for (const i of r.inputs) {
-      const need = useOf(i, hours * attemptsHr), left = take(i.Item, need);
-      out.push({ item: i.Item, name: itemName(i.Item, need), need: Math.ceil(need - 1e-6), have: bank[i.Item] || 0, ...(left > 0.001 ? { gather: plan(i.Item, left, qid) } : {}) });
+      const need = Math.ceil(useOf(i, hours * attemptsHr) - 1e-6), got = Math.min(need, Math.floor(Math.max(0, vbank[i.Item] || 0) + 1e-6)), left = need - got;
+      vbank[i.Item] = (vbank[i.Item] || 0) - got;
+      out.push({ item: i.Item, name: itemName(i.Item, need), need, have: bank[i.Item] || 0, got, ...(left > 0 ? { gather: plan(i.Item, left, qid) } : {}) });
     }
     return out;
   };

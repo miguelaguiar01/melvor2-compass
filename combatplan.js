@@ -1353,7 +1353,9 @@ function usePerAttack1(ctx, ids, sp, ammo) {
 // asks for them before the first), ammo for every hit (a boomerang's throw and return are two)
 const paysHr = (setup, f) => (setup.spell ? f.attacksHr : f.shotsHr ?? f.attacksHr) || 0;
 // the same for a whole fight of `hours`
-const usesFor = (ctx, setup, f, hours) => (hours > 0 ? usePerAttack(ctx, setup).map((u) => ({ id: u.id, qty: u.qty * paysHr(setup, f) * hours })) : []);
+// the food it eats too: auto-eat heals what the enemy takes off you, one food at a time (the food you have selected)
+const foodUse = (ctx, f, hours) => { const fd = ctx.St.food; return fd?.item && fd.baseHealing > 0 && f.dmgHr > 0 ? [{ id: "MelvorBase:" + short(fd.item), qty: (f.dmgHr / fd.baseHealing) * hours, food: true }] : []; };
+const usesFor = (ctx, setup, f, hours) => (hours > 0 ? [...usePerAttack(ctx, setup).map((u) => ({ id: u.id, qty: u.qty * paysHr(setup, f) * hours })), ...foodUse(ctx, f, hours)] : []);
 const addUses = (a, b) => { const out = (a || []).map((x) => ({ ...x })); for (const u of b || []) { const o = out.find((x) => x.id === u.id); if (o) o.qty += u.qty; else out.push({ ...u }); } return out; };
 const modSum = (mods, type, name, fits) => mods.reduce((a, b) => a + (b.type === type && b.name === name && fits(b.ctx || {}) ? b.value : 0), 0);
 // points one prayer takes, on average, each time it is due

@@ -1,7 +1,7 @@
 {
   "name": "melvor-compass",
   "productName": "Melvor Compass",
-  "version": "0.3.2",
+  "version": "0.3.3",
   "description": "Unofficial Melvor Idle 2 companion: reads your save (never writes it) and shows the exact order to reach 100%.",
   "main": "main.js",
   "license": "GPL-3.0-only",
@@ -11,7 +11,8 @@
     "server": "node server.js",
     "test": "node test/run.js",
     "test:update": "node test/e2e.js --update",
-    "dist": "electron-builder --win portable zip"
+    "dist": "electron-builder --win --publish never",
+    "game-check": "node tools/game-update-check.js"
   },
   "devDependencies": {
     "electron": "^45.6.1",

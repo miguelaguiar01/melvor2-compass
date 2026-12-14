@@ -1,0 +1,33 @@
+# dependencies and build output
+node_modules/
+dist/
+
+# your own data: never published (game-data cache, XP history, update checks, profiles)
+cache/
+history.jsonl
+checks.json
+prof/
+window.json
+settings.json
+
+# local only: shortcuts, notes, the game-art icon made on first run
+*.lnk
+app.ico
+*.sav
+backups/
+
+# dev notes and assistant files: kept out of the public repo
+CLAUDE.md
+.claude/
+Nova.md
+REDESIGN-PLAN.md
+REVIEW-*.md
+UX-AUDIT-*.md
+TODO-*.md
+combat-effects-spec.md
+
+# tests: the frozen save and the results made from it hold your save's data
+test/fixtures/
+test/golden/
+test/out/
+session.json

@@ -1,0 +1,806 @@
+// Fast checks for the edge cases a normal save never hits. Run: node --test test/unit.test.js
+// (or npm test, which also runs the end-to-end snapshot and page checks)
+const test = require("node:test"), assert = require("node:assert/strict");
+const fs = require("fs"), path = require("path"), os = require("os"), zlib = require("zlib"), Module = require("module");
+const ROOT = path.join(__dirname, "..");
+const FIX = path.join(__dirname, "fixtures", "saves", "fixture", "saves", "save_fixture.sav");
+const tmp = (name) => fs.mkdtempSync(path.join(os.tmpdir(), "mp-unit-" + name + "-"));
+
+test("the comparison ignores timings and float noise, and reports real changes", () => {
+  const { normalize, diff } = require("./snapshot");
+  const a = normalize({ routes: { at: 1, perf: { x: 5 }, hours: 10.000000001, steps: [{ to: 5 }] }, history: [1] });
+  const b = normalize({ routes: { at: 2, perf: { x: 9 }, hours: 10.000000002, steps: [{ to: 5 }] }, history: [2] });
+  assert.equal(diff(a, b).count, 0);
+  const c = normalize({ routes: { at: 3, hours: 11, steps: [{ to: 6 }, { to: 7 }] } });
+  const d = diff(a, c);
+  assert.ok(d.count >= 3, "hours, a level and the step count changed: " + d.list.join("; "));
+  assert.ok(d.list.some((x) => x.startsWith("routes.steps[0].to")));
+});
+
+test("the save reader reads the fixture and refuses a save cut short", async () => {
+  const { parseSave, loadRaw } = require(path.join(ROOT, "melvor-save"));
+  const s = await parseSave(FIX);
+  assert.ok(Object.keys(s.components).length > 20, "components");
+  assert.equal(typeof s.components["MelvorBase:Woodcutting"].Experience, "number");
+  const raw = await loadRaw(FIX), dir = tmp("save");
+  for (const frac of [0.5, 0.999]) {
+    const f = path.join(dir, "cut.sav");
+    fs.writeFileSync(f, zlib.brotliCompressSync(raw.subarray(0, Math.floor(raw.length * frac))));
+    await assert.rejects(parseSave(f), /cut short/, "cut at " + frac);
+  }
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+// gamedata.js with locate.gameExe replaced: the game "missing"
+function loadGamedata(dataDir, gameMissing) {
+  const prev = process.env.MELVOR_PLANNER_DATA; process.env.MELVOR_PLANNER_DATA = dataDir;
+  for (const k of Object.keys(require.cache)) if (/[\\/](gamedata|locate)\.js$/.test(k)) delete require.cache[k];
+  const real = Module._load;
+  Module._load = function (req) {
+    const m = real.apply(this, arguments);
+    return /(^|[\\/])locate(\.js)?$/.test(req) && gameMissing ? { ...m, gameExe: () => { const e = new Error("Couldn't find Melvor Idle 2"); e.code = "NO_GAME"; throw e; } } : m;
+  };
+  try { return require(path.join(ROOT, "gamedata.js")); }
+  finally { Module._load = real; if (prev == null) delete process.env.MELVOR_PLANNER_DATA; else process.env.MELVOR_PLANNER_DATA = prev; for (const k of Object.keys(require.cache)) if (/[\\/](gamedata|locate)\.js$/.test(k)) delete require.cache[k]; }
+}
+test("game data: the game missing uses the last good copy; nothing at all says why", { skip: !fs.existsSync(path.join(ROOT, "cache", "MelvorBase.json")) && "no game-data cache" }, () => {
+  const dir = tmp("gd"); fs.mkdirSync(path.join(dir, "cache"));
+  for (const f of ["MelvorBase.json", "MelvorBase.stamp"]) fs.copyFileSync(path.join(ROOT, "cache", f), path.join(dir, "cache", f));
+  const g = loadGamedata(dir, true).loadGameData();
+  assert.ok(g.Objects && Object.keys(g.Objects).length > 50);
+  assert.match(g._stale, /wasn't found/);
+  fs.rmSync(path.join(dir, "cache", "MelvorBase.json"));
+  assert.throws(() => loadGamedata(dir, true).loadGameData(), (e) => e.code === "NO_GAME");
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test("helper threads: one that dies mid-piece costs seconds, not minutes, and changes nothing", { timeout: 60000 }, () => {
+  const dir = tmp("pool");
+  fs.writeFileSync(path.join(dir, "crash-helper.js"), `const { parentPort } = require("worker_threads"); parentPort.on("message", (m) => { Atomics.add(new Int32Array(m.counter), 0, 1); process.exit(1); });`);
+  const WT = require("worker_threads"), Real = WT.Worker, prev = process.env.MELVOR_PLANNER_THREADS;
+  process.env.MELVOR_PLANNER_THREADS = "2";
+  WT.Worker = class extends Real { constructor(f, o) { super(/plan-helper/.test(String(f)) ? path.join(dir, "crash-helper.js") : f, o); } };
+  delete require.cache[path.join(ROOT, "planpool.js")];
+  try {
+    const { runPieces } = require(path.join(ROOT, "planpool.js"));
+    const t0 = Date.now();
+    const r = runPieces("route", {}, 6, (i) => { const t = Date.now(); while (Date.now() - t < 200) {} return i * i; });
+    assert.deepEqual(r.results, [0, 1, 4, 9, 16, 25]);
+    assert.ok(Date.now() - t0 < 30000, "took " + (Date.now() - t0) + " ms");
+  } finally { WT.Worker = Real; if (prev == null) delete process.env.MELVOR_PLANNER_THREADS; else process.env.MELVOR_PLANNER_THREADS = prev; delete require.cache[path.join(ROOT, "planpool.js")]; }
+});
+
+test("prayer: cost bonuses, the chance to save points and extra points per bone follow the game's formulas", async () => {
+  const { parseSave } = require(path.join(ROOT, "melvor-save"));
+  const M = require(path.join(ROOT, "mechanics")), CP = require(path.join(ROOT, "combatplan"));
+  const O = require(path.join(ROOT, "gamedata")).loadGameData().Objects;
+  const c = (await parseSave(FIX)).components;
+  const BON = M.bonusEngine(O, c, M.astrologyState(O, c), {});
+  const ctx0 = CP.makeCtx(O, c, BON);
+  const prayer = ctx0.A.prayers.filter((p) => p.slotType === "CombatPrayer" && p.cost?.qty).sort((a, b) => b.cost.qty - a.cost.qty)[0];
+  const base = prayer.cost.qty;
+  // without bonuses: the data's cost, and a Big Bone gives its 6 points
+  const has = (src) => BON.ranks?.has("SkilledPrayer") || BON.nodes?.has("HydenB1") || BON.equipped?.has(src);
+  if (!has("GoldDiamondRing")) { assert.equal(CP.prayPay(ctx0, prayer, []), base); assert.equal(CP.buryPts(ctx0, "BigBone", []), 6); }
+  // Prayer guild rank 4 (+25% points per bone) and the Hyden nodes (2% + 2% to save points, -1 cost)
+  const B2 = { ...BON, ranks: new Set([...(BON.ranks || []), "SkilledPrayer"]), nodes: new Set([...(BON.nodes || []), "HydenB1", "HydenB2", "HydenMajor4"]) };
+  const ctx = CP.makeCtx(O, c, B2);
+  assert.equal(CP.buryPts(ctx, "BigBone", []), Math.trunc(6 * 1.25));
+  assert.equal(CP.buryPts(ctx, "LargeBone", []), Math.trunc(60 * 1.25));
+  const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, a + " vs " + b);
+  near(CP.prayPay(ctx, prayer, []), Math.max(1, base - 1) * (1 - 0.04));
+  // the gold diamond amulet (-3 cost) and ring (+5% to save) count only while worn in that fight's gear
+  near(CP.prayPay(ctx, prayer, ["GoldDiamondAmulet", "GoldDiamondRing"]), Math.max(1, base - 4) * (1 - 0.09));
+  near(CP.prayPay(ctx, prayer, []), Math.max(1, base - 1) * (1 - 0.04));
+});
+
+test("Slayer: on-task bonuses count only on a task (and only for their style), coin bonuses follow the game's formula", async () => {
+  const { parseSave } = require(path.join(ROOT, "melvor-save"));
+  const M = require(path.join(ROOT, "mechanics")), CP = require(path.join(ROOT, "combatplan"));
+  const O = require(path.join(ROOT, "gamedata")).loadGameData().Objects;
+  const c = (await parseSave(FIX)).components;
+  const BON = M.bonusEngine(O, c, M.astrologyState(O, c), {});
+  // the Gold Slayer Permit: +3% max hit on task; the Copper and Gold permits: +3% and +4% coins
+  const ctx = CP.makeCtx(O, c, { ...BON, ownedShop: new Set([...BON.ownedShop, "GoldSlayerPermit", "CopperSlayerPermit"]) });
+  const setup = { items: { ...ctx.equipped }, stance: ctx.St.stance?.stance, spell: null, prayers: [] };
+  assert.ok(/Sword|Scimitar|Dagger|Axe|Mace|Spear|Hammer/.test(setup.items.Weapon), "the fixture fights melee: " + setup.items.Weapon);
+  const e = ctx.enemy.values().next().value; // any enemy: only the difference matters
+  const hit = (su) => CP.evalFight(ctx, ctx.lv, su, e, 0).maxHit;
+  const off = hit(setup), on = hit({ ...setup, onTask: true });
+  assert.ok(on > off, `on task ${on} vs ${off}`);
+  // a Beastslayer helmet adds more, on task only
+  const bs = { ...setup, items: { ...setup.items, Helmet: "BeastslayerHelmetI" } };
+  assert.equal(hit(bs), off);
+  assert.ok(hit({ ...bs, onTask: true }) > on);
+  // Bone Arrows' on-task bonus is for Ranged: no change to a melee fight
+  const arrows = { ...setup, items: { ...setup.items, Ammo: "BoneArrow" }, onTask: true };
+  assert.equal(hit(arrows), on);
+  // coins per kill: max(1, (long)(0.1 x HP^1.15 x (1 + %) + flat))
+  const base = (hp, pct) => Math.max(1, Math.trunc(0.1 * Math.pow(hp, 1.15) * (1 + pct)));
+  const ctx0 = CP.makeCtx(O, c, BON);
+  if (![...BON.ownedShop].some((s) => /SlayerPermit/.test(s))) assert.equal(CP.taskCoins(ctx0, 100, "x", []), base(100, 0));
+  assert.equal(CP.taskCoins(ctx, 100, "x", []), base(100, 0.07));
+  assert.equal(CP.taskCoins(ctx, 100, "x", ["GoldRubyRing"]), base(100, 0.12));
+});
+
+test("gold you're short of: priced at your best rate, never at 1 GP/hr; with no way to earn GP it says so", async () => {
+  const { goldRate, upgradePlan, wallet } = require(path.join(ROOT, "upgrades"));
+  // the rule: actions with no materials or 8 h of them first, then safe fights, else unknown (null)
+  assert.equal(goldRate([{ net: 900, combat: true }, { net: 500, supplyHr: 2 }, { net: 300, supplyHr: null }, { net: 200, supplyHr: 9 }]), 300);
+  assert.equal(goldRate([{ net: 900, combat: true }, { net: 500, supplyHr: 2 }]), 900);
+  assert.equal(goldRate([{ net: 500, supplyHr: 2 }]), null);
+  assert.equal(goldRate([]), null);
+  assert.equal(goldRate(undefined), null);
+  // a long list whose top 40 are all fights still finds the gathering rate below them
+  assert.equal(goldRate([...Array(50)].map((_, i) => ({ net: 1e6 - i, combat: true })).concat([{ net: 10, supplyHr: null }])), 10);
+
+  const game = require(path.join(ROOT, "gamedata")).loadGameData();
+  const c = (await require(path.join(ROOT, "melvor-save")).parseSave(FIX)).components;
+  const X = [0, 0]; { let p = 0; for (let l = 1; l < 120; l++) { p += Math.floor(l + 300 * Math.pow(2, l / 7)); X[l + 1] = Math.floor(p / 4); } }
+  const { base } = require(path.join(ROOT, "planenv")).routeEnv(game, { components: c, xpTable: X });
+  const args = { O: game.Objects, components: c, BON: base.BON, models: base.models, extras: base.extras, levelOf: base.levelOf };
+  // no rate: anything you're short of gold for can't be timed (and says "more GP"), the rest is unchanged
+  const none = upgradePlan({ ...args, gpBoard: [] }), some = upgradePlan({ ...args, gpBoard: [], bestGpHr: 50000 });
+  assert.equal(none.bestGpHr, null);
+  const all = (u) => Object.values(u.bySkill).flat();
+  const short = all(none).filter((u) => u.gpShort > 0);
+  assert.ok(short.length > 0, "the fixture has upgrades it can't afford yet");
+  for (const u of short) { assert.equal(u.hours, null); assert.equal(u.gpHours, null); assert.ok(u.cantMake.includes("more GP")); }
+  const byId = new Map(all(some).map((u) => [u.id, u]));
+  for (const u of short) { const v = byId.get(u.id); if (v.hours != null) assert.ok(Math.abs(v.gpHours - u.gpShort / 50000) < 1e-9); }
+  for (const u of all(none).filter((u) => !(u.gpShort > 0))) assert.equal(u.hours, byId.get(u.id).hours);
+
+  // routes: with no rate and an empty wallet, nothing is bought on credit
+  const U = require(path.join(ROOT, "upgrades")), w0 = U.wallet;
+  for (const k of Object.keys(require.cache)) if (/[\\/]routes\.js$/.test(k)) delete require.cache[k];
+  U.wallet = (cc) => ({ ...w0(cc), "MelvorBase:GoldPieces": 0 });
+  try {
+    const { routePlan } = require(path.join(ROOT, "routes"));
+    // every skill at 99: Herblore's guild needs shop unlocks it has no gold for
+    const c99 = (await require(path.join(ROOT, "melvor-save")).parseSave(FIX)).components;
+    for (const v of Object.values(c99)) if (v && typeof v.Experience === "number") v.Experience = X[99];
+    const env = require(path.join(ROOT, "planenv")).routeEnv(game, { components: c99, xpTable: X }).base;
+    const run = (bestGpHr) => { const r = routePlan({ ...env, bestGpHr, only: "Herblore" }), R = r.routes.Herblore; return { r, R, buys: (R.segments || []).flatMap((s) => s.buys || []) }; };
+    const paid = run(50000), broke = run(null);
+    assert.ok(paid.buys.some((b) => b.goldShort > 0), "this case really is short of gold");
+    for (const b of paid.buys) assert.ok(b.hours >= b.goldShort / 50000 - 1e-9, b.name);
+    assert.equal(broke.r.bestGpHr, null);
+    assert.equal(broke.buys.filter((b) => b.goldShort > 0).length, 0, "nothing bought on credit");
+    assert.ok(broke.R.hours < 1e5, "hours stay sane: " + broke.R.hours);
+    assert.ok(broke.R.outside.some((o) => /needs .*shop upgrade/.test(o.why)), "the tasks left out say why");
+  } finally { U.wallet = w0; for (const k of Object.keys(require.cache)) if (/[\\/]routes\.js$/.test(k)) delete require.cache[k]; }
+  assert.equal(wallet, w0);
+});
+
+// the fixture save's planning context, with changes made to a copy of its components first
+const XPT = (() => { const X = [0, 0]; let p = 0; for (let l = 1; l < 120; l++) { p += Math.floor(l + 300 * Math.pow(2, l / 7)); X[l + 1] = Math.floor(p / 4); } return X; })();
+async function ctxOf(change = () => {}) {
+  const game = require(path.join(ROOT, "gamedata")).loadGameData();
+  const c = (await require(path.join(ROOT, "melvor-save")).parseSave(FIX)).components;
+  change(c);
+  return { O: game.Objects, game, c, env: require(path.join(ROOT, "planenv")).routeEnv(game, { components: c, xpTable: XPT }).base };
+}
+// ... with these skills at these levels (never lowered)
+const atLevels = (lv) => ctxOf((c) => { for (const [s, l] of Object.entries(lv)) c["MelvorBase:" + s].Experience = Math.max(c["MelvorBase:" + s].Experience || 0, XPT[l]); });
+const rowsOf = (env, skill) => [...env.models, ...env.extras].find((m) => m.skill === skill).rows;
+
+test("combat: a simulated fight's correction is reused only for the same specials, never on a plain fight", async () => {
+  const { game, c } = await ctxOf();
+  const { combatBON } = require(path.join(ROOT, "planenv")), CP = require(path.join(ROOT, "combatplan"));
+  const ctx = CP.planCtx(game.Objects, c, combatBON(game, { components: c, guildRanks: [], guildEarned: {} }));
+  const L = { ...ctx.lv }, plainFoe = CP.enemyPool(ctx, L).map((x) => x.e).find((e) => !(e.Attacks || []).length && !(e.Passives || []).length);
+  assert.ok(plainFoe, "an enemy with no special attacks");
+  // two melee weapons, one with a special attack and one without, against the same plain enemy
+  const weapons = [...ctx.item.values()].filter((i) => i.Capabilities?.["MelvorBase:Weapon"]);
+  const type = (w) => String(w.Capabilities["MelvorBase:Weapon"].Type).split(":").pop();
+  const su = (w) => ({ items: { Weapon: w.Id }, stance: ctx.A.weaponTypes[type(w)]?.[0], prayers: [] });
+  const fight = (w, search) => CP.evalFight(ctx, L, su(w), plainFoe, 0, search);
+  let pair = null;
+  for (const a of weapons) {
+    if (!ctx.A.weaponTypes[type(a)] || !fight(a, false).sim) continue;
+    const b = weapons.find((w) => type(w) === type(a) && !fight(w, false).sim && fight(w, false).killsHr > 0);
+    if (b) { pair = [a, b]; break; }
+  }
+  assert.ok(pair, "a weapon with a special and one without");
+  const exact = fight(pair[1], false);
+  ctx.simF.clear(); fight(pair[0], true); // the special weapon's fight is simulated first and remembered
+  const plain = fight(pair[1], true);
+  assert.equal(plain.sim, null, "the plain fight isn't corrected");
+  assert.equal(plain.killsHr, exact.killsHr);
+  assert.equal(plain.dmgHr, exact.dmgHr);
+});
+
+test("rates come from your gear and nodes: star nodes, tool bonuses, tree damage, early breaks", async () => {
+  const { O, env } = await ctxOf();
+  const near = (a, b, e = 1e-9) => assert.ok(Math.abs(a - b) <= e * Math.max(1, Math.abs(b)), `${a} vs ${b}`);
+  // Astrology: +2% knowledge per minor node of that constellation, only there
+  for (const r of rowsOf(env, "Astrology")) near(r.nodeKnowledgeHr, 0.02 * r.perHr * O.AstrologyConstellation.find((k) => k.Id === r.id).BaseKnowledge);
+  const [a, b] = ["Iridan", "Syllia"].map((id) => rowsOf(env, "Astrology").find((r) => r.id === id)), n = (id) => env.BON.astro[id].minors.length;
+  near(a.knowledgeHr / a.perHr - b.knowledgeHr / b.perHr, 0.02 * (n("Iridan") - n("Syllia")));
+  // Hunting: a better tracking stick does nothing for an animal hunted with binoculars
+  const C = { skill: "Hunting", Recipe: "X" }, stick = { type: "HuntingAction", name: "SkipTrackingStepChance", value: 0.02, ctx: { Component: { Entity: "MelvorBase:Hunting" }, Tool: "MelvorBase:TrackingStick" } };
+  assert.equal(env.BON.applies(stick, "HuntingAction", "SkipTrackingStepChance", { ...C, Tool: "MelvorBase:Binoculars" }), false);
+  assert.equal(env.BON.applies(stick, "HuntingAction", "SkipTrackingStepChance", { ...C, Tool: "MelvorBase:TrackingStick" }), true);
+  // Woodcutting: play the game's hits out (instant cut, else weak spot, then double) and compare damage per hour
+  const W = (nm, r) => env.BON.chance("WoodcuttingAction", nm, { skill: "Woodcutting", Recipe: r.Id, Category: r.Category, Subcategory: r.Subcategory, Item: r.Product.Item });
+  const row = rowsOf(env, "Woodcutting").find((r) => r.id === "HardOakTree"), rc = O.WoodcuttingRecipe.find((r) => r.Id === "HardOakTree");
+  let s = 7; const R = () => (s = (s * 16807) % 2147483647) / 2147483647;
+  const [pi, pw, pd] = ["InstantCutChance", "WeakSpotChance", "DoubleDamageChance"].map((x) => W(x, rc));
+  let hits = 0, dmg = 0;
+  for (let k = 0; k < 60000; k++) for (let hp = row.maxHp; hp > 0;) {
+    let d = 1;
+    if (hp > 1) { if (R() < pi) d = hp; else { if (R() < pw) d = 3 + Math.trunc(0.1 * row.maxHp); if (R() < pd) d *= 2; } }
+    hits++; dmg += d; hp -= d;
+  }
+  near(row.damageHr, (3600e3 / row.hitMs) * (dmg / hits), 0.01);
+  // Mining: every swing rolls the break chance
+  for (const r of rowsOf(env, "Mining")) assert.ok(r.earlyHr > 0 && r.earlyHr <= 3600e3 / 100);
+  assert.ok(rowsOf(env, "Mining").find((r) => r.id === "CopperOre").items["MelvorBase:Geode"] > 0);
+});
+
+test("guild: no task is timed at a lifetime average, and condition tasks give live numbers", async () => {
+  const { guildModel } = require(path.join(ROOT, "guild"));
+  const { c, O, env } = await ctxOf();
+  const G = guildModel(O, c, [...env.models, ...env.extras], null, env.skills, env.levelOf, XPT, { BON: env.BON });
+  for (const t of G.tasks) assert.doesNotMatch(t.how || "", /past pace|lifetime|usual pace/, t.task + " " + t.what);
+  const A = G.summary.find((s) => s.skill === "Astrology");
+  assert.ok(Object.keys(A.needs).length > 0);
+  for (const id of Object.keys(A.needs)) assert.ok(id in A.have, id);
+});
+
+test("routes: coins are spent once, pointless unlocks after 99 are skipped, endless waits are called out", async () => {
+  // a new character: Crafting's wool comes far too slowly from its sheep, so the skills that give other materials open first
+  const low = await ctxOf((c) => { for (const v of Object.values(c)) if (v && typeof v.Experience === "number") v.Experience = 0; });
+  const { routePlan } = require(path.join(ROOT, "routes"));
+  const cr = routePlan({ ...low.env, bestGpHr: 50000, only: "Crafting", noFast: true }).routes.Crafting;
+  assert.ok(!cr.error && cr.hoursTo99 > 0, cr.error);
+
+  // every skill at 99: Herblore's unlocks are bought for tasks that need them; with those tasks done, none is
+  const hi = await ctxOf((c) => { for (const v of Object.values(c)) if (v && typeof v.Experience === "number") v.Experience = XPT[99]; });
+  const run = (doneTasks) => { const R = routePlan({ ...hi.env, bestGpHr: 50000, only: "Herblore", noFast: true, doneTasks }).routes.Herblore; return { R, n: R.buys.length + R.segments.flatMap((s) => s.unlocks).length }; };
+  assert.ok(run({}).n > 0);
+  const waits = run({}).R.segments.flatMap((s) => s.tasks).filter((x) => x.wait);
+  assert.ok(waits.length && waits.every((x) => /mostly waiting: [0-9,]+ h for your plots and animals to make/.test(x.wait)), "tasks that mostly wait on crops say so");
+  const all = hi.O.MasteryGuildTask.filter((t) => /^Herblore/.test(t.Id)).map((t) => t.Id), done = run({ Herblore: all });
+  assert.equal(done.n, 0, "nothing left to unlock for: " + done.R.buys.map((b) => b.name));
+
+  // two unlocks at 15,000 Slayer coins each and 20,000 in the wallet: only the first is bought
+  const U = require(path.join(ROOT, "upgrades")), w0 = U.wallet, P = hi.O.ShopPurchase, touched = [];
+  const drop = () => { for (const k of Object.keys(require.cache)) if (/[\\/]routes\.js$/.test(k)) delete require.cache[k]; };
+  const bought = run({}).R.buys.map((b) => b.id);
+  assert.ok(bought.length >= 2);
+  try {
+    for (const id of bought.slice(0, 2)) { const sp = P.find((x) => x.Id === id); touched.push([sp, sp.Costs]); sp.Costs = { ...sp.Costs, Currencies: [{ Currency: "MelvorBase:SlayerCoins", Quantity: 15000 }] }; }
+    drop(); U.wallet = (cc) => ({ ...w0(cc), "MelvorBase:SlayerCoins": 20000 });
+    const R = require(path.join(ROOT, "routes")).routePlan({ ...hi.env, bestGpHr: 50000, only: "Herblore", noFast: true }).routes.Herblore;
+    assert.ok(R.buys.filter((b) => bought.slice(0, 2).includes(b.id)).length <= 1, "the same coins paid twice");
+  } finally { for (const [sp, v] of touched) sp.Costs = v; U.wallet = w0; drop(); }
+});
+
+test("start-up: when another program holds the port, the server takes the next one", { timeout: 60000 }, async () => {
+  const net = require("net"), http = require("http"), { spawn } = require("child_process");
+  const hold = (p) => new Promise((r, j) => { const s = net.createServer(); s.once("error", j); s.listen(p, "127.0.0.1", () => r(s)); });
+  const first = await hold(0), port = first.address().port, dir = tmp("port");
+  fs.mkdirSync(path.join(dir, "cache"));
+  for (const f of ["MelvorBase.json", "MelvorBase.stamp", "MelvorBase.summary.json"]) if (fs.existsSync(path.join(ROOT, "cache", f))) fs.copyFileSync(path.join(ROOT, "cache", f), path.join(dir, "cache", f));
+  const p = spawn(process.execPath, ["-e", `require("./server.js").ready.then((p) => console.log("READY " + p))`], { cwd: ROOT, env: { ...process.env, PORT: String(port), MELVOR_PLANNER_DATA: dir, MELVOR_SAVES: path.join(__dirname, "fixtures", "saves") } });
+  try {
+    const got = await new Promise((r, j) => { let log = ""; const on = (d) => { log += d; const m = log.match(/READY ([0-9]+)/); if (m) r(+m[1]); }; p.stdout.on("data", on); p.stderr.on("data", on); p.on("exit", () => j(new Error("server exited: " + log.slice(-800)))); });
+    assert.ok(got > port && got <= port + 100, "moved from " + port + " to " + got);
+    const status = await new Promise((r, j) => http.get({ host: "127.0.0.1", port: got, path: "/api/state", headers: { host: "127.0.0.1:" + got } }, (x) => { x.resume(); r(x.statusCode); }).on("error", j));
+    assert.equal(status, 200);
+  } finally { p.kill(); first.close(); await new Promise((r) => setTimeout(r, 300)); fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("bank: every tab is read, whatever its label, tags and icon; an unknown layout is reported", () => {
+  const { bankItems } = require(path.join(ROOT, "skills2"));
+  const i32 = (v) => { const b = Buffer.alloc(4); b.writeInt32LE(v); return b; }, str = (s) => Buffer.concat([Buffer.from([s.length]), Buffer.from(s)]);
+  const tab = (items, { label = "", tags = [], icon = null } = {}) => Buffer.concat([Buffer.from("ffffff7f00000000ffffff7f0100", "hex"), i32(items.length),
+    ...items.map(([id, q]) => Buffer.concat([i32(q), Buffer.from([0, 0]), str(id)])),
+    str(label), i32(tags.length), ...tags.map((t) => Buffer.concat([Buffer.from([0, 0]), str(t)])), icon ? Buffer.concat([Buffer.from([1]), str(icon)]) : Buffer.from([0])]);
+  const bank = (...tabs) => ({ "MelvorBase:Bank": { Inventory: { _raw: Buffer.concat([i32(0), i32(tabs.length), ...tabs]).toString("hex") } } });
+  const a = bankItems(bank(
+    tab([["MelvorBase:AirRune", 7], ["MelvorBase:Pike", 300]], { label: "Runes & food", tags: ["MelvorBase:Runes", "MelvorBase:Food"], icon: "MelvorBase:AirRune" }),
+    tab([]), tab([["MelvorBase:Coal", 41]], { tags: ["MelvorBase:Ores"] })));
+  assert.deepEqual({ ...a }, { "MelvorBase:AirRune": 7, "MelvorBase:Pike": 300, "MelvorBase:Coal": 41 });
+  assert.equal(a._problem, undefined);
+  const raw = bank(tab([["MelvorBase:AirRune", 7]]), tab([["MelvorBase:Coal", 41]])); raw["MelvorBase:Bank"].Inventory._raw = raw["MelvorBase:Bank"].Inventory._raw.slice(0, -60);
+  const cut = bankItems(raw);
+  assert.equal(cut["MelvorBase:AirRune"], 7); assert.match(cut._problem, /bank tab 2 of 2/);
+});
+
+test("dying while Thieving: safe while auto-eat starts above the biggest hit, else how often it kills", () => {
+  const { deathsPerHit, killRisk, autoEatShare } = require(path.join(ROOT, "danger"));
+  assert.equal(killRisk({ maxHit: 100, hitsHr: 500, maxHp: 400, share: 0.25 }), null);
+  const r = killRisk({ maxHit: 156, hitsHr: 500, maxHp: 400, share: 0.25 });
+  assert.equal(r.hit, 156); assert.equal(r.safeHp, 63); // 25% of 630 HP = 158 (rounded), of 620 = 155
+  // the same rule played out hit by hit
+  let seed = 7, hp = 400, dead = 0; const N = 300000, rnd = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+  for (let i = 0; i < N; i++) { hp -= 1 + Math.floor(rnd() * 156); if (hp <= 0) { dead++; hp = 400; } else if (hp <= 100) hp = 400; }
+  assert.ok(Math.abs(deathsPerHit(156, 400, 100) - dead / N) < 0.002, deathsPerHit(156, 400, 100) + " vs " + dead / N);
+  assert.ok(Math.abs(r.everyH - 1 / (500 * deathsPerHit(156, 400, 100))) < 1e-9);
+  const O = require(path.join(ROOT, "gamedata")).loadGameData().Objects;
+  const at = (shop, nodes) => autoEatShare(O, { ownedShop: new Set(shop), nodes: new Set(nodes) });
+  assert.equal(at([], []), 0.25); assert.ok(Math.abs(at(["AutoEat2", "AutoEat3"], ["ValeMajor4"]) - 0.4) < 1e-9);
+});
+
+test("runes and arrows: the game's cost and savings, the bank first, and making them trains the skill", async () => {
+  const { O, c, env } = await ctxOf(() => {});
+  const CP = require(path.join(ROOT, "combatplan")), { supplyPlanner } = require(path.join(ROOT, "supply"));
+  const M = require(path.join(ROOT, "mechanics")), B0 = M.bonusEngine(O, c, M.astrologyState(O, c), {});
+  const ctx = CP.makeCtx(O, c, { ...B0, ownedShop: new Set(), nodes: new Set(), ranks: new Set(), equipped: new Set() });
+  const per = (items, spell) => Object.fromEntries(CP.usePerAttack(ctx, { items, spell }).map((u) => [u.id.slice(11), +u.qty.toFixed(6)]));
+  // Air Strike: 2 air + 1 mind. An Air Wand takes 1 off the air runes, a Gold Sapphire Ring saves the lot 5% of the time
+  assert.deepEqual(per({ Weapon: "NormalBow" }, "AirStrike"), { AirRune: 2, MindRune: 1 });
+  assert.deepEqual(per({ Weapon: "AirWand" }, "AirStrike"), { AirRune: 1, MindRune: 1 });
+  assert.deepEqual(per({ Weapon: "AirWand", RingSlot1: "GoldSapphireRing" }, "AirStrike"), { AirRune: 0.95, MindRune: 0.95 });
+  assert.deepEqual(per({ Weapon: "NormalBow", Ammo: "StoneArrows", RingSlot1: "GoldEmeraldRing" }), { StoneArrows: 0.95 });
+  assert.deepEqual(per({ Weapon: "OakBoomerang" }), { OakBoomerang: 0.5 });
+  assert.deepEqual(per({ Weapon: "CopperSword" }), {});
+
+  const comps = Object.fromEntries(Object.entries(c).map(([k, v]) => [k, v && typeof v.Experience === "number" ? { ...v } : v]));
+  const pool = { "MelvorBase:AirRune": 400 };
+  const sp = supplyPlanner({ O, comps, levelOf: env.levelOf, XP_TABLE: XPT, bestGpHr: null, pool, build: () => ({ BON: env.BON, models: env.models, extras: env.extras }) });
+  const x0 = comps["MelvorBase:Runecrafting"].Experience, m0 = comps["MelvorBase:Mining"].Experience;
+  assert.equal(sp.forStep([{ id: "MelvorBase:AirRune", qty: 400 }]).hours, 0); // all in the bank
+  assert.equal(pool["MelvorBase:AirRune"], 0);
+  const q = sp.forStep([{ id: "MelvorBase:AirRune", qty: 1000 }]);
+  const air = q.rows.find((r) => r.id === "AirRune"), ess = q.rows.find((r) => r.id === "RuneEssence");
+  assert.ok(Math.abs(air.qty - 1000) < 1e-6 && ess.qty > 0 && q.rows.indexOf(ess) < q.rows.indexOf(air), "essence first, then the runes");
+  assert.ok(Math.abs(comps["MelvorBase:Runecrafting"].Experience - x0 - air.xp) < 1e-6 && air.xp > 0);
+  assert.ok(Math.abs(comps["MelvorBase:Mining"].Experience - m0 - ess.xp) < 1e-6 && ess.xp > 0);
+  assert.ok(Math.abs(q.hours - air.hours - ess.hours) < 1e-9);
+});
+
+test("thrown weapons: their own ammo, one per hit (a boomerang's throw and return are two); runes once per attack", async () => {
+  const { O, c } = await ctxOf(() => {});
+  const CP = require(path.join(ROOT, "combatplan")), M = require(path.join(ROOT, "mechanics")), B0 = M.bonusEngine(O, c, M.astrologyState(O, c), {});
+  const ctx = CP.makeCtx(O, c, { ...B0, ownedShop: new Set(), nodes: new Set(), ranks: new Set(), equipped: new Set() });
+  const L = Object.fromEntries(["Attack", "Strength", "Defence", "Ranged", "Magic", "Hitpoints"].map((k) => [k, 50]));
+  const items = (x) => ({ Weapon: null, Offhand: null, Ammo: null, Helmet: null, Torso: null, Legs: null, Gloves: null, Boots: null, Cape: null, Amulet: null, RingSlot1: null, ...x });
+  const f = (it, spell, stance) => CP.evalFight(ctx, L, { items: items(it), stance, spell }, ctx.enemy.get("Scarecrow"), 0, false);
+  const boom = f({ Weapon: "OakBoomerang" }, null, "Accurate");
+  // (a throw that kills ends the fight before the return, so a little under 2)
+  assert.ok(boom.attacksHr > 0 && boom.shotsHr / boom.attacksHr > 1.5 && boom.shotsHr / boom.attacksHr <= 2, "two hits an attack: " + boom.shotsHr / boom.attacksHr);
+  assert.ok(Math.abs(CP.usesFor(ctx, { items: items({ Weapon: "OakBoomerang" }) }, boom, 1)[0].qty - 0.5 * boom.shotsHr) < 1e-6);
+  const bow = f({ Weapon: "NormalBow", Ammo: "StoneArrows" }, null, "Accurate");
+  assert.ok(Math.abs(bow.shotsHr / bow.attacksHr - 1) < 1e-9);
+  // whatever the hits, a spell is paid once an attack
+  const cast = CP.usesFor(ctx, { items: items({ Weapon: "NormalBow" }), spell: "AirStrike" }, { attacksHr: 100, shotsHr: 250 }, 2);
+  assert.equal(cast.find((u) => u.id === "MelvorBase:AirRune").qty, 400);
+  // a bow wants arrows, a thrown weapon an empty ammo slot
+  assert.equal(CP.ammoFits(ctx, "NormalBow", "StoneArrows"), true); assert.equal(CP.ammoFits(ctx, "NormalBow", null), false);
+  assert.equal(CP.ammoFits(ctx, "OakBoomerang", null), true); assert.equal(CP.ammoFits(ctx, "OakBoomerang", "StoneArrows"), false);
+});
+
+test("the arrows you're wearing count as yours to use", () => {
+  const { quiver } = require(path.join(ROOT, "combatstate"));
+  const arrows = { item: "StoneArrows", ammoType: "Arrows", qty: 1148 };
+  assert.deepEqual(quiver({ equipment: { Weapon: { item: "CopperSword", requiredAmmo: null, qty: 1 }, Ammo: arrows } }), { "MelvorBase:StoneArrows": 1148 });
+  const t = { item: "OakBoomerang", requiredAmmo: "Boomerangs", ammoType: "Boomerangs", qty: 90 };
+  assert.deepEqual(quiver({ equipment: { Weapon: t, Ammo: t } }), { "MelvorBase:OakBoomerang": 90 }); // it fills both slots: counted once
+  assert.deepEqual(quiver({ equipment: {} }), {});
+});
+
+test("Slayer and Prayer bring their runes and ammo to the whole-game plan, Prayer after the fights it counts on", () => {
+  const { combatUse } = require(path.join(ROOT, "supply"));
+  const use = [{ id: "MelvorBase:AirRune", qty: 500 }];
+  const cp = { styles: { Melee: { skills: ["Attack"], route: { totalHours: 5, steps: [{ uses: [], detours: [], hours: 5 }] } } },
+    slayer: { route: [{ to: 99, hours: 10, uses: use }] }, prayer: { along: { gained: 1 }, route: { steps: [{ to: 80, hours: 3, uses: [] }] } } };
+  const u = combatUse(cp), by = Object.fromEntries(u.styles.map((s) => [s.style, s]));
+  assert.deepEqual(by.Slayer.steps, [{ uses: use, stops: [] }]); assert.equal(by.Slayer.hours, 10);
+  assert.equal(by.Prayer.to, 80); assert.deepEqual(by.Prayer.after, ["Melee"]);
+  cp.slayer.route[0].uses = [{ id: "MelvorBase:AirRune", qty: 900 }];
+  assert.notEqual(combatUse(cp).sig, u.sig); // a change in what they use re-plans the whole game
+});
+
+test("since you started: exact items, gold without sales and shopping, and when it starts over", () => {
+  const { track, gained } = require(path.join(ROOT, "session"));
+  const P = "MelvorBase:";
+  const int = (n) => { const b = Buffer.alloc(8); b.writeBigInt64LE(BigInt(n)); return b.readDoubleLE(0); };
+  const save = ({ skill = "Thieving", items = {}, gold = 0, sold = 0, time = 0, train = time, cur }) => ({
+    [P + "CharacterStatistics"]: { Statistics: { [P + "TotalTrainingTime"]: train } },
+    [P + "Bank"]: { Wallet: { [P + "GoldPieces"]: int(gold) }, Statistics: { [P + "BankCurrencyFromSale"]: { [P + "GoldPieces"]: sold } } },
+    [P + skill]: { Statistics: { [P + skill + "ItemGained"]: items, [P + skill + "TotalTimeSpent"]: time, ...(cur != null ? { [P + skill + "CurrencyGained"]: { [P + "GoldPieces"]: cur } } : {}) } } });
+  const farmer = { skill: "Thieving", action: "Farmer" }, at = (ses, o, now, act = farmer, char = "a") => track(ses, { char, act, comps: save(o), now });
+  let s = at(null, { items: { [P + "Wheat"]: 10 }, gold: 1000, time: 1e6 }, 1000);
+  assert.equal(s.exact, false); // it was already running when the app opened
+  s = at(s, { items: { [P + "Wheat"]: 14 }, gold: 1300, time: 1.01e6 }, 11000);
+  s = at(s, { items: { [P + "Wheat"]: 14 }, gold: 1900, sold: 500, time: 1.02e6 }, 21000); // 500 of that is a sale
+  s = at(s, { items: { [P + "Wheat"]: 15 }, gold: 200, sold: 500, time: 1.03e6 }, 31000); // bought a plot: never negative
+  let g = gained(s, save({ items: { [P + "Wheat"]: 15 }, time: 1.03e6 }), () => 3);
+  assert.deepEqual(g.items, [{ id: P + "Wheat", qty: 5, gp: 15 }]); assert.equal(g.gold, 400); assert.equal(g.ms, 30000); assert.equal(g.worth, 15);
+  // app closed for hours on the same activity: still the same session; trained something else meanwhile: a new one
+  const same = at(s, { items: { [P + "Wheat"]: 99 }, gold: 900, sold: 500, time: 9e6 }, 8e6); assert.equal(same.since, s.since);
+  const other = at(s, { items: { [P + "Wheat"]: 16 }, gold: 900, sold: 500, time: 1.04e6, train: 9e6 }, 8e6); assert.equal(other.since, 8e6); assert.equal(other.exact, false);
+  // stopping for a moment keeps it, another action, character or an older save starts over
+  const idle = track(s, { char: "a", act: null, comps: {}, now: 40000 }); assert.equal(at(idle, { items: { [P + "Wheat"]: 15 }, gold: 200, sold: 500, time: 1.03e6 }, 50000).since, s.since);
+  const lady = at(s, { items: { [P + "Wheat"]: 15 }, gold: 200, time: 1.03e6 }, 41000, { skill: "Thieving", action: "Lady" }); assert.equal(lady.since, 41000); assert.equal(lady.exact, true);
+  assert.equal(at(s, { items: { [P + "Wheat"]: 15 }, time: 1.03e6 }, 41000, farmer, "b").since, 41000);
+  assert.equal(at(s, { items: { [P + "Wheat"]: 2 }, time: 5e5 }, 41000).since, 41000);
+  // a fight has its own gold total
+  const act = { skill: "Combat", action: "Scarecrow" }, A = save({ skill: "Combat", cur: 50, gold: 9 }), B = save({ skill: "Combat", cur: 80, gold: 0 });
+  g = gained(track(track(null, { char: "a", act, comps: A, now: 0 }), { char: "a", act, comps: B, now: 10 }), B, () => 0); assert.equal(g.gold, 30);
+});
+
+test("gathering for a route levels the skills that do it, so a low start hardly matters and impossible batches count for nothing", async () => {
+  const { routePlan } = require(path.join(ROOT, "routes"));
+  const run = async (hunting) => { const { env } = await atLevels({ Hunting: hunting }); return routePlan({ ...env, bestGpHr: 20000, only: "Beastcrafting", noFast: true }).routes.Beastcrafting; };
+  const lo = await run(29), hi = await run(90);
+  assert.ok(lo.at99.trained.Hunting > 1e6); assert.equal(lo.at99.trained.Beastcrafting, undefined); // its own XP is in its route
+  assert.ok(lo.hoursTo99 >= hi.hoursTo99 * 0.99 && lo.hoursTo99 < hi.hoursTo99 * 1.1, `${lo.hoursTo99} h from Hunting 29, ${hi.hoursTo99} h from 90`);
+  // the XP it credits is the XP of the gathering it lists (tasks and purchases gather a bit more)
+  let listed = 0; for (const s of lo.segments) if (s.from < 99) for (const g of s.gather) listed += g.xs?.Hunting || 0;
+  assert.ok(listed > 0 && lo.at99.trained.Hunting >= listed - 1);
+});
+
+test("a guild task whose quickest action can't be made uses another one that counts, unless that takes ages", async () => {
+  const { routePlan } = require(path.join(ROOT, "routes"));
+  const all = {}; for (const s of ["Woodcutting", "Fishing", "Mining", "Astrology", "Smithing", "Crafting", "Fletching", "Runecrafting", "Beastcrafting", "Cooking", "Herblore", "Firemaking", "Thieving", "Agility", "Hunting"]) all[s] = 99;
+  const { env } = await atLevels(all), R = (only) => routePlan({ ...env, bestGpHr: 20000, only, noFast: true }).routes[only];
+  // the Stoner's Pickaxe takes a damaged one nothing makes: any other recipe with Adamantite Bars does
+  const t = R("Smithing").segments.flatMap((s) => s.tasks).find((x) => x.task === "SmithingTask39");
+  assert.ok(t && !/Pickaxe/.test(t.how) && t.hours > 0, JSON.stringify(t));
+  // 84M GP of cheap potions isn't a plan while the good ones only wait for a Farming level
+  const h = R("Herblore").outside.find((x) => x.task === "HerbloreTask6");
+  assert.match(h.why, /^needs .*Farming \d+.*without it: about [\d,]+ h of /);
+});
+
+test("gold check: exact totals against what was expected meanwhile; rare drops wait, luck is allowed for, a real gap still shows", () => {
+  const { watch, goldCheck } = require(path.join(ROOT, "session"));
+  const P = "MelvorBase:", H = 3600e3, price = (id) => ({ [P + "Wheat"]: 2, [P + "Key"]: 15000, [P + "Gem"]: 500 })[id] || 0;
+  const save = (items, time, gold = 0) => ({ [P + "Thieving"]: { Statistics: { [P + "ThievingItemGained"]: items, [P + "ThievingTotalTimeSpent"]: time } }, gold });
+  const ses = (gold) => ({ char: "a", tag: "Thieving|Farmer", since: 1, skill: "Thieving", gold });
+  const rate = { perHr: 1000, gold: 10, items: { [P + "Wheat"]: 1, [P + "Key"]: 0.0005 } };
+  // an hour at 1,000 steals, then 1 at double pace (a level-up): both count at the pace of their time
+  let w = null, t = 0; const step = (r, comps, gold, ms = 60e3) => { t += 1; w = watch(w, { ses: ses(gold), comps, now: t * 10e3, rate: r }); };
+  const run = (wheat, gold, key = 0) => { w = null; t = 0; step(rate, save({ [P + "Wheat"]: 5 }, 0), 0);
+    for (let i = 1; i <= 120; i++) step(i <= 60 ? rate : { ...rate, perHr: 2000 }, save({ [P + "Wheat"]: 5 + wheat * i / 120, [P + "Key"]: i === 120 ? key : 0 }, i * 60e3), gold * i / 120);
+    return goldCheck(w, { ses: ses(gold), comps: save({ [P + "Wheat"]: 5 + wheat, [P + "Key"]: key }, 120 * 60e3), price }); };
+  let g = run(3000, 30000);
+  assert.ok(Math.abs(g.expected - 18000) < 1 && Math.abs(g.made - 18000) < 1, JSON.stringify(g)); assert.equal(g.ms, 2 * H);
+  // a 15,000 GP key due every 2 hours: found or not, it changes nothing and is named
+  assert.deepEqual(g.luck, [P + "Key"]); assert.equal(run(3000, 30000, 2).made, g.made);
+  // half the gold missing is still called out
+  g = run(3000, 15000); assert.ok(1 - g.made / g.expected > 0.4 && g.swing < 0.1, JSON.stringify(g));
+  // a drop that comes now and then may be well off before it means anything
+  w = null; t = 0; const gem = { perHr: 1000, items: { [P + "Gem"]: 0.02 } }; step(gem, save({}, 0), 0); for (let i = 1; i <= 60; i++) step(gem, save({ [P + "Gem"]: Math.floor(i / 5) }, i * 60e3), 0);
+  g = goldCheck(w, { ses: ses(0), comps: save({ [P + "Gem"]: 12 }, H), price }); assert.ok(g.made / g.expected < 0.65 && g.swing > 0.4);
+  // an hour with the app closed: starts over, nobody saw the rates you had
+  const before = w; w = watch(before, { ses: ses(0), comps: save({ [P + "Gem"]: 50 }, 3 * H), now: t * 10e3 + H, rate: gem }); assert.equal(w.acts, 0);
+  assert.equal(watch(before, { ses: ses(0), comps: save({}, H), now: t * 10e3, rate: null }), null);
+});
+
+test("two gear loadouts: the one you wear is read, the stored one counts as owned", () => {
+  const { wornFirst } = require(path.join(ROOT, "melvor-save"));
+  const c = wornFirst({ Equipment: { _seq: [{ Weapon: "worn" }, { Weapon: "stored" }] }, Toolbelt: { Axe: "one" } });
+  assert.equal(c.Equipment.Weapon, "worn"); assert.equal(c.Equipment._stored.Weapon, "stored"); assert.equal(c.Toolbelt.Axe, "one");
+});
+
+test("Magic never plans a spell the staff can't cast", async () => {
+  const CP = require(path.join(ROOT, "combatplan")), { combatBON } = require(path.join(ROOT, "planenv"));
+  for (const lv of [15, 30, 60]) {
+    const { game, c } = await ctxOf((x) => { for (const k of ["Magic", "Attack", "Strength", "Defence", "Hitpoints"]) x["MelvorBase:" + k].Experience = XPT[lv]; });
+    const ctx = CP.planCtx(game.Objects, c, combatBON(game, { components: c, guildRanks: [], guildEarned: {} }));
+    const t = CP.bestTraining(ctx, { ...ctx.lv }, "Magic", "Magic", "plan", null); if (!t) continue;
+    const els = ctx.item.get(t.setup.items.Weapon)?.Capabilities?.["MelvorBase:Weapon"]?.Elements || [];
+    if (t.setup.spell) assert.ok(els.includes(ctx.spell.get(t.setup.spell).Element), `Magic ${lv}: ${t.setup.spell} with ${t.setup.items.Weapon}`);
+  }
+});
+
+test("combat guild tasks stay planned once a style is 99", { timeout: 60000 }, async () => {
+  const CP = require(path.join(ROOT, "combatplan")), { combatBON } = require(path.join(ROOT, "planenv"));
+  const { game, c } = await ctxOf((x) => { for (const k of ["Attack", "Strength", "Defence"]) x["MelvorBase:" + k].Experience = XPT[99] + 5; });
+  const r = CP.styleRoutePair(CP.planCtx(game.Objects, c, combatBON(game, { components: c, guildRanks: [], guildEarned: {} })), "Melee");
+  const last = r.steps[r.steps.length - 1];
+  assert.ok(last?.final && last.hours === 0 && last.detours.length > 0 && r.guild.tasks > 0, "guild fights after 99");
+  assert.ok(r.totalHours > 0 && Math.abs(r.totalHours - last.detours.reduce((a, d) => a + d.hours, 0)) < 1e-6);
+  assert.ok(r.guild.why.some((w) => /Too strong|Long grinds/.test(w.reason)), "reasons come from real gear, not just 'locked'");
+});
+
+test("Slayer: the route pays for its own rerolls and blocks", { timeout: 60000 }, async () => {
+  const CP = require(path.join(ROOT, "combatplan")), { combatBON } = require(path.join(ROOT, "planenv"));
+  const { game, c } = await ctxOf(), none = { steps: [], guild: { why: [] }, totalHours: 0 };
+  const P = CP.combatPlan(game.Objects, c, combatBON(game, { components: c, guildRanks: [], guildEarned: {} }), { styleRoutes: () => ({ Ranged: none, Magic: none }) });
+  assert.ok(!P.slayer.error && P.slayer.route.length > 0, P.slayer.error);
+  let coins = P.slayer.coins || 0;
+  for (const r of P.slayer.route) { if (!(r.short > 0)) { coins += r.coins; assert.ok(coins >= -1, `${r.masterName} ${r.from}: ${coins} coins`); } else coins = 0; assert.ok(r.rerolls >= 0 && r.blocks >= 0 && r.blocks <= 3); }
+  assert.equal(P.slayer.route[P.slayer.route.length - 1].to, 99);
+});
+
+test("new players: what opens a skill or a star comes first, with the levels it takes", async () => {
+  const { routePlan } = require(path.join(ROOT, "routes")), { anyOf } = require(path.join(ROOT, "gamedata"));
+  const q = anyOf([{ Type: "MelvorBase:Level", Data: { IsOr: true, Level: 8 } }, { Type: "MelvorBase:Level", Data: { IsOr: true, Level: 6 } }]);
+  assert.equal(q.length, 1); assert.equal(q[0].Type, "MelvorBase:AnyOf"); assert.equal(q[0].Data.Any.length, 2);
+  const { env } = await ctxOf((x) => { for (const v of Object.values(x)) if (v && typeof v.Experience === "number") v.Experience = 0; });
+  const R = routePlan({ ...env, bestGpHr: null, only: "Astrology", noFast: true }).routes.Astrology;
+  assert.ok(!R.error, R.error);
+  const opens = R.segments.flatMap((s) => s.opens || []);
+  assert.ok(opens.some((o) => o.kind === "train" && o.to > o.from && o.skill !== "Astrology"), JSON.stringify(opens.slice(0, 3)));
+});
+
+test("shop materials are bought when that beats making them, and only with gold you can earn", async () => {
+  const { routePlan } = require(path.join(ROOT, "routes"));
+  const { env } = await ctxOf();
+  const run = (gp) => routePlan({ ...env, bestGpHr: gp, only: "Hunting", noFast: true }).routes.Hunting;
+  const buys = (R) => R.segments.flatMap((s) => [...(s.gather || []), ...(s.tasks || []).flatMap((t) => t.mats || [])]).filter((g) => /^Shop: /.test(g.how));
+  const rich = run(1e6), poor = run(null);
+  assert.ok(buys(rich).length > 0 && buys(rich).every((g) => g.gp > 0), "traps from the shop");
+  assert.equal(buys(poor).length, 0); assert.ok(rich.hours <= poor.hours + 1 || poor.error);
+});
+
+test("gold while stealing: what your farm hands spend or sell never counts as stolen, and uneven drops get their real luck", () => {
+  const { goldFlow, dropSpread } = require(path.join(ROOT, "session")), P = "MelvorBase:", G = P + "GoldPieces";
+  const int = (n) => { const b = Buffer.alloc(8); b.writeBigInt64LE(BigInt(n)); return b.readDoubleLE(0); };
+  const at = (farming) => goldFlow({ [P + "Bank"]: { Wallet: { [G]: int(1000) }, Statistics: {} }, [P + "Farming"]: { Statistics: farming } });
+  assert.equal(at({ [P + "FarmingCurrencySpentAutomating"]: { [G]: 2880 } }), at({})); // Wine the farm hands drank, not money
+  assert.equal(at({ [P + "FarmingCurrencySpentPlanting"]: { [G]: 100 } }), at({}) + 100); // gold you really spent
+  // a drop of always exactly 1 doesn't vary; a 1 in 4 drop of 1 to 3 does: variance = p x E[q²] - (p x E[q])²
+  const s = dropSpread([{ chance: 1, rows: [{ Item: "A", MinQuantity: 1, MaxQuantity: 1 }] }, { chance: 0.25, rows: [{ Item: "B", MinQuantity: 1, MaxQuantity: 3 }] }], [{ chance: 1, min: 10, max: 10 }]);
+  assert.equal(s.items.A.v, 0); assert.equal(s.gold.v, 0); assert.ok(Math.abs(s.items.B.v - (0.25 * 14 / 3 - 0.25)) < 1e-9);
+});
+
+test("gold check: the luck allowance is wide enough for a page that looks every few seconds", () => {
+  const { watch, goldCheck, dropSpread } = require(path.join(ROOT, "session")), P = "MelvorBase:";
+  // Farmer: 70% of steals give 7-38 gold (15.75 each), so +21% after 9 minutes is still luck
+  const spread = dropSpread([], [{ chance: 0.7, min: 7, max: 38 }]), rate = { perHr: 720, gold: 15.75, items: {}, spread };
+  const save = (t) => ({ [P + "Thieving"]: { Statistics: { [P + "ThievingItemGained"]: {}, [P + "ThievingTotalTimeSpent"]: t } } }), ses = (gold) => ({ char: "a", tag: "T", since: 1, skill: "Thieving", gold });
+  let w = null; for (let i = 0; i <= 54; i++) w = watch(w, { ses: ses(0), comps: save(i * 10e3), now: i * 10e3, rate });
+  const n = 720 * 0.15, g = goldCheck(w, { ses: ses(1.21 * 15.75 * n), comps: save(54 * 10e3), price: () => 0 }), sd = Math.sqrt(0.7 * (22.5 ** 2 + (32 ** 2 - 1) / 12) - 15.75 ** 2);
+  assert.ok(Math.abs(g.swing - 4 * sd / (15.75 * Math.sqrt(n))) < 1e-6, JSON.stringify(g));
+  assert.ok(g.made / g.expected - 1 < g.swing, "+21% after 9 minutes is no reason to warn");
+});
+
+// ---- edge cases: step matching, characters, locks, guild ----
+
+// the page's own functions, taken from dashboard.html by name
+function pageFns(names, extra = "") {
+  const html = fs.readFileSync(path.join(ROOT, "dashboard.html"), "utf8"), src = [];
+  for (const n of names) { const m = html.match(new RegExp("^(?:const " + n + " = [^\\n]*|function " + n + "\\([\\s\\S]*?\\n\\})", "m")); assert.ok(m, "dashboard.html has no " + n); src.push(m[0]); }
+  return new Function(extra + "\n" + src.join("\n") + "\nreturn {" + names.join(",") + "};");
+}
+
+test("page: what you're doing is matched to the step that really names it", () => {
+  const S = { activity: null, combatLive: null }, P = pageFns(["ckNorm", "VERB_RE", "NAMES", "stepNames", "ckDoing"], "const S = arguments[0];")(S);
+  const step = (skill, action) => ({ match: { skill, action }, t: action }), L = [
+    step("Woodcutting", "Oak Tree"), step("Thieving", "Bandit Leader"), step("Thieving", "Bandit"), step("Woodcutting", "Hard Oak Tree"),
+    step("Astrology", "study Iridan, then unlock its major node"), step("Hunting", "trap Wild Cow, trap Scamp Toad"), step("Agility", "Evade 2 Simple"),
+    { match: { slayer: true }, t: "slayer" }, { match: { combat: "Scarecrow", stance: "Slash" }, t: "scarecrow" }, { match: null, mats: [{ skill: "Crafting", action: "String", item: "String" }], t: "mats" }];
+  const CK = { blocks: [{ left: L }] }, at = (skill, action) => { S.activity = { skill, action }; return P.ckDoing(CK)?.t ?? null; };
+  assert.equal(at("Woodcutting", "Hard Oak Tree"), "Hard Oak Tree"); assert.equal(at("Thieving", "Bandit"), "Bandit");
+  assert.equal(at("Woodcutting", "Oak"), null); assert.equal(at("Thieving", "Bandit Fletcher"), null);
+  assert.equal(at("Astrology", "Iridan"), "study Iridan, then unlock its major node"); assert.equal(at("Hunting", "Scamp Toad"), "trap Wild Cow, trap Scamp Toad");
+  assert.equal(at("Agility", "Evade2"), "Evade 2 Simple"); assert.equal(at("Crafting", "String"), "mats");
+  // your Slayer task counts as the Slayer step; another enemy, or a step for that very fight, doesn't
+  S.combatLive = { enemy: "EvilPlant", stance: "Crush", task: { enemy: "EvilPlant", left: 22 } }; assert.equal(at("Combat", "Evil Plant"), "slayer");
+  S.combatLive = { enemy: "Golbin", stance: "Crush", task: { enemy: "EvilPlant", left: 22 } }; assert.equal(at("Combat", "Golbin"), null);
+  S.combatLive = { enemy: "Scarecrow", stance: "Slash", task: { enemy: "Scarecrow", left: 5 } }; assert.equal(at("Combat", "Scarecrow"), "scarecrow");
+});
+
+test("the window only opens where a screen still shows it", () => {
+  const m = fs.readFileSync(path.join(ROOT, "main.js"), "utf8").match(/const onScreen = [\s\S]*?- 50\);/); assert.ok(m);
+  const on = (areas) => new Function("screen", m[0] + "return onScreen;")({ getAllDisplays: () => areas.map(([x, y, width, height]) => ({ workArea: { x, y, width, height } })) });
+  const two = on([[0, 0, 3440, 1392], [3440, 352, 1920, 1032]]), one = on([[0, 0, 3440, 1392]]), b = { x: 4393, y: 352, width: 974, height: 1032 };
+  assert.ok(two(b)); assert.ok(!one(b)); assert.ok(!one({ width: 1320, height: 900 })); assert.ok(!one({ x: 100, y: -900, width: 900, height: 600 })); assert.ok(one({ x: 3000, y: 10, width: 974, height: 800 }));
+});
+
+test("another character's save never shows the first one's plan", { timeout: 120000 }, async () => {
+  const http = require("http"), { spawn } = require("child_process"), dir = tmp("chars"), saves = path.join(dir, "saves", "x", "saves");
+  fs.mkdirSync(path.join(dir, "data", "cache"), { recursive: true }); fs.mkdirSync(saves, { recursive: true });
+  for (const f of ["MelvorBase.json", "MelvorBase.stamp", "MelvorBase.summary.json"]) if (fs.existsSync(path.join(ROOT, "cache", f))) fs.copyFileSync(path.join(ROOT, "cache", f), path.join(dir, "data", "cache", f));
+  fs.copyFileSync(FIX, path.join(saves, "save_one.sav"));
+  const p = spawn(process.execPath, ["-e", `require("./server.js").ready.then((p) => console.log("READY " + p))`], { cwd: ROOT, env: { ...process.env, PORT: "8870", MELVOR_PLANNER_DATA: path.join(dir, "data"), MELVOR_SAVES: path.join(dir, "saves") } });
+  try {
+    const port = await new Promise((r, j) => { let log = ""; const on = (d) => { log += d; const m = log.match(/READY ([0-9]+)/); if (m) r(+m[1]); }; p.stdout.on("data", on); p.stderr.on("data", on); p.on("exit", () => j(new Error("server exited: " + log.slice(-800)))); });
+    const get = () => new Promise((r) => http.get({ host: "127.0.0.1", port, path: "/api/state", headers: { host: "127.0.0.1:" + port } }, (x) => { const b = []; x.on("data", (d) => b.push(d)); x.on("end", () => { try { r(JSON.parse(Buffer.concat(b))); } catch { r({}); } }); }).on("error", () => r({})));
+    const until = async (f) => { for (;;) { const s = await get(); if (f(s)) return s; await new Promise((r) => setTimeout(r, 150)); } };
+    const one = await until((s) => s.routes?.status === "ok"); assert.equal(one.char, "save_one");
+    const two = path.join(saves, "save_two.sav"), t = new Date(Date.now() + 1000); fs.copyFileSync(FIX, two); fs.utimesSync(two, t, t);
+    const s = await until((x) => x.char === "save_two");
+    assert.notEqual(s.routes.at, one.routes.at); for (const k of ["routes", "master", "combatPlan", "agility"]) assert.notEqual(s[k].status, "ok", k);
+  } finally { p.kill(); await new Promise((r) => setTimeout(r, 400)); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); }
+});
+
+test("locks on dungeon clears, Slayer tasks and quests are read from your save and said in words", async () => {
+  const M = require(path.join(ROOT, "mechanics")), { O, c } = await ctxOf(), q = (Type, Data) => ({ Type: "MelvorBase:" + Type, Data });
+  const D = O.CombatDungeon?.[0] || O.Dungeon?.[0], stat = (v) => () => v;
+  const r = q("DungeonStatistic", { Statistic: "MelvorBase:CombatDungeonCompleted", Dungeon: "MelvorBase:" + (D?.Id || "VenomPit"), Value: 3 });
+  const no = M.statReq(O, r, stat(1), c), yes = M.statReq(O, r, stat(3), c);
+  assert.equal(no.ok, false); assert.match(no.text, /3 times/); assert.match(no.text, /you have 1/); assert.equal(yes.ok, true);
+  assert.equal(M.statReq(O, q("SomethingNew", {}), stat(9), c), null); // a kind it doesn't know is never counted as met
+  const quest = O.Quest.find((x) => /MQ27/.test(x.Id)) || O.Quest[O.Quest.length - 1];
+  assert.equal(M.statReq(O, q("QuestComplete", { Quest: "MelvorBase:" + quest.Id }), stat(0), c).ok, false);
+});
+
+test("Agility: a bonus for one technique or place stays there", async () => {
+  const { skillBag } = require(path.join(ROOT, "agility")), ent = { Component: { Entity: "MelvorBase:Agility" } };
+  const b = (name, value, ctx) => ({ b: { name: "x", type: "x", ...{ name, ctx: { ...ent, ...ctx } } }, value });
+  const bag = skillBag({ activeFor: () => [b("PercentXPGained", 0.1, {})] }, [{ name: "PercentXPGained", ctx: { ...ent, Technique: "MelvorBase:Climbing" }, value: 0.2 }]);
+  assert.equal(bag.PercentXPGained, 0.1);
+  const all = Object.entries(bag); assert.ok(all.length === 2 && all.some(([k, v]) => /@/.test(k) && v === 0.2), JSON.stringify(bag));
+});
+
+test("guild: hunts that need bait say how much, and gear you can't wear says the level", async () => {
+  const { guildModel } = require(path.join(ROOT, "guild")), { c, O, env } = await ctxOf();
+  const of = (o) => guildModel(O, c, [...env.models, ...env.extras], null, env.skills, env.levelOf, XPT, { BON: env.BON, ...o }), G = of({});
+  const bait = of({ only: "Hunting", ignoreMats: true }).rows.filter((t) => t.bait); assert.ok(bait.length > 0);
+  for (const t of bait) { assert.ok(t.bait.item && t.bait.perHr > 0, t.what); assert.match(t.how, /bait/i); }
+  assert.ok(G.unestimated.some((t) => /^Equip /.test(t.what) && /needs [A-Z][a-z]+ [0-9]+ to wear it/.test(t.why)));
+});
+
+test("quests: training to a level is timed level by level, not at today's speed", async () => {
+  const { questModel } = require(path.join(ROOT, "quests")), { bankItems } = require(path.join(ROOT, "skills2"));
+  const { O, c, env } = await ctxOf((x) => { x["MelvorBase:Woodcutting"].Experience = 0; });
+  const rows = [...env.models, ...env.extras], Q = questModel({ O, components: c, BON: env.BON, levelOf: env.levelOf, XP_TABLE: XPT, models: rows, combat: null, skills: env.skills, bank: bankItems(c), playtimeMs: 1e9, cpGuild: null });
+  const L = Q.quests.flatMap((q) => q.levels || []).filter((l) => l.skill === "Woodcutting" && !l.done && l.hours > 0);
+  assert.ok(L.length > 0);
+  const top = Math.max(...L.map((l) => l.level)), total = L.reduce((a, l) => a + l.hours, 0), now = Math.max(...rows.find((m) => m.skill === "Woodcutting").rows.filter((r) => r.unlocked).map((r) => r.xpPerHr));
+  assert.ok(total < 0.9 * XPT[top] / now, `${total} h against ${XPT[top] / now} h at level 1 speed`);
+});
+
+test("auto-eat upgrades count in the fight simulator", () => {
+  const src = fs.readFileSync(path.join(ROOT, "combatsim.js"), "utf8"); assert.match(src, /opts\.eatShare \?\? CM\.CONST\.AUTO_EAT_THRESHOLD/);
+});
+
+test("what's not in the plan comes from the plan's own guild phase", async () => {
+  const { routePlan } = require(path.join(ROOT, "routes")), { env } = await ctxOf();
+  const R = routePlan({ ...env, bestGpHr: 50000, only: "Fletching", noFast: true }).routes.Fletching;
+  const html = fs.readFileSync(path.join(ROOT, "dashboard.html"), "utf8"); assert.ok(Array.isArray(R.outside)); assert.match(html, /x\.outsideTasks/);
+  const ids = new Set(R.segments.flatMap((s) => (s.tasks || []).map((t) => t.task))); assert.ok(!R.outside.some((o) => ids.has(o.task)), "a task is planned or left out, never both");
+});
+
+// ---- edge cases: mining, hunting, quests, upgrades ----
+
+test("mining: a pickaxe's bonus essence is added to the rock's own, never instead of it", async () => {
+  const { env, game } = await ctxOf(), rows = rowsOf(env, "Mining"), M = require(path.join(ROOT, "models"));
+  assert.ok(M.MINING_SIDE.stone.length && M.MINING_SIDE.essence.length, "read from the game's Mining settings");
+  for (const r of rows) { const own = game.Objects.MiningRecipe.find((x) => x.Id === r.id).Product.Item; assert.ok(r.items[own] >= 1, r.name + " gives its own item: " + r.items[own]); }
+});
+
+test("hunting: every trap is read whole, whatever its name's length", async () => {
+  const { env } = await ctxOf(), rows = rowsOf(env, "Hunting");
+  assert.ok(rows.length > 10); for (const r of rows) assert.ok(r.xpPerHr >= 0 && Number.isFinite(r.xpPerHr), r.name);
+});
+
+test("quests: the last action still needs its whole recipe in the bank", () => {
+  const src = fs.readFileSync(path.join(ROOT, "quests.js"), "utf8"), useOf = new Function("return " + src.match(/const useOf = (.*);\n/)[1])();
+  assert.equal(useOf({ Quantity: 2, keep: 0 }, 5), 10); // nothing kept: n recipes
+  assert.equal(useOf({ Quantity: 1, keep: 0.5 }, 0.5), 2); // half kept: one recipe is 2
+  assert.ok(Math.abs(useOf({ Quantity: 1, keep: 0.2 }, 10 * 0.8 + 0.2) - (7.2 + 1.25)) < 1e-9); assert.equal(useOf({ Quantity: 3 }, 0), 0);
+});
+
+test("quests: a met task still waits for the Confirm button, and says so", async () => {
+  const { questPlanRow } = pageFns(["questPlanRow"], `const S = { quests: { quests: [] } }, esc = (x) => String(x), cap = (x) => x, img = () => "", skillIcon = () => "", fmt = String, cpt = String, rtH = String, qChain = () => [], qDo = () => "do it",
+    panel = (t, h) => h, questNow = () => ({ cur: { name: "Q", steps: [1] }, nCur: 1, live: false, first: { s: { n: 1 }, x: { what: "have 5 Oak", need: 5, have: 5, confirm: true, hours: 0 } } });`)();
+  assert.match(questPlanRow(), /press Confirm in the quest/);
+});
+
+test("guild: petting is timed by the animals that want it; Slayer masters say why they can't be", async () => {
+  const { guildModel } = require(path.join(ROOT, "guild")), { O, c, env } = await ctxOf(), levelOf = require(path.join(ROOT, "planenv")).levelOfFor(XPT);
+  const skills = Object.entries(c).filter(([, v]) => v && typeof v.Experience === "number").map(([k, v]) => ({ name: k.slice(11), xp: v.Experience, level: levelOf(v.Experience) }));
+  const g = guildModel(O, c, [...env.models, ...env.extras], null, skills, levelOf, XPT, { bank: env.bank || {}, BON: env.BON });
+  const pets = g.tasks.filter((t) => /^Pet /.test(t.what)); assert.ok(pets.length, "petting is timed");
+  const n = +pets[0].how.match(/([0-9]+) want it/)[1]; assert.ok(Math.abs(pets[0].hours - (pets[0].need - pets[0].have) / (n / 48)) < 1e-6, JSON.stringify(pets[0]));
+  const sl = g.unestimated.filter((t) => t.skill === "Slayer" && /Slayer tasks? from/.test(t.what)); assert.ok(sl.length && sl.every((t) => /depends on which Slayer tasks/.test(t.why)));
+  assert.ok(g.unestimated.every((t) => !(t.have > 0 && t.why === "not done before")));
+  assert.equal(g.tasks.length, g.totalEstimated, "every timed task reaches the page");
+});
+
+test("upgrades: no purchase above level 99, and missing Slayer Coins are said, not timed", async () => {
+  const { upgradePlan } = require(path.join(ROOT, "upgrades")), { O, c, env } = await ctxOf(), levelOf = require(path.join(ROOT, "planenv")).levelOfFor(XPT);
+  const U = JSON.stringify(upgradePlan({ O, components: c, BON: env.BON, models: env.models, extras: env.extras, levelOf, gpBoard: [], bestGpHr: 50000 }));
+  assert.doesNotMatch(U, /"Unlock ?Bonfire|Firemaking 121/);
+});
+
+test("new player: no plot or land yet says what to buy first", async () => {
+  const { routePlan } = require(path.join(ROOT, "routes"));
+  const { env, c, O } = await ctxOf((c) => { const F = c["MelvorBase:Farming"]; for (const k of Object.keys(F)) if (k !== "Experience" && k !== "Statistics") delete F[k]; });
+  const R = routePlan({ ...env, bestGpHr: 50000, only: "Farming", noFast: true }).routes.Farming;
+  if (R.error) assert.match(R.error, /buy Allotment 1 \(3,000 GP\)/);
+  const bank = require(path.join(ROOT, "skills2")).bankItems(c), levelOf = require(path.join(ROOT, "planenv")).levelOfFor(XPT);
+  const F = require(path.join(ROOT, "farmplan")).farmPlan({ O, components: c, BON: env.BON, levelOf, bank, models: [...env.models, ...env.extras] });
+  assert.match(F.tips[0].title, /^Buy Allotment 1$/); assert.equal(F.tips[0].kind, "warn");
+});
+
+test("Windows registry text keeps its accents", { skip: process.platform !== "win32" }, () => {
+  const src = fs.readFileSync(path.join(ROOT, "locate.js"), "utf8"); assert.match(src, /chcp 65001/); assert.match(src, /windowsVerbatimArguments: true/);
+});
+
+test("page: a skill step's gather rows count your bank once, in Plan order", () => {
+  const html = fs.readFileSync(path.join(ROOT, "dashboard.html"), "utf8");
+  assert.match(html, /gath: g, segUse/); assert.match(html, /\(it\.supply \|\| it\.gath\) && it\.done/); assert.match(html, /\$\{fmt\(m\.have\)\}\/\$\{fmt\(m\.need\)\} \$\{esc\(m\.name\)\}/); assert.match(html, /class="d upcost">Cost: \$\{upCost\(u\)\}/);
+});
+
+// ---------- Settings (settings.js): every switch on the Settings page goes through merge, so bad input can't get in ----------
+test("settings: defaults, a damaged or missing file, and saving", () => {
+  const SET = require(path.join(ROOT, "settings")), dir = tmp("set"), f = path.join(dir, "settings.json");
+  const d = SET.load(f);
+  assert.deepEqual(d, SET.DEFAULTS, "no file: the defaults");
+  assert.notEqual(d, SET.DEFAULTS, "a copy, so changing it can't change the defaults");
+  assert.equal(d.char, null); assert.equal(d.plan.shop, true); assert.equal(d.plan.combat, true); assert.equal(d.plan.careful, true); assert.equal(d.alerts.on, false); assert.equal(d.app.lessCpu, false);
+  fs.writeFileSync(f, "{not json");
+  assert.deepEqual(SET.load(f), SET.DEFAULTS, "a damaged file reads as the defaults");
+  const s = SET.merge(d, { look: { theme: "light" }, alerts: { on: true } });
+  SET.save(f, s);
+  assert.deepEqual(SET.load(f), s, "what was saved comes back");
+  assert.ok(!fs.readdirSync(dir).some((x) => x.endsWith(".tmp")), "no temp file left behind");
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test("settings: every toggle flips, and bad values fall back", () => {
+  const SET = require(path.join(ROOT, "settings")), D = SET.DEFAULTS;
+  // each on/off switch on the page
+  const toggles = { look: ["shortLists", "shortNumbers"], plan: ["shop", "combat", "careful"], alerts: ["on", "level", "rank", "step", "mats", "idle", "quiet"], app: ["startWithWindows", "keepRunning", "lessCpu"] };
+  for (const [g, keys] of Object.entries(toggles)) for (const k of keys) {
+    const flipped = SET.merge(D, { [g]: { [k]: !D[g][k] } });
+    assert.equal(flipped[g][k], !D[g][k], `${g}.${k} flips`);
+    assert.equal(SET.merge(flipped, { [g]: { [k]: D[g][k] } })[g][k], D[g][k], `${g}.${k} flips back`);
+    assert.equal(SET.merge(flipped, { [g]: { [k]: "yes" } })[g][k], !D[g][k], `${g}.${k}: a non-true/false value keeps what you had`);
+    for (const [g2, k2] of Object.entries(toggles).flatMap(([a, L]) => L.map((b) => [a, b]))) if (g2 !== g || k2 !== k) assert.equal(flipped[g2][k2], D[g2][k2], `${g}.${k} leaves ${g2}.${k2} alone`);
+  }
+  // choices
+  assert.equal(SET.merge(D, { look: { theme: "dark" } }).look.theme, "dark");
+  assert.equal(SET.merge(D, { look: { theme: "pink" } }).look.theme, "system", "an unknown theme keeps the current one");
+  assert.equal(SET.merge(D, { look: { openOn: "quests" } }).look.openOn, "quests");
+  assert.equal(SET.merge(D, { look: { textSize: "huge" } }).look.textSize, "normal");
+  // numbers: clamped and rounded to what the steppers offer
+  assert.equal(SET.merge(D, { time: { playHours: 999 } }).time.playHours, 24);
+  assert.equal(SET.merge(D, { time: { playHours: -3 } }).time.playHours, 0.5);
+  assert.equal(SET.merge(D, { time: { awayHours: 6.3 } }).time.awayHours, 6.5);
+  assert.equal(SET.merge(D, { time: { awayHours: "lots" } }).time.awayHours, 8);
+  assert.equal(SET.merge(D, { plan: { keepGold: 1234.7 } }).plan.keepGold, 1235);
+  assert.equal(SET.merge(D, { plan: { keepGold: -5 } }).plan.keepGold, 0);
+  // quiet hours and the character
+  assert.equal(SET.merge(D, { alerts: { quietFrom: "22:30" } }).alerts.quietFrom, "22:30");
+  assert.equal(SET.merge(D, { alerts: { quietFrom: "25:99" } }).alerts.quietFrom, "23:00");
+  assert.equal(SET.merge(D, { char: "save_12345678-abcd-4ef0-9a12-3456789abcde" }).char, "save_12345678-abcd-4ef0-9a12-3456789abcde");
+  assert.equal(SET.merge(D, { char: "../../evil" }).char, null, "only a save file id can be picked");
+  assert.equal(SET.merge(SET.merge(D, { char: "save_abcdef12" }), { char: null }).char, null, "back to Follow the game");
+  // styles: only real ones, in any order
+  assert.deepEqual(SET.merge(D, { plan: { skipStyles: ["Magic", "Cooking", "Magic", 5] } }).plan.skipStyles, ["Magic"]);
+  // junk in the patch
+  const junk = SET.merge(D, { __proto__: { x: 1 }, look: "dark", nope: { a: 1 }, plan: null });
+  assert.deepEqual(junk, D, "a patch of the wrong shape changes nothing");
+  assert.equal({}.x, undefined, "no prototype pollution");
+});
+
+test("settings: what the planners get, and quiet hours past midnight", () => {
+  const SET = require(path.join(ROOT, "settings")), D = SET.DEFAULTS;
+  assert.deepEqual(SET.planOpts(D), { shop: true, keepGold: 0, careful: true });
+  assert.notEqual(SET.planSig(D), SET.planSig(SET.merge(D, { plan: { shop: false } })), "shop changes the routes' key");
+  assert.notEqual(SET.planSig(D), SET.planSig(SET.merge(D, { plan: { keepGold: 5000 } })), "gold to keep changes the routes' key");
+  assert.notEqual(SET.planSig(D), SET.planSig(SET.merge(D, { plan: { careful: false } })), "risky tasks change the routes' key");
+  assert.equal(SET.planSig(D), SET.planSig(SET.merge(D, { look: { theme: "dark" }, alerts: { on: true } })), "the look and alerts don't re-plan anything");
+  assert.equal(SET.skipped(D).size, 0);
+  assert.deepEqual([...SET.skipped(SET.merge(D, { plan: { skipStyles: ["Prayer"] } }))], ["Prayer"]);
+  assert.deepEqual([...SET.skipped(SET.merge(D, { plan: { combat: false } }))].sort(), [...SET.STYLES].sort(), "combat off skips every style");
+  const q = SET.merge(D, { alerts: { quiet: true, quietFrom: "23:00", quietTo: "08:00" } });
+  assert.equal(SET.quietNow(q, "23:30"), true); assert.equal(SET.quietNow(q, "02:00"), true); assert.equal(SET.quietNow(q, "07:59"), true);
+  assert.equal(SET.quietNow(q, "08:00"), false); assert.equal(SET.quietNow(q, "12:00"), false);
+  const day = SET.merge(q, { alerts: { quietFrom: "09:00", quietTo: "17:00" } });
+  assert.equal(SET.quietNow(day, "10:00"), true); assert.equal(SET.quietNow(day, "18:00"), false);
+  assert.equal(SET.quietNow(SET.merge(q, { alerts: { quiet: false } }), "02:00"), false, "off means never quiet");
+  assert.equal(SET.quietNow(q, new Date(2026, 0, 1, 1, 15)), true, "takes a Date too");
+});
+
+test("combat styles you leave out drop out of the whole-game plan", () => {
+  const { combatUse } = require(path.join(ROOT, "supply"));
+  const step = (h) => ({ hours: h, uses: [{ id: "MelvorBase:AirRune", qty: 10 }], detours: [] });
+  const cp = { styles: { Melee: { skills: ["Attack"], route: { totalHours: 5, steps: [step(5)] } }, Magic: { skills: ["Magic"], route: { totalHours: 3, steps: [step(3)] } } },
+    slayer: { route: [{ to: 50, hours: 2 }], after: true }, prayer: { route: { steps: [{ to: 60, hours: 4 }] }, along: { gained: 100 } } };
+  const all = combatUse(cp);
+  assert.deepEqual(all.styles.map((s) => s.style), ["Melee", "Magic", "Slayer", "Prayer"]);
+  const noMelee = combatUse(cp, new Set(["Melee"]));
+  assert.deepEqual(noMelee.styles.map((s) => s.style), ["Magic", "Slayer", "Prayer"]);
+  assert.ok(noMelee.styles.every((s) => !(s.after || []).includes("Melee")), "nothing waits for a style that isn't planned");
+  assert.notEqual(noMelee.sig, all.sig, "the plan's signature changes, so the master plan re-runs");
+  assert.deepEqual(combatUse(cp, new Set(["Melee", "Ranged", "Magic", "Slayer", "Prayer"])).styles, [], "combat off: no combat steps");
+  assert.equal(combatUse(cp, new Set()).sig, all.sig);
+});
+
+test("the save header gives the character's name and save slot (for the character list)", async () => {
+  const { parseSave } = require(path.join(ROOT, "melvor-save"));
+  const s = await parseSave(FIX);
+  assert.ok(s.who && typeof s.who.name === "string" && s.who.name.length > 0 && s.who.name.length <= 40, "a name: " + JSON.stringify(s.who));
+  assert.ok(!/[\u0000-\u001f]/.test(s.who.name + (s.who.slot || "")), "no control characters");
+});

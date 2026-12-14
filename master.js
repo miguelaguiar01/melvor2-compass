@@ -1,0 +1,160 @@
+// The whole-game plan. Phase 1 takes every skill to 99, one after another: skills that unlock things for others
+// first, then skills that use materials before the skills that gather them (smithing bars trains Mining). Each route
+// is re-run with the levels reached by then, and its gathering is credited to the gathering skill.
+// Phase 2 finishes every guild with all skills at 99, so level blockers are gone.
+const M = require("./mechanics");
+const { allModels } = require("./models");
+const { extraModels } = require("./skills2");
+const { routePlan, TARGET } = require("./routes");
+const { supplyPlanner } = require("./supply");
+const { stockItems } = require("./skills2");
+const { wallet } = require("./upgrades");
+const { combatState, quiver } = require("./combatstate");
+
+const SKILLS = ["Woodcutting", "Fishing", "Mining", "Astrology", "Smithing", "Crafting", "Fletching", "Runecrafting", "Beastcrafting", "Cooking", "Herblore", "Firemaking", "Thieving", "Agility", "Hunting", "Farming", "Ranching"];
+const PASSIVE = new Set(["Farming", "Ranching"]);
+
+// a route's steps, trimmed to what the checklist shows (in order: buy, gather, guild tasks, train)
+const segsOut = (segs) => (segs || []).map((sg) => ({
+  from: sg.from, to: sg.to, action: sg.action, actionId: sg.actionId, xpPerHr: sg.xpPerHr, hours: sg.hours, risk: sg.risk || null, icon: sg.icon || null,
+  opens: sg.opens?.length ? sg.opens : undefined,
+  gather: (sg.gather || []).map((g) => ({ id: g.id, item: g.item, how: g.how, qty: g.qty, h: g.h, plots: !!g.plots, risk: g.risk || null, gp: g.gp || 0 })),
+  // what the step uses up in all, so the page can count your bank against it
+  use: (sg.use || []).map((u) => ({ id: u.id, need: Math.ceil(u.need) })),
+  buys: (sg.buys || []).map((b) => ({ id: b.id, name: b.name, gp: b.gp, hours: b.hours, mats: (b.mats || []).map((m) => ({ item: m.item, qty: m.qty })) })),
+  ranks: (sg.ranks || []).map((r) => ({ id: r.id, name: r.name })),
+  unlocks: (sg.unlocks || []).map((u) => ({ name: u.name, by: u.by, qty: u.qty, item: u.item, hours: u.hours, key: u.key })),
+  // a guild task's own materials (the whole amount): the Plan counts your bank against them, like the route page
+  tasks: (sg.tasks || []).map((t) => ({ task: t.task, what: t.what, points: t.points, mode: t.mode, hours: t.hours, how: t.how, note: t.note, mats: t.mats || null, use: t.use?.length ? t.use.map((u) => ({ id: u.id, item: u.item, need: Math.ceil(u.need) })) : undefined, wait: t.wait || null, waitH: t.waitH || 0, risk: t.risk || null, have: t.have, need: t.need, type: t.type, level: t.level })),
+}));
+
+function masterPlan({ game, components, guildRanks, xpTable, levelOf, bestGpHr, combat, routes0, agilityHours, combatUse, plan }) {
+  const O = game.Objects;
+  const comps = JSON.parse(JSON.stringify(components));
+  const xpOf = (sk) => comps["MelvorBase:" + sk]?.Experience || 0;
+  const skillsList = () => Object.entries(comps).filter(([, v]) => v && typeof v.Experience === "number").map(([k, v]) => ({ name: k.replace(/^MelvorBase:/, ""), xp: v.Experience }));
+  const ranksGot = new Set(guildRanks || []), doneTasks = {}, preProgress = {}, shopGot = new Set();
+  const build = () => {
+    const BON = M.bonusEngine(O, comps, M.astrologyState(O, comps), { guildRanks: new Set(ranksGot), extraShop: shopGot });
+    return { BON, models: allModels(game, comps, levelOf, BON), extras: extraModels(game, comps, levelOf, BON) };
+  };
+  // one bank and one wallet for the whole plan: what a step uses is gone for the steps after it
+  const bag = { pool: stockItems(components), coins: wallet(components), produced: {} };
+  const keepLeft = (left) => { if (!left) return; for (const k of Object.keys(bag.pool)) delete bag.pool[k]; Object.assign(bag.pool, left.pool); bag.coins = left.coins; bag.produced = left.produced; };
+  const runOne = (sk) => {
+    const { BON, models, extras } = build();
+    const r = routePlan({ O, components: comps, BON, models, extras, levelOf, XP_TABLE: xpTable, bestGpHr, combat, skills: skillsList(), only: sk, noFast: true, to99First: true, doneTasks, preProgress, bag, plan });
+    return r.routes[sk];
+  };
+  // Farming and Ranching train in the background: by now they've reached this level (their own route says when)
+  const growPassive = (now) => {
+    for (const sk of PASSIVE) {
+      const c = comps["MelvorBase:" + sk], pace = routes0[sk]?.pace; if (!c || !pace) continue;
+      let L = 0; for (const [l, at] of pace) if (at <= now + 1e-9) L = Math.max(L, Math.min(TARGET, l));
+      if (L && xpTable[L] > (c.Experience || 0)) c.Experience = xpTable[L];
+    }
+  };
+  const todo = SKILLS.filter((sk) => comps["MelvorBase:" + sk] && routes0[sk] && !routes0[sk].error);
+
+  // hard: T before S when S has something locked behind T's level; soft: S before G when S gathers from G
+  const hard = new Map(todo.map((s) => [s, new Set()])), soft = new Map(todo.map((s) => [s, new Set()]));
+  const lvRx = new RegExp("\\b(" + SKILLS.join("|") + ") (\\d+)\\b", "g");
+  for (const s of todo) {
+    const r = routes0[s];
+    for (const x of r.stillLocked || []) for (const n of x.needs || []) for (const m of n.matchAll(lvRx)) if (m[1] !== s && todo.includes(m[1]) && levelOf(xpOf(m[1])) < +m[2]) hard.get(s).add(m[1]);
+    for (const sg of r.segments || []) for (const g of sg.gather || []) { const src = String(g.how || "").split(":")[0]; if (src !== s && todo.includes(src) && !PASSIVE.has(src)) soft.get(s).add(src); }
+  }
+  // combat styles (once the combat plan is in): they take their place by length like the skills, and come before the
+  // skills that make their runes and arrows, because making those trains the skill (supply.js)
+  const fights = new Map((combatUse?.styles || []).map((x) => ["c:" + x.style, x]));
+  const pool0 = bag.pool;
+  if (fights.size) for (const [id, q] of Object.entries(quiver(combatState(O, components)))) pool0[id] = (pool0[id] || 0) + q;
+  const supply = fights.size ? supplyPlanner({ O, comps, levelOf, XP_TABLE: xpTable, bestGpHr, build, pool: pool0 }) : null;
+  for (const [k, x] of fights) {
+    hard.set(k, new Set((x.after || []).map((s) => "c:" + s).filter((s) => fights.has(s))));
+    soft.set(k, new Set([...supply.feeders(x.steps.flatMap((s) => [...s.uses, ...s.stops.flat()]).map((u) => u.id))].filter((s) => todo.includes(s))));
+  }
+  const lengthOf = (s) => (fights.has(s) ? fights.get(s).hours : routes0[s].hoursTo99) ?? 1e9;
+  // order: the quickest skill to 99 whose blockers are done and that no remaining skill gathers from
+  // (that skill will train it for free); loosen the gathering rule, then the blockers, if nothing qualifies
+  const order = [], left = new Set([...todo.filter((s) => !PASSIVE.has(s)), ...fights.keys()]);
+  const fedBy = (g) => [...left].filter((s) => s !== g && soft.get(s).has(g));
+  while (left.size) {
+    const all = [...left], hardOk = all.filter((s) => [...hard.get(s)].every((t) => !left.has(t)));
+    const both = hardOk.filter((s) => !fedBy(s).length);
+    const pool = both.length ? both : hardOk.length ? hardOk : all;
+    pool.sort((a, b) => lengthOf(a) - lengthOf(b));
+    order.push(pool[0]); left.delete(pool[0]);
+  }
+
+  // skills that can't be planned from today's levels are tried again last, once other skills have raised what they
+  // need; any still stuck keep a step with the reason (never dropped silently)
+  order.push(...SKILLS.filter((sk) => comps["MelvorBase:" + sk] && routes0[sk]?.error && !PASSIVE.has(sk) && !order.includes(sk)));
+
+  // phase 1: one skill at a time to 99
+  const steps = []; let clock = 0;
+  // one combat style: the runes or arrows each step (and each guild stop) still needs, made right before it
+  const fightStep = (k) => {
+    const x = fights.get(k), xp0 = {}, levels = {}; // levels: what you have when this style's turn comes (its gear is planned with them)
+    for (const [id, v] of Object.entries(comps)) if (v && typeof v.Experience === "number") { xp0[id] = v.Experience; levels[id.replace(/^MelvorBase:/, "")] = Math.min(TARGET, levelOf(v.Experience)); }
+    const sup = x.steps.map((s) => ({ stops: s.stops.map((u) => (u.length ? supply.forStep(u) : null)), main: s.uses.length ? supply.forStep(s.uses) : null }));
+    const supplyHours = sup.reduce((a, s) => a + [...s.stops, s.main].reduce((b, q) => b + (q?.hours || 0), 0), 0);
+    const gained = Object.entries(xp0).filter(([id, v]) => comps[id].Experience > v + 1).map(([id, v]) => ({ skill: id.replace(/^MelvorBase:/, ""), xp: comps[id].Experience - v, from: levelOf(v), to: levelOf(comps[id].Experience) }));
+    // the fights themselves: this style at 99, and the Hitpoints they give (more HP makes more Thieving targets safe)
+    for (const sk of x.skills) { const c = comps["MelvorBase:" + sk]; if (c) c.Experience = Math.max(c.Experience || 0, xpTable[x.to || TARGET]); }
+    const hp = comps["MelvorBase:Hitpoints"]; if (hp) hp.Experience += x.hpXp;
+    clock += x.hours + supplyHours;
+    steps.push({ phase: 1, combat: true, skill: x.style, hours: x.hours + supplyHours, fightHours: x.hours, supplyHours, clock, gained, levels, supply: sup });
+  };
+  for (const sk of order) {
+    growPassive(clock);
+    if (fights.has(sk)) { fightStep(sk); continue; }
+    const lv0 = levelOf(xpOf(sk));
+    if (lv0 >= TARGET) { steps.push({ phase: 1, skill: sk, from: lv0, to: lv0, hours: 0, clock, already: true }); continue; }
+    const r = runOne(sk);
+    if (!r || r.error) { steps.push({ phase: 1, skill: sk, from: lv0, error: r?.error || "no route" }); continue; }
+    // Agility: the Agility planner (techniques, obstacle fails) beats the generic route
+    const h = sk === "Agility" && agilityHours > 0 ? agilityHours : r.hoursTo99 ?? r.hours;
+    // gathering done for this skill trains the gathering skills: the same XP the route itself counted on the way to 99
+    // (each skill in a chain gets its own part: cutting the logs, then burning them)
+    const gained = [];
+    for (const [src, x] of Object.entries(r.at99?.trained || {})) {
+      const c = comps["MelvorBase:" + src]; if (!c || !(x > 0)) continue;
+      const before = levelOf(c.Experience);
+      c.Experience += x; const after = levelOf(c.Experience);
+      gained.push({ skill: src, xp: x, from: before, to: after });
+    }
+    comps["MelvorBase:" + sk].Experience = Math.max(xpOf(sk), xpTable[TARGET]);
+    // what the way to 99 already did for the guild: finished tasks, part-done ones, ranks reached
+    if (r.at99) { doneTasks[sk] = [...(doneTasks[sk] || []), ...r.at99.done]; preProgress[sk] = r.at99.progress; }
+    for (const sg of r.segments) if (sg.from < TARGET) { for (const k of sg.ranks || []) ranksGot.add(k.id); for (const b of sg.buys || []) shopGot.add(b.id); }
+    keepLeft(r.at99?.left);
+    clock += h;
+    steps.push({ segments: segsOut(r.segments.filter((x) => x.from < TARGET)), phase: 1, skill: sk, from: lv0, to: TARGET, hours: h, clock, alone: sk === "Agility" && agilityHours > 0 ? agilityHours : routes0[sk].hoursTo99, gained, firstAction: r.segments.find((x) => x.action)?.action || null });
+  }
+  // phase 2: quickest guild first. Each is planned twice: on its own for the order, then in that order with what the
+  // guilds before it left in the bank
+  growPassive(clock);
+  const { BON, models, extras } = build();
+  const guildRun = (only) => routePlan({ O, components: comps, BON, models, extras, levelOf, XP_TABLE: xpTable, bestGpHr, combat, skills: skillsList(), noFast: true, doneTasks, preProgress, bag, only, plan }).routes;
+  const all = guildRun();
+  const guildHours = (s) => Math.max(0, all[s].hours - (all[s].hoursTo99 || 0));
+  for (const s of order.filter((x) => !fights.has(x) && !PASSIVE.has(x) && all[x] && !all[x].error).sort((a, b) => guildHours(a) - guildHours(b))) {
+    const r = guildRun(s)[s]; if (!r || r.error) continue;
+    all[s] = r; keepLeft(r.left);
+  }
+  const skillOrder = order.filter((s) => !fights.has(s));
+  const p2 = skillOrder.filter((s) => !PASSIVE.has(s) && all[s] && !all[s].error).map((s) => ({ skill: s, hours: guildHours(s), points: all[s].finalPoints, total: all[s].totalPoints, start: all[s].startPoints, rank: all[s].finalRank, alone: Math.max(0, (routes0[s].hours || 0) - (routes0[s].hoursTo99 || 0)), outside: all[s].outsidePoints, outsideTasks: all[s].outside }))
+    .sort((a, b) => a.hours - b.hours);
+  for (const p of p2) { clock += p.hours; steps.push({ phase: 2, ...p, clock, segments: segsOut(all[p.skill].segments) }); }
+  const passive = SKILLS.filter((s) => PASSIVE.has(s) && comps["MelvorBase:" + s] && routes0[s]).map((s) => { const r = routes0[s]?.error ? all[s] : routes0[s]; return r && !r.error ? { skill: s, hours: r.hours, to99: r.hoursTo99 } : { skill: s, error: (r || routes0[s])?.error || "no route" }; });
+  const sumAlone99 = skillOrder.reduce((a, s) => a + (s === "Agility" && agilityHours > 0 ? agilityHours : routes0[s]?.hoursTo99 || 0), 0);
+  const sumAloneAll = skillOrder.reduce((a, s) => a + (routes0[s]?.hours || 0) - (s === "Agility" && agilityHours > 0 ? (routes0[s]?.hoursTo99 || 0) - agilityHours : 0), 0);
+  const to99 = steps.filter((x) => x.phase === 1 && !x.error).reduce((a, x) => a + (x.hours || 0), 0);
+  return {
+    steps, passive, to99, total: clock, sumAlone99, sumAloneAll, order: skillOrder, useSig: combatUse ? combatUse.sig : null,
+    blockers: Object.fromEntries([...hard.entries()].filter(([, v]) => v.size).map(([k, v]) => [k, [...v]])),
+    feeds: Object.fromEntries([...soft.entries()].filter(([, v]) => v.size).map(([k, v]) => [k, [...v]])),
+  };
+}
+module.exports = { masterPlan };

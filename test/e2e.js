@@ -1,0 +1,190 @@
+// End-to-end regression test: runs the real server (server.js) on a frozen copy of a save, waits for every plan,
+// and compares the whole /api/state with the baseline in test/golden/state.json.
+//
+//   node test/e2e.js            compare with the baseline (exit 1 on any difference)
+//   node test/e2e.js --update   write a new baseline (only after checking the differences are intended)
+//   node test/e2e.js --keep     also save this run's state to test/out/state.json (for a closer look)
+//
+// It never touches your own app or files: the server gets its own port, a temp data folder (with a copy of the
+// game-data cache, so nothing is extracted) and MELVOR_SAVES pointing at test/fixtures/saves.
+// Optional: MELVOR_PLANNER_THREADS=0 runs it single-threaded (results must be identical).
+const fs = require("fs"), path = require("path"), os = require("os"), http = require("http"), net = require("net");
+const { spawn } = require("child_process");
+const { normalize, diff } = require("./snapshot");
+
+const ROOT = path.join(__dirname, "..");
+const FIX = path.join(__dirname, "fixtures", "saves");
+const GOLD = path.join(__dirname, "golden", "state.json");
+const args = new Set(process.argv.slice(2));
+
+const freePort = () => new Promise((res) => { const s = net.createServer(); s.listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => res(p)); }); });
+const get = (port, p) => new Promise((res, rej) => {
+  http.get({ host: "127.0.0.1", port, path: p, headers: { host: `127.0.0.1:${port}` } }, (r) => { let b = ""; r.setEncoding("utf8"); r.on("data", (d) => (b += d)); r.on("end", () => res({ status: r.statusCode, headers: r.headers, body: b })); }).on("error", rej);
+});
+
+// a change sent the way the Settings page sends it (our header, JSON); `h` overrides headers to try the guards
+const post = (port, p, body, h = {}) => new Promise((res, rej) => {
+  const data = typeof body === "string" ? body : JSON.stringify(body);
+  const req = http.request({ host: "127.0.0.1", port, path: p, method: "POST", headers: { host: `127.0.0.1:${port}`, "content-type": "application/json", "x-planner": "1", "content-length": Buffer.byteLength(data), ...h } }, (r) => { let b = ""; r.setEncoding("utf8"); r.on("data", (d) => (b += d)); r.on("end", () => { let j = null; try { j = JSON.parse(b); } catch {} res({ status: r.statusCode, json: j }); }); });
+  req.on("error", rej); req.end(data);
+});
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function startServer() {
+  if (!fs.existsSync(FIX)) throw new Error("no fixture save in test/fixtures/saves (see test/README.md)");
+  const data = fs.mkdtempSync(path.join(os.tmpdir(), "melvor-planner-test-"));
+  fs.mkdirSync(path.join(data, "cache"));
+  for (const f of ["MelvorBase.json", "MelvorBase.stamp", "MelvorBase.summary.json"]) {
+    const src = path.join(ROOT, "cache", f);
+    if (fs.existsSync(src)) fs.copyFileSync(src, path.join(data, "cache", f));
+  }
+  // a history with a damaged line and another character's lines: only this save's lines may come through
+  const now = Date.now(), line = (o) => JSON.stringify(o);
+  fs.writeFileSync(path.join(data, "history.jsonl"), [
+    line({ t: now - 40 * 60e3, c: "save_fixture", xp: { Woodcutting: 1 }, act: null, v: null }),
+    "\u0000\u0000{\"t\":12", // a crash mid-write
+    line({ t: now - 30 * 60e3, c: "save_other", xp: { Woodcutting: 999999999 }, act: null, v: null }),
+  ].join("\n") + "\n");
+  const port = await freePort();
+  const env = { ...process.env, PORT: String(port), MELVOR_PLANNER_DATA: data, MELVOR_SAVES: FIX };
+  const proc = spawn(process.execPath, [path.join(ROOT, "server.js")], { env, cwd: ROOT, stdio: ["ignore", "pipe", "pipe"] });
+  let log = ""; proc.stdout.on("data", (d) => (log += d)); proc.stderr.on("data", (d) => (log += d));
+  const stop = () => { try { proc.kill(); } catch {} try { fs.rmSync(data, { recursive: true, force: true }); } catch {} };
+  return { port, proc, stop, log: () => log, data };
+}
+
+// every planner finished on this save (not a saved copy, not mid-run)
+const ready = (s) => s.status === "ok" && ["routes", "master", "combatPlan", "agility"].every((k) => s[k]?.status === "ok" && !s[k].cached && !s[k].computing) && s.quests && s.guild;
+
+async function waitState(srv, ms = 240000) {
+  const t0 = Date.now(); let s = null, last = "";
+  while (Date.now() - t0 < ms) {
+    if (srv.proc.exitCode != null) throw new Error("server exited:\n" + srv.log().slice(-2000));
+    try { const r = await get(srv.port, "/api/state"); s = JSON.parse(r.body); } catch { s = null; }
+    if (s && (s.status === "error" || ["routes", "master", "combatPlan", "agility"].some((k) => s[k]?.status === "error"))) break;
+    if (s && ready(s)) {
+      // the routes re-run once Agility's own hours arrive: wait until nothing changes for a few seconds
+      const sig = ["routes", "master", "combatPlan", "agility"].map((k) => s[k].at).join();
+      if (sig === last) return { s, ms: Date.now() - t0 };
+      last = sig; await new Promise((r) => setTimeout(r, 4000)); continue;
+    }
+    await new Promise((r) => setTimeout(r, 1000));
+  }
+  return { s, ms: Date.now() - t0, timeout: true };
+}
+
+async function run() {
+  const srv = await startServer();
+  try {
+    const { s, ms, timeout } = await waitState(srv);
+    if (!s) throw new Error("no state from the server");
+    const problems = [];
+    if (timeout) problems.push("timed out waiting for the plans");
+    if (s.lastError) problems.push("lastError: " + s.lastError);
+    for (const k of ["routes", "master", "combatPlan", "agility"]) if (s[k]?.status === "error" || s[k]?.failed) problems.push(`${k} failed: ${s[k].error || s[k].failed?.error}`);
+    // the checks that must hold whatever the baseline says
+    const sec = await get(srv.port, "/");
+    if (!/frame-ancestors 'none'/.test(sec.headers["content-security-policy"] || "")) problems.push("the page has no Content-Security-Policy");
+    const evil = await new Promise((res) => http.get({ host: "127.0.0.1", port: srv.port, path: "/api/state", headers: { host: "evil.example:" + srv.port } }, (r) => { r.resume(); res(r.statusCode); }).on("error", () => res(0)));
+    if (evil !== 403) problems.push("a request from another site got " + evil + " instead of 403");
+    const H = s.history || [];
+    if (!H.some((h) => h.xp?.Woodcutting === 1)) problems.push("history: this character's older line was lost (a damaged line stopped the loading?)");
+    if (H.some((h) => h.xp?.Woodcutting === 999999999)) problems.push("history: another character's line shows up");
+    // the pages: every page at 290 px and 1280 px (skip with --no-ui)
+    if (!args.has("--no-ui")) for (const p of await uiCheck(srv.port)) problems.push(p);
+    const snap = normalize(s);
+    if (args.has("--keep")) { fs.mkdirSync(path.join(__dirname, "out"), { recursive: true }); fs.writeFileSync(path.join(__dirname, "out", "state.json"), JSON.stringify(snap, null, 1)); }
+    const meta = { gameStamp: fs.existsSync(path.join(ROOT, "cache", "MelvorBase.stamp")) ? fs.readFileSync(path.join(ROOT, "cache", "MelvorBase.stamp"), "utf8") : null, fixture: fixtureStamp(), threads: process.env.MELVOR_PLANNER_THREADS ?? "auto" };
+    if (args.has("--update")) {
+      if (problems.length) throw new Error("not writing a baseline from a broken run:\n  " + problems.join("\n  "));
+      fs.mkdirSync(path.dirname(GOLD), { recursive: true });
+      fs.writeFileSync(GOLD, JSON.stringify({ meta, state: snap }, null, 1));
+      console.log(`baseline written (${(fs.statSync(GOLD).size / 1e6).toFixed(1)} MB) after ${(ms / 1000).toFixed(0)} s`);
+      return 0;
+    }
+    if (!fs.existsSync(GOLD)) throw new Error("no baseline yet: run node test/e2e.js --update");
+    const gold = JSON.parse(fs.readFileSync(GOLD, "utf8"));
+    if (gold.meta.gameStamp !== meta.gameStamp) problems.push("the game was updated since the baseline was made: differences may be the game's, check them and re-baseline");
+    if (gold.meta.fixture !== meta.fixture) problems.push("the fixture save changed since the baseline was made: re-baseline");
+    const d = diff(gold.state, snap);
+    console.log(`plans ready in ${(ms / 1000).toFixed(0)} s · ${d.count} difference${d.count === 1 ? "" : "s"} from the baseline`);
+    for (const x of d.list) console.log("  " + x);
+    if (d.count > d.list.length) console.log(`  … and ${d.count - d.list.length} more`);
+    // Settings: only the app's own page may change them, and the planner switches really change the plan
+    if (!args.has("--no-settings")) for (const p of await settingsCheck(srv, s)) problems.push(p);
+    for (const p of problems) console.log("PROBLEM: " + p);
+    return d.count || problems.length ? 1 : 0;
+  } finally { srv.stop(); }
+}
+async function settingsCheck(srv, s0) {
+  const bad = [], port = srv.port, t0 = Date.now();
+  if (!s0.settings?.plan || s0.settings.plan.shop !== true) bad.push("settings: the state has no settings, or not the defaults");
+  if (!s0.saves?.list?.some((x) => x.current && x.id === s0.char)) bad.push("settings: the character list doesn't show the save being planned");
+  // the guards: no header, a form's content type, another site's Origin, broken JSON, an unknown button
+  const tries = [["no header", {}, { "x-planner": "" }, 403], ["a form post", {}, { "content-type": "application/x-www-form-urlencoded" }, 403], ["another site", {}, { origin: "http://evil.example" }, 403],
+    ["broken JSON", "{nope", {}, 400]];
+  for (const [what, body, h, want] of tries) { const r = await post(port, "/api/settings", body, h); if (r.status !== want) bad.push(`settings: ${what} got ${r.status} instead of ${want}`); }
+  if ((await post(port, "/api/do", { what: "nothing-like-this" })).status !== 400) bad.push("settings: an unknown action wasn't refused");
+  if ((await post(port, "/api/settings", { look: { theme: "dark" } }, { origin: `http://127.0.0.1:${port}` })).status !== 200) bad.push("settings: the app's own page was refused");
+  const rs = await post(port, "/api/do", { what: "rescan" }); if (rs.status !== 200 || rs.json?.saves !== 1) bad.push("settings: Look for saves again didn't find the fixture save: " + JSON.stringify(rs.json));
+  // a re-plan with the switches: wait for routes and master to be redone with them (and the master to use this combat plan)
+  const settle = async (need) => {
+    let last = "", s = null;
+    for (const until = Date.now() + 120000; Date.now() < until; await wait(1000)) {
+      try { s = JSON.parse((await get(port, "/api/state")).body); } catch { continue; }
+      const ok = ["routes", "master", "combatPlan"].every((k) => s[k]?.status === "ok" && !s[k].computing && !s[k].cached) && s.master.useSig === s.combatPlan.useSig && need(s);
+      if (!ok) { last = ""; continue; }
+      const sig = s.routes.at + "|" + s.master.at; if (sig === last) return s; last = sig; await wait(3000);
+    }
+    return null;
+  };
+  const r1 = await post(port, "/api/settings", { plan: { shop: false, keepGold: 1e12, combat: false } });
+  if (r1.json?.settings?.plan?.shop !== false || r1.json.settings.plan.keepGold !== 1e12) bad.push("settings: the change wasn't kept: " + JSON.stringify(r1.json?.settings?.plan));
+  let kept = null; try { kept = JSON.parse(fs.readFileSync(path.join(srv.data, "settings.json"), "utf8")); } catch {}
+  if (kept?.plan?.shop !== false) bad.push("settings: settings.json wasn't written");
+  const s1 = await settle((s) => s.routes.at > t0 && s.master.at > t0);
+  if (!s1) bad.push("settings: the plan wasn't redone after changing the Plan settings");
+  else {
+    const shop = (JSON.stringify(s1.routes) + JSON.stringify(s1.master)).match(/"Shop: /g)?.length || 0;
+    if (shop) bad.push(`settings: shopping off, but ${shop} materials still come from the shop`);
+    if (s1.routes.gold !== 0) bad.push(`settings: keep 1e12 GP, but the routes may spend ${s1.routes.gold} GP`);
+    const c = s1.master.steps.filter((x) => x.combat).length; if (c) bad.push(`settings: combat off, but the whole-game plan has ${c} combat steps`);
+    if (s1.settings?.plan?.combat !== false) bad.push("settings: the state doesn't show the new settings");
+  }
+  const t1 = Date.now();
+  await post(port, "/api/settings", { plan: { combat: true, skipStyles: ["Magic"] } });
+  const s2 = await settle((s) => s.master.at > t1);
+  if (!s2) bad.push("settings: the plan wasn't redone after leaving out Magic");
+  else {
+    const st = s2.master.steps.filter((x) => x.combat).map((x) => x.skill);
+    if (!st.length) bad.push("settings: combat back on, but no combat steps");
+    if (st.includes("Magic")) bad.push("settings: Magic left out, but it is still in the whole-game plan");
+  }
+  console.log(`settings check: ${bad.length} problem${bad.length === 1 ? "" : "s"} (${((Date.now() - t0) / 1000).toFixed(0)} s)`);
+  return bad;
+}
+async function uiCheck(port) {
+  const exe = path.join(ROOT, "node_modules", "electron", "dist", "electron.exe");
+  if (!fs.existsSync(exe)) return ["page check skipped: Electron isn't installed (npm ci)"];
+  const out = path.join(os.tmpdir(), "melvor-planner-ui-" + port + ".json");
+  await new Promise((res) => { const p = spawn(exe, [path.join(__dirname, "ui-check.js"), String(port), out], { stdio: "pipe" }); p.stdout.resume(); p.stderr.resume(); p.on("exit", res); setTimeout(() => { try { p.kill(); } catch {} }, 180000); });
+  if (!fs.existsSync(out)) return ["page check didn't finish"];
+  const r = JSON.parse(fs.readFileSync(out, "utf8")); fs.rmSync(out, { force: true });
+  const bad = [];
+  for (const [k, v] of Object.entries(r.pages)) {
+    if (v.overflow) bad.push(`page ${k}: ${v.overflow} element(s) wider than the window, e.g. ${v.overflowAt.join(" | ")}`);
+    if (v.clipped) bad.push(`page ${k}: ${v.clipped} tag(s) cut off, e.g. ${v.clippedAt.join(" | ")}`);
+    if (v.empty) bad.push(`page ${k}: drew nothing`);
+  }
+  for (const e of r.errors) bad.push("page error: " + e);
+  console.log(`page check: ${Object.keys(r.pages).length} page views, ${bad.length} problem${bad.length === 1 ? "" : "s"}`);
+  return bad;
+}
+function fixtureStamp() {
+  const out = [];
+  const walk = (d) => { for (const f of fs.readdirSync(d)) { const p = path.join(d, f); if (fs.statSync(p).isDirectory()) walk(p); else out.push(f + ":" + fs.statSync(p).size); } };
+  walk(FIX); return out.sort().join(",");
+}
+
+if (require.main === module) run().then((c) => process.exit(c), (e) => { console.error("FAILED: " + e.message); process.exit(1); });
+module.exports = { startServer, waitState, ready, get };

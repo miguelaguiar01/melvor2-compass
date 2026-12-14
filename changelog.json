@@ -1,0 +1,82 @@
+[
+  {
+    "version": "0.2.4",
+    "date": "2026-12-14",
+    "title": "A new name",
+    "changes": [
+      "Melvor Planner is now Melvor Compass.",
+      "The bar showing what you're doing is back on the Plan page.",
+      "Search finds settings and characters too.",
+      "Clearer Farming and Ranching tips, and tables that fit narrow windows."
+    ]
+  },
+  {
+    "version": "0.2.3",
+    "date": "2026-12-14",
+    "title": "Settings and characters",
+    "changes": [
+      "A Settings page (the gear in the side bar): theme, text size, the page to open on, short lists and numbers, hours you play and hours away.",
+      "Pick which save to plan, or let the planner follow the game. The character button at the top of the side bar switches in one click.",
+      "Plan switches: buy from the shop or not, gold to keep, combat styles to plan and whether risky tasks wait until 99.",
+      "Alerts by kind with quiet hours. The app can start with Windows, stay in the tray when closed and use less CPU."
+    ]
+  },
+  {
+    "version": "0.2.2",
+    "date": "2026-12-13",
+    "title": "A safety check before the first release",
+    "changes": [
+      "Materials everywhere: Plan steps, route pages, Guild, Quests, Combat and Ranching list what each step needs, with \"have N · short M\" and where to get the rest.",
+      "The Plan shares one bank across the whole game, ticks materials off as you gather them and buys from the shop when that's quicker.",
+      "Levels you gain while gathering count as you go, so later skills start at the right level and the Plan is shorter.",
+      "Combat routes count the time to make runes and arrows, can use thrown weapons and only cast spells your weapon allows.",
+      "Slayer pays for its own rerolls and says which tasks to block. Prayer bonuses and Slayer-task gear now count.",
+      "Thieving and Agility steps that can kill you say so, with the Hitpoints level that makes them safe.",
+      "Guild tasks are timed from your gear and the game's own formulas instead of lifetime averages. Pets, rare species and collectables show \"you have N\".",
+      "\"What's not in the plan\" lists every task it leaves out, with the reason and \"you have N\".",
+      "Each character gets its own plan, and a second gear loadout is read correctly.",
+      "If something goes wrong, the page says so in plain words and keeps your last good plan.",
+      "Security: only the app's own window can talk to it, and nothing from your save or the game data can run in the page.",
+      "Lots of smaller fixes: step matching, Farming plots and flowers, Agility gear, Hunting tools, the gold check, upgrade costs and text on narrow windows."
+    ]
+  },
+  {
+    "version": "0.2.1",
+    "date": "2026-12-10",
+    "title": "Guild ranks in combat and a faster start",
+    "changes": [
+      "The app opens on your last plan in about 2 seconds (it took about 17), then updates it with your save in the background.",
+      "Plans update about twice as fast after you level up (on this PC: the plan in ~9 s instead of ~17, combat in ~11 s instead of ~21). Smaller PCs get faster too, about 30%.",
+      "Combat routes now switch on each guild rank's rewards (+10% XP, stronger combat stats…) the moment the route reaches it, so later steps are faster. Melee to 99 went from 1014 h to 946 h on your save.",
+      "\"Reach level N\" guild tasks now count in the combat routes: training finishes them, and their points bring ranks sooner.",
+      "Every rank-up says what it gives, on the Plan and the Combat page.",
+      "The taskbar icon stays the scroll for good: alerts now use their own app ID."
+    ]
+  },
+  {
+    "version": "0.2.0",
+    "date": "2026-12-10",
+    "title": "Prayer, Quests and update notices",
+    "changes": [
+      "New Quests page: every quest in order, what it asks for, what you have and how to get the rest.",
+      "Your current quest step now shows on the Plan, under Up next.",
+      "Prayer has its own steps to 99, with the fight and prayer that your bones can pay for.",
+      "Melee, Ranged and Magic steps say which prayer to keep on, and that Prayer XP counts.",
+      "Equip-item and Own-animal guild tasks now tick off on the Plan and Combat pages.",
+      "Folds you open or close stay that way when the save refreshes.",
+      "Calmer pages: Guild, Farming, Ranching, Upgrades and Combat keep the \"do now\" parts open and fold the rest.",
+      "New app icon: a quest scroll in the game's style.",
+      "When the game updates, the planner tells you what's new and what it doesn't read yet.",
+      "This list: the planner now shows what changed when it updates.",
+      "A first start with no save yet now says what to do instead of waiting forever."
+    ]
+  },
+  {
+    "version": "0.1.0",
+    "date": "2026-11-30",
+    "title": "First version",
+    "changes": [
+      "Reads your save every few seconds and plans every skill to 99 and every Mastery Guild task."
+    ]
+  }
+]

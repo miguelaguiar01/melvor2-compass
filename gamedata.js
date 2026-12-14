@@ -237,7 +237,7 @@ function readPacked(name) {
 const ICONS = new Map();
 function icon(resPath) {
   const name = String(resPath || "").replace(/^res:\/\//, "");
-  if (!/^Assets\/[\w\/ .()'-]+\.png$/.test(name) || /missing_artwork/.test(name)) return null;
+  if (!/^Assets\/[\w\/ .()'-]+\.(png|svg)$/.test(name) || /missing_artwork/.test(name)) return null;
   if (ICONS.has(name)) return ICONS.get(name);
   let out = null;
   try {

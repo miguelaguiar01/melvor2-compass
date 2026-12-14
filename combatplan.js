@@ -163,7 +163,8 @@ function howToGet(ctx, id, L) {
   for (const r of g.sources.upgrade || []) {
     const need = r.costs?.items || r.inputs?.items || [];
     const ok = reqsOk(ctx, r.requirements || [], null) !== false && need.every((x) => (ctx.owned[short(x.item)] || 0) >= x.qty);
-    out.push({ kind: "upgrade", ok, text: `upgrade: ${need.map((x) => `${x.qty}× ${nice(x.item)}`).join(" + ")}` });
+    const gp = (r.costs?.currencies || []).find((c) => c.currency === "GoldPieces")?.qty || 0; // the game charges gold on top (ItemUpgrade Costs.Currencies)
+    out.push({ kind: "upgrade", ok, gp, text: `upgrade: ${need.map((x) => `${x.qty}× ${nice(x.item)}`).join(" + ")}${gp ? ` + ${Math.round(gp).toLocaleString("en-US")} GP` : ""}`, inputs: need });
   }
   for (const r of (g.sources.enemy || []).slice().sort((a, b) => b.chancePerKill - a.chancePerKill).slice(0, 2)) {
     out.push({ kind: "drop", ok: true, enemy: r.enemy, chance: r.chancePerKill, text: `drop: ${r.name} (1 in ${Math.max(1, Math.round(1 / r.chancePerKill))})` });

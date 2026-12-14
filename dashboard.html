@@ -105,6 +105,35 @@
   .rt-mat-how { margin: 2px 0 4px 26px; white-space: normal; }
   .ck-mats { margin-top: 6px; padding: 6px 10px 6px; border-left: 2px solid var(--line); max-width: 460px; font-size: 13px; }
   .ck-mats.ok { border-left-color: var(--good); }
+  /* Combat: the focus card (step 1, your progress, its gear and numbers) */
+  .fc-bar { height: 4px; border-radius: 2px; background: var(--line); margin: 4px 0 8px; overflow: hidden; }
+  .fc-bar i { display: block; height: 100%; background: var(--accent); }
+  .fc-st { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; font-size: 13px; }
+  .fc-now { font-weight: 600; color: var(--good-ink); }
+  .fc-off { color: var(--warn-ink); }
+  .fc-slots { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 12px; }
+  .fc-slot { width: 38px; height: 38px; border-radius: 8px; background: var(--bg-inset); border: 1px solid var(--line); display: inline-flex; align-items: center; justify-content: center; }
+  .fc-slot .ic { width: 28px; height: 28px; }
+  .fc-slot.chg { border-color: var(--warn); box-shadow: inset 0 0 0 1px var(--warn); }
+  .fc-slot.off .ic { opacity: .45; }
+  .fc-gnote { margin-left: 4px; }
+  .fc-wear { margin-top: 10px; font-size: 14px; }
+  .fc-xh { margin-top: 12px; }
+  .fc-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-top: 14px; }
+  @media (max-width: 560px) { .fc-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  .fc-stats .stat .n { overflow-wrap: anywhere; }
+  /* Combat: gear for step 1 (what to change, materials, what you keep wearing) */
+  .gear-g { display: grid; gap: 6px 24px; margin-top: 4px; }
+  @media (min-width: 900px) { .gear-g.two { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); } }
+  .gear-ch { list-style: none; margin: 0; padding: 0; }
+  .gear-ch li { display: flex; gap: 10px; align-items: center; padding: 8px 0; border-top: 1px solid var(--line); }
+  .gear-ch li:first-child { border-top: 0; }
+  .gear-ch b { overflow-wrap: anywhere; }
+  .gear-side .ck-mats { margin-top: 0; max-width: none; }
+  .gear-keep { display: flex; flex-wrap: wrap; gap: 6px; }
+  .gk-chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px 3px 4px; border: 1px solid var(--line); border-radius: 999px; font-size: 13px; max-width: 100%; min-width: 0; }
+  .gk-chip .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .gear-k-h { margin-top: 14px; }
   .ck-mats .rt-mat:first-of-type { margin-top: 2px; }
   .ck-mats .how { grid-column: 2; }
   .ck .who .ck-mats .ic.s, .nc-main .ck-mats .ic.s { width: 20px; height: 20px; } /* the step's own icon is bigger; a material's stays small */
@@ -1158,6 +1187,64 @@
     #live { min-height: 40px; }
     :where(details) > :where(summary) { min-height: 32px; }
   }
+  /* ---------- round 7 look: colour comes from the game (each skill's own colour, taken from its icon), one tag shape, no ALL CAPS ---------- */
+  :root { --kl: 36%; --kpts: var(--value-guild); }
+  @media (prefers-color-scheme: dark) { :root:where(:not([data-theme="light"])) { --kl: 66%; } }
+  :root[data-theme="dark"] { --kl: 66%; }
+  .kx { --k: var(--kc, var(--bar-xp)); }
+  .sk-Quests { --kc: hsl(43 80% var(--kl)); }
+  /* the tile behind a row's main icon, in its skill's colour */
+  .kt { background: color-mix(in srgb, var(--k, var(--text-muted)) 18%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--k, var(--text-muted)) 32%, transparent); border-radius: 8px; padding: 3px; box-sizing: border-box; }
+  .kx .bar:not(.guild):not(.hp):not(.done) > i, .bar.k > i { background: var(--k); }
+  /* what you're doing now: a soft glow and a pulsing dot in that skill's colour, the same everywhere */
+  .kx .hb > i:not(.lock):not(.neg):not(.warn) { background: var(--k); }
+  .kx .hb > i.cur { background: linear-gradient(90deg, var(--k), color-mix(in srgb, var(--k) 70%, #fff)); }
+  .ck.me { background: linear-gradient(90deg, color-mix(in srgb, var(--k, var(--status-doing)) 14%, transparent), transparent 75%); box-shadow: inset 3px 0 0 var(--k, var(--status-doing)); border-color: transparent; }
+  .ck.me .rnum { color: var(--k, var(--status-doing)) !important; }
+  .ck.next { box-shadow: inset 3px 0 0 color-mix(in srgb, var(--k, var(--status-doing)) 55%, transparent); }
+  .ck.done { opacity: .55; }
+  .nowbar, .dnow, .fc-now, .qi .nowbar { display: inline-flex; align-items: center; gap: 7px; color: var(--k, var(--status-doing)); font: 500 12px/1.4 var(--f-ui); text-transform: none; letter-spacing: 0; }
+  .nowbar::before, .dnow::before, .fc-now::before { content: ""; flex: none; width: 7px; height: 7px; border-radius: 50%; background: currentColor; animation: kpulse 1.8s infinite; }
+  @keyframes kpulse { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, currentColor 55%, transparent); } 70% { box-shadow: 0 0 0 6px transparent; } 100% { box-shadow: 0 0 0 0 transparent; } }
+  @media (prefers-reduced-motion: reduce) { .nowbar::before, .dnow::before, .fc-now::before { animation: none; } }
+  /* one tag shape: sentence case, rounded 6 px. Facts are plain text; a tag only for what stops you, what's best and what's live */
+  .chip, .tag, .flag, .tchip { text-transform: none; letter-spacing: 0; font-family: var(--f-ui); font-size: 12px; font-weight: 500; line-height: 18px; border-radius: 6px; border: 0; padding: 1px 7px; }
+  .tag::first-letter { text-transform: uppercase; }
+  .chip::before { display: none !important; }
+  .chip, .chip.lock, .tag:not(.warn):not(.bad):not(.doing):not(.guild):not(.gp):not(.xp) { background: none; color: var(--text-muted); padding-left: 0; padding-right: 0; }
+  .chip.good, .tag.done { background: none; color: var(--status-done); padding-left: 0; padding-right: 0; }
+  .chip.warn, .tag.warn { background: color-mix(in srgb, var(--status-warn) 16%, transparent); color: var(--status-warn); padding: 1px 7px; }
+  .tag.bad { background: color-mix(in srgb, var(--status-blocked) 16%, transparent); color: var(--status-blocked); }
+  .chip.best, .chip.live, .tag.doing, .tag.next { background: color-mix(in srgb, var(--k, var(--status-doing)) 16%, transparent); color: var(--k, var(--status-doing)); border: 0; padding: 1px 7px; }
+  .tag.guild { color: var(--kpts); }
+  .tag + .tag, .chip + .chip { margin-left: 8px; }
+  /* guild points: always the purple diamond */
+  .pts { color: var(--kpts); font-weight: 600; white-space: nowrap; }
+  .pts::before { content: "◆ "; font-size: .85em; }
+  /* labels in sentence case: section heads, step kinds, table heads, slot names */
+  :where(.rlab, .rt-mats-h, .phase, .rt-ph, .qsh, .nc-h4, .who-h > span, .ref-h, .un-h, thead th, .rail .grp, .kind, .gtag, .ev .tag, tr.rt-phase td, .ckm-h, .ck-al) { text-transform: none !important; letter-spacing: 0 !important; }
+  .rlab, .rt-mats-h, .nc-h4, .qsh, .rt-ph, .ckm-h { font-size: 12px; font-weight: 600; color: var(--text-secondary); }
+  thead th { font-size: 12px; font-weight: 500; }
+  .gtag, .gtag.lv, .gtag.buy, .gtag.rank { width: auto; min-width: 0; background: none; color: var(--text-muted); font-family: var(--f-ui); font-weight: 500; font-size: 12px; text-align: left; padding: 0; }
+  .ckh .kind, .act2 .kind { font-family: var(--f-ui); font-size: 12px; font-weight: 500; color: var(--text-muted); }
+  .phase, .ref-h, .un-h { font-size: 13px; font-weight: 600; }
+  .sym.k { min-width: 0; height: auto; padding: 0; background: none; }
+  .qstep.cur .qsh { color: var(--k, var(--status-doing)); }
+  .lvk { color: var(--k); font-weight: 500; }
+  .hbars .row > .note { display: block; border: 0; background: none; padding: 0; margin: -1px 0 2px; box-shadow: none; font-size: 12px; color: var(--text-muted); padding-left: 26px; }
+  .kx .fc-bar > i { background: var(--k); }
+  .gr .pts { display: block; font-size: 12px; }
+  .qi.me, .unx.me { background: linear-gradient(90deg, color-mix(in srgb, var(--k, var(--status-doing)) 13%, transparent), transparent 75%); box-shadow: inset 3px 0 0 var(--k, var(--status-doing)); }
+  details.qd.active, details.qd.claim { border-color: color-mix(in srgb, var(--k, var(--status-doing)) 45%, var(--border-default)); }
+  details.qd.active > summary .rnum, details.qd.claim > summary .rnum { background: color-mix(in srgb, var(--k, var(--status-doing)) 22%, transparent); color: var(--k, var(--status-doing)); }
+  .qrew .chip { display: inline-flex; align-items: center; gap: 4px; margin-right: 10px; color: var(--text-secondary); }
+  /* the update card: one quiet line */
+  .news1 { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 8px 12px; margin: 0 0 14px; border-radius: var(--r-md); background: var(--bg-panel); border: 1px solid var(--border-default); font-size: 13px; color: var(--text-secondary); }
+  .news1 b { color: var(--text-primary); font-weight: 600; }
+  .news1 .grow { flex: 1; min-width: 0; }
+  .news1 button { background: none; border: 0; color: var(--text-muted); cursor: pointer; font: inherit; padding: 2px 6px; }
+  .btn.quiet { background: none; color: var(--text-primary); border: 1px solid var(--border-strong); }
+  .btn.quiet:hover { background: var(--bg-hover); }
 </style>
 </head>
 <body>
@@ -1227,7 +1314,7 @@ function actRow(a, href) {
   const b = aBlocked(a), act = rtDo(a.skills[0], a.how);
   const t = b === "short" ? `Get ${andList(a.short)} first` : b === "gear" ? "Get the gear first" : act;
   const d = b ? `then ${act}${b === "gear" ? ": see the Combat page" : ""}` : a.skills.join(", ") + " · " + a.tasks + " task" + (a.tasks > 1 ? "s" : "");
-  return `<a class="lrow" href="${b === "gear" ? "#/combat" : href || skHref(a.skills[0])}">${img(skillIcon(a.skills[0]), "ic")}<div class="grow"><div class="t">${esc(t)}</div><div class="d${b ? " warn" : ""}">${esc(d)}</div></div><div class="r"><b>${a.points}</b><span class="tiny">pts</span></div></a>`;
+  return `<a class="lrow${kc(a.skills[0])}" href="${b === "gear" ? "#/combat" : href || skHref(a.skills[0])}">${img(skillIcon(a.skills[0]), "ic kt")}<div class="grow"><div class="t">${esc(t)}</div><div class="d${b ? " warn" : ""}">${esc(d)}</div></div><div class="r"><span class="pts">${a.points}</span></div></a>`;
 }
 const actLine = (a) => `<div class="t" title="${esc(a.how)}">${esc(actName(a.how))}</div><div class="d">${esc(a.skills.join(", "))} · ${a.tasks} task${a.tasks > 1 ? "s" : ""}</div>${aNote(a) ? `<div class="note-line">${esc(cap(aNote(a)))}</div>` : ""}`;
 const COMBAT = ["Attack", "Strength", "Defence", "Ranged", "Magic", "Hitpoints"];
@@ -1297,6 +1384,52 @@ function applyLook() {
   document.documentElement.style.zoom = CFG.look.textSize === "large" ? "1.15" : "";
 }
 applyLook();
+// ---------- skill colours: each skill's colour is read from its own icon (the hue most of its coloured pixels share) ----------
+const SKC = { tried: new Set(), col: {} };
+const skCls = (n) => String(n || "").replace(/[^A-Za-z0-9]/g, "");
+// " kx sk-Fishing": sets --k for everything inside (icon tile, bars, the live dot)
+const kc = (skill) => (skill && skill !== "Combat" ? ` kx sk-${skCls(skill)}` : "");
+function iconHue(im) {
+  const c = document.createElement("canvas"); c.width = c.height = 32;
+  const x = c.getContext("2d", { willReadFrequently: true }); x.drawImage(im, 0, 0, 32, 32);
+  const d = x.getImageData(0, 0, 32, 32).data, B = Array.from({ length: 24 }, () => ({ w: 0, s: 0, l: 0, x: 0, y: 0 }));
+  let opaque = 0, tot = 0;
+  for (let i = 0; i < d.length; i += 4) {
+    if (d[i + 3] < 200) continue; opaque++;
+    const r = d[i] / 255, g = d[i + 1] / 255, b = d[i + 2] / 255, mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2, ch = mx - mn;
+    if (ch < 0.14 || l < 0.12 || l > 0.9) continue;
+    let h = mx === r ? ((g - b) / ch) % 6 : mx === g ? (b - r) / ch + 2 : (r - g) / ch + 4; h = (h * 60 + 360) % 360;
+    const s = ch / (1 - Math.abs(2 * l - 1)), k = B[Math.floor(h / 15) % 24], a = (h * Math.PI) / 180;
+    k.w += ch; k.s += s * ch; k.l += l * ch; k.x += Math.cos(a) * ch; k.y += Math.sin(a) * ch; tot += ch;
+  }
+  if (!opaque || tot < opaque * 0.04) return null; // a grey icon has no colour of its own
+  let best = 0, bi = 0;
+  for (let i = 0; i < 24; i++) { const w = B[(i + 23) % 24].w + B[i].w + B[(i + 1) % 24].w; if (w > best) { best = w; bi = i; } }
+  const W = [B[(bi + 23) % 24], B[bi], B[(bi + 1) % 24]], sx = W.reduce((a, k) => a + k.x, 0), sy = W.reduce((a, k) => a + k.y, 0);
+  let h = Math.round(((Math.atan2(sy, sx) * 180) / Math.PI + 360) % 360), s = W.reduce((a, k) => a + k.s, 0) / best;
+  // dark reds and oranges are the browns of wood and leather: show them as tan, not as a second red
+  if ((h <= 45 || h >= 340) && W.reduce((a, k) => a + k.l, 0) / best < 0.42) { h = 30; s = Math.min(s, 0.5); }
+  return h + "," + Math.round(Math.max(45, Math.min(85, s * 100)));
+}
+function skcStyle() {
+  let el = document.getElementById("skc-style");
+  if (!el) { el = document.createElement("style"); el.id = "skc-style"; document.head.appendChild(el); }
+  el.textContent = Object.entries(SKC.col).map(([n, v]) => { const [h, s] = v.split(","); return `.sk-${skCls(n)}{--kc:hsl(${h} ${s}% var(--kl))}`; }).join("\n");
+}
+function skillCols() {
+  const L = (S?.skills || []).filter((k) => k.icon && !SKC.tried.has(k.name));
+  if (!L.length) return;
+  const cache = store.get("melvorSkCol", {}) || {};
+  let left = L.length;
+  const fin = () => { if (--left) return; store.set("melvorSkCol", cache); skcStyle(); };
+  for (const k of L) {
+    SKC.tried.add(k.name);
+    if (cache[k.icon] !== undefined) { if (cache[k.icon]) SKC.col[k.name] = cache[k.icon]; fin(); continue; }
+    const im = new Image();
+    im.onload = () => { let v = null; try { v = iconHue(im); } catch {} cache[k.icon] = v || ""; if (v) SKC.col[k.name] = v; fin(); };
+    im.onerror = fin; im.src = k.icon;
+  }
+}
 // the page the app opens on (Settings: Look); "Last page" remembers where you were
 if (!location.hash || location.hash === "#") { const o = CFG.look.openOn, last = store.get("melvorLastPage", null); if (o === "quests") location.replace("#/quests"); else if (o === "last" && typeof last === "string" && /^#\/[a-z]/.test(last)) location.replace(last); }
 addEventListener("hashchange", () => store.set("melvorLastPage", location.hash));
@@ -1431,6 +1564,9 @@ function render() {
   document.body.dataset.page = r.page || "plan"; // pages style themselves by this
   if (r.page !== "report") RP.from = location.hash || "#/";
   const v = document.getElementById("view");
+  // a one-skill page takes that skill's colour (bars, tags, the live dot)
+  const pk = r.page === "farming" ? "Farming" : r.page === "ranching" ? "Ranching" : r.page === "quests" ? "Quests" : ["skill", "routes"].includes(r.page) ? decodeURIComponent(r.arg || "") : "";
+  v.className = (v.className.replace(/(^|\s)(kx|sk-\S+)(?=\s|$)/g, " ") + kc(pk)).trim();
   let html;
   try {
     html = r.page === "skills" ? viewSkills() : r.page === "skill" ? viewSkill(r.arg) : r.page === "guild" ? viewGuild() : r.page === "combat" ? viewCombat() : r.page === "agility" ? viewAgility() : r.page === "upgrades" ? viewUpgrades() : r.page === "farming" ? viewFarming() : r.page === "ranching" ? viewRanching() : r.page === "routes" ? viewRoutes(r.arg) : r.page === "away" ? viewAway() : r.page === "quests" ? viewQuests() : r.page === "about" ? viewAbout() : r.page === "report" ? viewReport() : r.page === "settings" ? viewSettings() : viewPlan(r.page === "plan" ? r.arg : null);
@@ -1583,7 +1719,7 @@ function whoList() {
   return `<div class="who-l" role="menu" aria-label="Character">
     <div class="who-h"><span>Character</span><button type="button" class="lnk" onclick="doAct('rescan', ['Looked for saves', 'The list is up to date.'])">↻ Look again</button></div>
     ${S?.saves?.pinMissing ? `<div class="who-n">The save you picked isn't there any more, so the app follows the game.</div>` : ""}
-    ${row(!CFG.char, null, "Follow the game", "Plans the save you played last", tagH("Default", "doing"))}
+    ${row(!CFG.char, null, "Follow the game", "Plans the save you played last", tagH("Default", ""))}
     ${L.map((s) => row(CFG.char === s.id, s.id, saveFull(s, L), [s.level ? "Total level " + fmt(s.level) : "", s.skill || "", "saved " + agoTxt(s.at)].filter(Boolean).join(" · "), playingNow(s) ? tagH("Playing", "done") : "", s.skill ? skillIcon(s.skill) : null)).join("")}
     <div class="who-f"><span>Switching works the plan out again (about 15 s)</span><a href="#/settings" onclick="whoOpen(false)">Settings ›</a></div>
   </div>`;
@@ -1964,10 +2100,11 @@ function gTaskRows(tasks, { withSkill = true, max = 999, from = 0 } = {}) {
   const G = tierGroups(tasks);
   return G.slice(from, max).map((g) => {
     const t = g.goal, how = cap(t.matUse ? String(t.how || "").replace(/ as bait: about [0-9,.k]+ needed, you have [0-9,.k]+$/, "").replace(G_MATNOTE, "") : t.how || ""), warnHow = /materials for|run out|short|needs/i.test(how);
-    const sub = [withSkill ? esc(t.skill) : "", g.tiers ? esc(g.tiers) : "", how ? `<span class="${warnHow ? "warn" : ""}">${esc(how)}</span>` : ""].filter(Boolean).join(" · ");
-    return `<div class="gtr">${img(skillIcon(t.skill), "ic")}<div><div class="gw">${esc(cap(t.what))}</div><div class="gs">${sub}</div>${gMatRows(t)}</div>
-      <div class="gr"><b>${hrs(t.hours)}</b><span class="p">+${g.pts} pt${g.pts === 1 ? "" : "s"}</span>${g.ts.length > 1 && g.hoursAll > t.hours ? `<span class="tiny" style="display:block">all: ${hrs(g.hoursAll)}</span>` : ""}</div>
-      ${t.need != null ? `<div class="gb"><div class="bar guild"><i style="width:${pct(Math.min(1, g.have / t.need))}"></i></div><span>${haveTxt(t, g.have)}</span></div>` : ""}</div>`;
+    const all = g.ts.length > 1 && g.hoursAll > t.hours ? `${g.tiers}, all of them ${hrs(g.hoursAll)}` : g.tiers;
+    const sub = [withSkill ? `<span class="lvk">${esc(t.skill)}</span>` : "", all ? esc(all) : "", how ? `<span class="${warnHow ? "warn" : ""}">${esc(how)}</span>` : ""].filter(Boolean).join(" · ");
+    return `<div class="gtr${kc(t.skill)}">${img(skillIcon(t.skill), "ic kt")}<div><div class="gw">${esc(cap(t.what))}</div><div class="gs">${sub}</div>${gMatRows(t)}</div>
+      <div class="gr"><b>${hrs(t.hours)}</b><span class="pts">${g.pts}</span></div>
+      ${t.need != null ? `<div class="gb"><div class="bar"><i style="width:${pct(Math.min(1, g.have / t.need))}"></i></div><span>${haveTxt(t, g.have)}</span></div>` : ""}</div>`;
   }).join("");
 }
 function guildTable(tasks, withSkill = true, max = 999, from = 0) { return `<div class="panel-b">${gTaskRows(tasks, { withSkill, max, from })}</div>`; }
@@ -2115,14 +2252,15 @@ function viewCombat() {
     return head + `<div class="card pad"><div class="sub">Working out your combat plan (about half a minute)…</div></div>` + cpHistory();
   }
   const tab = ui.cpTab || "Melee";
-  const tabs = `<div class="seg cp-tabs" style="margin:20px 0 4px;flex-wrap:wrap;max-width:100%">${["Melee", "Ranged", "Magic", "Slayer", "Prayer", "Guild"].map((t) => `<button class="${tab === t ? "on" : ""}" onclick="ui.cpTab=${esc(JSON.stringify(t))};store.set('melvorCpTab',ui.cpTab);render()">${img(t === "Guild" ? "/icon?p=Assets%2FIcons%2FMastery_Icon.png" : P.skillIcons?.[t === "Melee" ? "Attack" : t], "ic s")} ${t}</button>`).join("")}</div>`;
-  CP_FIRST = null;
-  const body = tab === "Guild" ? cpGuild(P) : tab === "Slayer" ? cpSlayer(P) : tab === "Prayer" ? cpPrayer(P) : cpStyle(P, tab);
-  const dn = CP_FIRST && CP_FIRST.style === tab ? `<div class="sec" style="margin-top:12px">${cpDoNow(CP_FIRST)}</div>` : "";
+  const tabs = `<div class="seg cp-tabs" style="margin:20px 0 4px;flex-wrap:wrap;max-width:100%">${["Melee", "Ranged", "Magic", "Slayer", "Prayer", "Guild", "Enemies"].map((t) => `<button class="${tab === t ? "on" : ""}" onclick="ui.cpTab=${esc(JSON.stringify(t))};store.set('melvorCpTab',ui.cpTab);render()">${img(t === "Guild" ? "/icon?p=Assets%2FIcons%2FMastery_Icon.png" : t === "Enemies" ? cpEIc(P.current?.enemy) || P.skillIcons?.Hitpoints : P.skillIcons?.[t === "Melee" ? "Attack" : t], "ic s")} ${t}</button>`).join("")}</div>`;
+  CP_FIRST = null; CP_GEAR = null;
+  const body = tab === "Enemies" ? `<div class="sec" style="margin-top:16px">${viewCombatHistory()}</div>` : tab === "Guild" ? cpGuild(P) : tab === "Slayer" ? cpSlayer(P) : tab === "Prayer" ? cpPrayer(P) : cpStyle(P, tab);
+  const focus = CP_FIRST && CP_FIRST.style === tab && CP_GEAR?.style === tab;
+  const dn = focus ? `<div class="sec" style="margin-top:12px">${cpFocus(P, CP_FIRST, CP_GEAR)}</div>` : CP_FIRST && CP_FIRST.style === tab ? `<div class="sec" style="margin-top:12px">${cpDoNow(CP_FIRST)}</div>` : "";
   // your fight in full on its own style's tab; on the others one line that takes you there
   const C = P.current, mine = !C || C.error || C.style === tab;
-  const now = mine ? cpNow(P) : `<div class="card pad lrow" style="cursor:pointer" onclick="ui.cpTab=${esc(JSON.stringify(C.style))};store.set('melvorCpTab',ui.cpTab);render()">${img(cpEIc(C.enemy), "ic")}<span class="grow">Fighting <b>${esc(C.enemyName)}</b> with ${esc(C.style)}</span><span class="more">›</span></div>`;
-  return head + tabs + dn + (now ? `<div class="sec" style="margin-top:12px">${now}</div>` : "") + body + cpHistory();
+  const now = focus ? "" : mine ? cpNow(P) : `<div class="card pad lrow" style="cursor:pointer" onclick="ui.cpTab=${esc(JSON.stringify(C.style))};store.set('melvorCpTab',ui.cpTab);render()">${img(cpEIc(C.enemy), "ic")}<span class="grow">Fighting <b>${esc(C.enemyName)}</b> with ${esc(C.style)}</span><span class="more">›</span></div>`;
+  return head + tabs + dn + (now && tab !== "Enemies" ? `<div class="sec" style="margin-top:12px">${now}</div>` : "") + body;
 }
 
 // ---- Mastery Guild tasks for combat: which fight moves which task ----
@@ -2131,7 +2269,7 @@ const cgFight = (id, style, stance) => (S.guild?.combatGuild?.fights || []).find
 function cgBadge(id, style, stance) {
   const f = cgFight(id, style, stance);
   if (!f) return "";
-  return `<span class="sym best" style="margin-left:4px" title="${esc(`Mastery Guild: this fight moves ${f.tasks.length} tasks (${ptsTxt(f.points)}); ${f.pts2h} pts finish within 2 h\n` + f.tasks.slice(0, 8).map((t) => `· ${t.skill}: ${t.what} (${ptsTxt(t.points)}, ${t.hours < 1 / 60 ? "now" : dur(t.hours * 3600e3)})`).join("\n"))}">◆ ${f.tasks.length}</span>`;
+  return `<span class="pts" style="margin-left:6px" title="${esc(`Mastery Guild: this fight moves ${f.tasks.length} tasks (${ptsTxt(f.points)}); ${f.pts2h} pts finish within 2 h\n` + f.tasks.slice(0, 8).map((t) => `· ${t.skill}: ${t.what} (${ptsTxt(t.points)}, ${t.hours < 1 / 60 ? "now" : dur(t.hours * 3600e3)})`).join("\n"))}">${f.tasks.length}</span>`;
 }
 function cpGuild(P) {
   const G = S.guild?.combatGuild;
@@ -2154,11 +2292,10 @@ function cpGuild(P) {
 }
 
 // ---- right now: your exact fight, and what would be better ----
-function cpNow(P) {
+// what the save says you are fighting, against the best you could: the verdict, your Slayer task, the rate check
+function cpNowBits(P) {
   const C = P.current;
-  const lv = P.levels;
-  const levels = "";
-  if (!C || C.error) return C?.error ? `<div class="card pad">${levels}<div class="sub">Couldn't read your current fight: ${esc(C.error)}</div></div>` : "";
+  if (!C || C.error) return null;
   const skill = C.trains.length === 1 ? C.trains[0] : null;
   const st = P.styles[C.style], ps = skill ? st?.perSkill?.[skill] : null;
   const curXp = skill ? C.fight.xpHr[skill] : null, bestXp = ps?.fight?.xpHr?.[skill];
@@ -2170,17 +2307,25 @@ function cpNow(P) {
   } else if (C.swap) {
     verdict = `<div class="verdict up"><b>Same fight, better gear you own</b> (${cpPct(C.swap.gain)} XP/hr):<div style="margin-top:8px">${cpChanges(C.swap.changes)}</div></div>`;
   } else verdict = `<div class="verdict good"><span class="chip good">On track</span> &nbsp;This is the best ${esc(skill || C.style)} training you have right now.</div>`;
+  const onTrack = !(ps && bestXp > curXp * 1.05) && !C.swap;
   // task progress comes from the latest save (the plan itself is only redone when something bigger changes)
   const live = S.combatLive?.task, pTask = P.slayer?.task, task = live && pTask && pTask.master !== live.master ? null : pTask;
   const left = live ? live.killsLeft : task?.killsLeft, kh = task?.row?.killsHr;
   const taskLine = live || task ? `<div class="tiny" style="margin-top:10px">${img(P.skillIcons?.Slayer, "ic s")} Slayer task from ${esc(task?.masterName || pretty(live.master))}: <b>${esc(live?.enemyName || task?.name || pretty(live.enemy))}</b>, ${fmt(left)} of ${fmt(live?.length ?? task.length)} left${kh && (!live || live.enemy === task?.enemy) ? ` (about ${rtH(left / kh)})` : ""}.${live && S.combatLive?.enemy && live.enemy !== S.combatLive.enemy ? ` <span style="color:var(--warn-ink)">You are not fighting your task enemy, so it isn’t moving: switch to <b>${esc(live.enemyName || pretty(live.enemy))}</b> to finish it and get its Slayer XP.</span>` : ""}</div>` : "";
   const moved = S.combatLive?.enemy && S.combatLive.enemy !== C.enemy ? `<div class="tiny" style="margin-top:6px;color:var(--warn-ink)">You've switched to ${esc(pretty(S.combatLive.enemy))}: this panel updates in about half a minute.</div>` : "";
-  return `<div class="card pad">${levels}
+  const check = S.check?.skill === "Combat" ? `<div style="margin-top:6px">${checkFold(S.check, "cp-check")}</div>` : "";
+  return { C, skill, curXp, verdict, onTrack, taskLine, moved, check };
+}
+function cpNow(P) {
+  const C = P.current;
+  if (!C || C.error) return C?.error ? `<div class="card pad"><div class="sub">Couldn't read your current fight: ${esc(C.error)}</div></div>` : "";
+  const { skill, curXp, verdict, taskLine, moved, check } = cpNowBits(P);
+  return `<div class="card pad">
     <div class="who">${img(cpEIc(C.enemy), "ic l")}<div><div class="k tiny">Fighting now</div><div style="font-size:18px;font-weight:650">${esc(C.enemyName)} <span class="tiny">${esc(C.areaName || "")}</span></div>
       <div class="sub">${C.setup?.items?.Weapon ? esc(C.setup.items.Weapon.name) : "Bare hands"} · ${cpStance(C.stance)}${C.prayers?.length ? ` · prayer: ${esc(C.prayers.map(pretty).join(", "))}` : ""}</div></div></div>
     <div class="tiny" style="margin-top:6px">${[Math.round(C.fight.hitChance * 100) + "% hit", fmt(C.fight.killsHr) + " kills/hr", skill ? cpt(curXp) + " " + esc(skill) + " XP/hr" : "", C.fight.safe ? "safe" : "can hit hard"].filter(Boolean).join(" · ")}</div>
     <details class="how" data-k="cp-now-stats"><summary>Details</summary><div class="body">${cpFightStats(C.fight, skill, "")}</div></details>
-    ${verdict}${taskLine}${moved}${S.check?.skill === "Combat" ? `<div style="margin-top:6px">${checkFold(S.check, "cp-check")}</div>` : ""}</div>`;
+    ${verdict}${taskLine}${moved}${check}</div>`;
 }
 
 // ---- one style: best setup, upgrades, route to 99 ----
@@ -2196,16 +2341,60 @@ function cpStyle(P, style) {
   const main = skills.length === 1 ? skills[0] : R0?.skill || null;
   const items = N.view.items, eq = P.equipped?.items || {};
   const slots = Object.keys(CP_SLOT).filter((s) => style === "Ranged" || s !== "Ammo");
-  const grid = `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:2px 18px;margin-top:10px">${slots.map((s) => {
-    const x = items[s], cur = eq[s], diff = (x?.id || null) !== (cur?.id || null);
-    return `<div class="li" style="border-top:1px solid var(--line)"><span class="tiny" style="width:62px">${esc(CP_SLOT[s])}</span><div class="grow">${x ? cpItem(x) : `<span class="tiny">${style !== "Melee" && cur ? "take off" : "empty"}</span>`}${diff && x ? ` <span class="chip warn">swap</span>` : ""}${x && !x.owned && x.how?.[0] ? `<div class="tiny">${cpHow(x.how[0])}</div>` : ""}</div></div>`;
-  }).join("")}</div>`;
+  // what to change (each with how to get it), the materials that takes, then what you keep wearing
+  const VERB = { craft: "Make", shop: "Buy", upgrade: "Upgrade to", drop: "Get" };
+  const chg = [], keep = [], need = new Map(), worn = {}, wear = [];
+  let gpNeed = 0, nUp = 0;
+  for (const c of Object.values(eq)) if (c?.id) worn[c.id] = (worn[c.id] || 0) + 1;
+  for (const s of slots) {
+    const x = items[s], cur = eq[s];
+    if (s === "Offhand" && x && x.id === items.Weapon?.id) continue; // a 2-handed weapon shows once
+    if ((x?.id || null) === (cur?.id || null)) { if (x) keep.push({ ...x, slot: s }); continue; }
+    if (!x) { if (cur && style !== "Melee") chg.push(`<li>${img(cpIc(cur.id), "ic")}<div class="grow"><b>Take off ${esc(cur.name)}</b><div class="tiny">${esc(CP_SLOT[s])}</div></div></li>`); continue; }
+    const h = !x.owned ? x.how?.[0] : null;
+    const bits = [CP_SLOT[s]];
+    if (h?.kind === "craft") bits.push(`${h.skill} ${h.level}`);
+    else if (h?.kind === "shop") bits.push(h.text.replace(/^shop:\s*/, ""));
+    else if (h?.kind === "drop") bits.push(`drops from ${h.text.replace(/^drop:\s*/, "")}${h.hours != null ? ` (about ${rtH(h.hours)})` : ""}`);
+    // an upgrade of the piece you have on uses that piece: say so, and leave it out of the materials
+    const fromWorn = h?.kind === "upgrade" && cur && h.inputs?.some((m) => sid(m.item) === cur.id);
+    if (fromWorn) bits.push("upgrades the one you wear"); else if (cur) bits.push(`instead of ${cur.name}`);
+    if (h?.kind === "upgrade") { nUp++; gpNeed += h.gp || 0; }
+    if (h?.inputs?.length) {
+      const names = h.text.replace(/^[^:]*:\s*/, "").split(" + ").map((t) => t.replace(/^[0-9,.]+× /, ""));
+      h.inputs.forEach((m, i) => { if (fromWorn && sid(m.item) === cur.id) return; const id = "MelvorBase:" + sid(m.item), o = need.get(id) || { qty: 0, item: names[i] || pretty(m.item) }; o.qty += m.qty; need.set(id, o); });
+    }
+    if (!h) wear.push(x.name); // a piece you own: the focus card names these in one line
+    chg.push(`<li>${img(cpIc(x.id), "ic")}<div class="grow"><b>${h ? VERB[h.kind] || "Get" : "Wear"} ${esc(x.name)}</b><div class="tiny">${esc(bits.join(" · "))}</div></div></li>`);
+  }
+  // the bank plus what you wear (an upgrade eats the piece you have on)
+  const mrows = [...need].map(([id, o]) => matRow({ id, item: o.item }, o.qty, (S.bank?.[id] || 0) + (worn[sid(id)] || 0), null));
+  const gpRow = gpNeed > 0 ? [{ ...matRow({ id: "GoldPieces", item: "GP", icon: S.quests?.gpIcon }, gpNeed, S.upgrades?.gold || 0, null), okTxt: "✓ you have it" }] : [];
+  const upHow = nUp ? `<div class="tiny" style="margin-top:6px">To upgrade: take the piece off, select it in the Bank and press Upgrade.</div>` : "";
+  const keepHtml = keep.length ? `<div class="rt-mats-h${chg.length ? " gear-k-h" : ""}">${chg.length ? "Keep wearing" : "✓ Wear what you have on"}</div><div class="gear-keep">${keep.map((k) => `<span class="gk-chip" title="${esc(CP_SLOT[k.slot])}">${img(cpIc(k.id), "ic s")}<span class="nm">${esc(k.name)}</span></span>`).join("")}</div>` : "";
+  const grid = chg.length
+    ? `<div class="gear-g${mrows.length || keep.length ? " two" : ""}"><div><div class="rt-mats-h">Change</div><ul class="gear-ch">${chg.join("")}</ul>${upHow}</div><div class="gear-side">${ckMatsHtml([...mrows, ...gpRow])}${mrows.some((m) => m.short > 0) ? mkFold(chainRows(mrows, ownTake(mrows))) : ""}${keepHtml}</div></div>`
+    : keepHtml;
   const spell = N.view.spell ? `<div class="tiny" style="margin-top:8px">Spell: <b>${esc(N.view.spell.name)}</b> · uses ${N.view.spell.runes.map((r) => `${Math.round(r.qty * 10) / 10} ${esc(r.name)}`).join(" + ")} a cast (${fmt(N.fight.attacksHr)} casts/hr). You have ${N.view.spell.runes.map((r) => `${fmt(r.have)} ${esc(r.name)}`).join(", ")}: enough for about ${rtH(Math.min(...N.view.spell.runes.map((r) => r.have / Math.max(1e-9, r.qty * N.fight.attacksHr))))}.</div>` : "";
   // a thrown weapon is its own ammo; worn ammo counts as yours; `uses` is after what your gear saves
   const shot = style === "Ranged" ? items.Ammo || items.Weapon : null, shotUse = shot && (N.uses || []).find((u) => u.id === "MelvorBase:" + shot.id);
   const shotHave = shotUse ? (S.bank?.[shotUse.id] || 0) + (S.combatLive?.quiver?.[shotUse.id] || 0) : 0;
   const ammo = shotUse ? `<div class="tiny" style="margin-top:8px">${items.Ammo ? "Ammo" : "Thrown"}: about ${fmt(shotUse.qty)} ${esc(shot.name)} an hour; you have ${fmt(shotHave)} (about ${rtH(shotHave / Math.max(1e-9, shotUse.qty))}).</div>` : "";
-  const best = `<div class="sec" style="margin-top:16px"><div class="sec-h"><div><h2>${R0 ? "Gear for step 1" : `Your best ${esc(style)} setup`}</h2><div class="sub">${N.fromPlan ? "You don't own anything for this style yet: this is what to make or buy first." : "From what you own. \"Swap\" marks what to change from what you wear now."}${F?.d ? ` Step 1 is a guild stop on ${esc(F.d.enemyName)} in ${esc(F.d.stanceName)} with your ${esc(F.d.weapon?.name || "weapon")}; then` : ""} ${F?.d ? "fight" : "Fight"} <b>${esc(N.enemyName)}</b>${cgBadge(N.enemy, style, N.view.stance)} in ${esc(N.areaName)}, ${cpStance(N.view.stance)}.</div></div></div>
+  // step 1's gear as a strip of slots (a piece to change is marked), for the focus card at the top of the page
+  const strip = slots.map((s) => {
+    const x = items[s], cur = eq[s];
+    if (s === "Offhand" && x && x.id === items.Weapon?.id) return "";
+    const off = !x && cur && style !== "Melee";
+    if (!x && !off) return "";
+    const changed = off || (x?.id || null) !== (cur?.id || null), tip = `${CP_SLOT[s]}: ${off ? "take off " + cur.name : x.name}${changed ? " (change)" : ""}`;
+    return `<span class="fc-slot${changed ? " chg" : ""}${off ? " off" : ""}" title="${esc(tip)}" role="img" aria-label="${esc(tip)}">${img(cpIc((x || cur).id), "ic")}</span>`;
+  }).join("");
+  // pieces you own go in one line; only what you still have to get, make or take off gets a row
+  const rows = chg.filter((h) => !wear.some((w) => h.includes(`<b>Wear ${esc(w)}</b>`)));
+  const wearLine = wear.length ? `<div class="fc-wear">Put on ${esc(andList(wear))}.</div>` : "";
+  const chgHtml = !chg.length ? "" : !rows.length ? wearLine : `${wearLine}<div class="gear-g${mrows.length ? " two" : ""}" style="margin-top:10px"><div><div class="rt-mats-h">Get first</div><ul class="gear-ch">${rows.join("")}</ul>${upHow}</div>${mrows.length || gpRow.length ? `<div class="gear-side">${ckMatsHtml([...mrows, ...gpRow])}${mrows.some((m) => m.short > 0) ? mkFold(chainRows(mrows, ownTake(mrows))) : ""}</div>` : ""}</div>`;
+  CP_GEAR = R0 ? { style, strip, chgHtml, nChg: chg.length, spell, ammo, fight: N.fight, main: main || (CP_TRAINS[N.view.stance] || "").split(" + ")[0] || null, N, fromPlan: N.fromPlan, badge: cgBadge(N.enemy, style, N.view.stance) } : null;
+  const best = `<div class="sec" style="margin-top:16px"><div class="sec-h"><div><h2>${R0 ? "Gear for step 1" : `Your best ${esc(style)} setup`}</h2><div class="sub">${N.fromPlan ? "You don't own anything for this style yet: this is what to make or buy first. " : ""}${F?.d ? `Step 1 is a guild stop on ${esc(F.d.enemyName)} in ${esc(F.d.stanceName)} with your ${esc(F.d.weapon?.name || "weapon")}; then` : ""} ${F?.d ? "fight" : "Fight"} <b>${esc(N.enemyName)}</b>${cgBadge(N.enemy, style, N.view.stance)} in ${esc(N.areaName)} · ${esc(pretty(N.view.stance))} stance <span class="tiny">(trains ${esc(CP_TRAINS[N.view.stance] || "?")})</span>.</div></div></div>
     <div class="card pad">${grid}${spell}${ammo}${cpFightStats(N.fight, main || (CP_TRAINS[N.view.stance] || "").split(" + ")[0] || null, "")}</div></div>`;
   const per = skills.length > 1 ? `<div class="sec"><div class="sec-h"><div><h2>Training each skill</h2><div class="sub">Each melee skill has its own stance, so the best weapon for each can differ.</div></div></div>
     <div class="card scroll"><table><thead><tr><th class="l">Skill</th><th class="l">Fight</th><th class="l">Stance</th><th class="l">Weapon</th><th>XP/hr</th><th>Food/hr</th><th>99 at this pace</th></tr></thead><tbody>
@@ -2220,7 +2409,7 @@ function cpStyle(P, style) {
       <td class="l">${u.needs.length ? u.needs.map((n) => `<span class="chip">${esc(n)}</span>`).join(" ") : `<span class="chip good">wear now</span>`}</td>
       <td class="wrap">${u.how.map(cpHow).join("<br>")}</td></tr>`).join("")}
     </tbody></table></div></div>` : "";
-  return best + per + upT + routeHtml;
+  return CP_GEAR ? routeHtml + upT + per : best + per + upT + routeHtml;
 }
 
 // guild tasks a route step finishes, grouped by wording ("×2" for tiers of the same task)
@@ -2254,9 +2443,39 @@ function cpGWhy(GR, style) {
     ${barRows(W.map((w) => ({ name: w.reason, val: w.pts, valTxt: ptsTxt(w.pts), cls: "lock", title: `${w.tasks} tasks${w.hours ? ", about " + Math.round(w.hours) + " h in all" : ""}. ${tip[w.reason] || ""}` })), mx)}
     <div class="tiny legend">Counts all 8 combat guilds · tap a bar for more</div></details>`;
 }
-// the Combat page's "Do this now": step 1 of the route on the open style tab (set by cpRoute)
-let CP_FIRST = null;
-const cpDoNow = (a) => doNow(`<div class="nc-main" style="padding:10px 0">${img(a.icon, "ic")}<div class="grow"><div class="nc-title">${esc(a.title)}</div><div class="sub">${esc(a.sub)}</div></div><div class="nc-time"><b>${rtH(a.hours)}</b><span class="tiny">${a.me ? "left" : "planned"}</span></div></div>${a.me ? `<div class="nowbar">● You're doing this now</div>` : ""}`, { right: `<span class="tiny">step 1 of the ${esc(a.style)} route</span>` });
+// the Combat page's "Do this now": step 1 of the route on the open style tab (set by cpRoute), and its gear (set by cpStyle)
+let CP_FIRST = null, CP_GEAR = null;
+function cpFocus(P, a, G) {
+  const r = a.r, d = a.d, f = G.fight, sk = G.main;
+  const B = P.current && !P.current.error && P.current.style === a.style ? cpNowBits(P) : null;
+  const live = S.combatLive?.enemy;
+  // where you are: doing it (with the verdict folded in when it's good news), fighting something else, or not started
+  let status;
+  if (a.me) status = `<span class="fc-now">Doing now</span>${B?.onTrack ? `<span class="tiny">the best ${esc(B.skill || a.style)} training you have</span><span class="chip good">on track</span>` : ""}`;
+  else if (live && B) status = `<span class="fc-off">You're fighting ${esc(B.C.enemyName)} instead: step 1 comes first</span>`;
+  else if (P.current && !P.current.error && P.current.style !== a.style) status = `<span class="tiny">You're fighting ${esc(P.current.enemyName)} with ${esc(P.current.style)}</span><a href="#/combat" class="tiny" onclick="ui.cpTab=${esc(JSON.stringify(P.current.style))};store.set('melvorCpTab',ui.cpTab);render();return false">open ${esc(P.current.style)} ›</a>`;
+  else status = "";
+  const sf = a.me && !d ? stepFrac(r.skill, r.from, r.to) : null;
+  const bar = sf ? `<div class="fc-bar" title="${Math.round(sf.frac * 100)}% of ${esc(r.skill)} ${sf.fromLv} → ${r.to}"><i style="width:${(sf.frac * 100).toFixed(1)}%"></i></div>` : "";
+  const then = d ? `<div class="tiny" style="margin-top:10px">Then fight <b>${esc(G.N.enemyName)}</b>${G.badge} in ${esc(pretty(G.N.view.stance))} stance with this gear:</div>` : "";
+  const gearNote = G.fromPlan ? "Make or buy these first" : G.nChg ? `${G.nChg} to change` : "Your gear is right";
+  const food = S.combatPlan?.food;
+  const stat = (k, v, n) => `<div class="stat"><div class="k">${k}</div><div class="v">${v}</div><div class="n">${n}</div></div>`;
+  const stats = f ? `<div class="fc-stats">${[
+    sk ? stat(`${esc(sk)} XP`, `${cpt(f.xpHr?.[sk])}<span class="tiny"> /hr</span>`, `+ ${cpt(f.xpHr?.Hitpoints)} Hitpoints`) : "",
+    stat("Kills", `${fmt(f.killsHr)}<span class="tiny"> /hr</span>`, `you hit ${Math.round(f.hitChance * 100)}%`),
+    stat("Biggest hit", fmt(f.worstHit), `of your ${fmt(f.maxHp)} HP ${f.safe ? `<span class="chip good">safe</span>` : `<span class="chip warn">can kill you</span>`}`),
+    stat("Food", `${f.foodHr == null ? "–" : f.foodHr < 0.5 ? "< 1" : fmt(f.foodHr)}<span class="tiny"> /hr</span>`, food ? `${esc(food.name)} · have ${fmt(food.qty)}` : "none picked"),
+  ].join("")}</div>` : "";
+  const body = `<div class="nc-main" style="padding:10px 0 4px">${img(a.icon, "ic")}<div class="grow"><div class="nc-title">${esc(a.title)}</div><div class="sub">${esc(a.sub)}</div></div><div class="nc-time"><b>${rtH(a.hours)}</b><span class="tiny">${a.me ? "left" : "planned"}</span></div></div>
+    ${bar}${status ? `<div class="fc-st">${status}</div>` : ""}
+    ${B && !B.onTrack && a.me ? B.verdict : ""}${a.extra || ""}${then}
+    <div class="fc-slots">${G.strip}<span class="tiny fc-gnote">${gearNote}</span></div>${G.chgHtml}${G.spell}${G.ammo}
+    ${stats}<details class="how" data-k="cp-fc-more"><summary>Fight details</summary><div class="body">${cpFightStats(f, sk, "")}</div></details>
+    ${B ? B.taskLine + B.moved + B.check : ""}`;
+  return doNow(body, { right: `<span class="tiny">step 1 of the ${esc(a.style)} route</span>`, cls: kc(sk).trim() });
+}
+const cpDoNow = (a) => doNow(`<div class="nc-main" style="padding:10px 0">${img(a.icon, "ic")}<div class="grow"><div class="nc-title">${esc(a.title)}</div><div class="sub">${esc(a.sub)}</div></div><div class="nc-time"><b>${rtH(a.hours)}</b><span class="tiny">${a.me ? "left" : "planned"}</span></div></div>${a.me ? `<div class="nowbar">Doing now</div>` : ""}`, { right: `<span class="tiny">step 1 of the ${esc(a.style)} route</span>` });
 function cpRoute(P, style, st) {
   const R = st.route;
   if (!R) return "";
@@ -2294,7 +2513,7 @@ function cpRoute(P, style, st) {
     const a0 = (t.from / t.need * 100), a1 = ((done ? t.need : t.to) - t.from) / t.need * 100, now = Math.min(100, h / t.need * 100);
     return `<div class="gt2${fin ? " fin" : ""}">${img(P.skillIcons?.[t.skill], "ic s")}<div class="gtx"><div>${esc(t.what)}</div>
       <div class="gbar"><i class="had" style="width:${a0.toFixed(1)}%"></i><i class="${done ? "fill" : "part"}" style="width:${Math.max(0, a1).toFixed(1)}%"></i><b style="left:${now.toFixed(1)}%"></b></div>
-      <div class="gp">${fin ? "✓ done" : `${cpt(Math.floor(h))} / ${cpt(t.need)}`}${done ? "" : ` · this stop gets you to ${cpt(Math.floor(t.to))}`}</div></div>${done ? `<span class="gpt">+${t.points}</span>` : `<span class="gpt dim">finish later</span>`}</div>`;
+      <div class="gp">${fin ? "✓ done" : `${cpt(Math.floor(h))} / ${cpt(t.need)}`}${done ? "" : ` · this stop gets you to ${cpt(Math.floor(t.to))}`}</div></div>${done ? `<span class="gpt pts">${t.points}</span>` : `<span class="gpt dim">finish later</span>`}</div>`;
   };
   // tiers of one task as one row, with the bar for the biggest
   const taskRows = (L, done) => tierGroups(L).map((g) => { const t = g.ts[g.ts.length - 1]; return g.ts.length < 2 ? taskRow(t, done) : taskRow({ ...t, what: t.what + " · " + g.tiers, points: g.ts.reduce((a, x) => a + (x.points || 0), 0) }, done); }).join("");
@@ -2327,11 +2546,12 @@ function cpRoute(P, style, st) {
       // time left: the slowest task, scaled by what you've done since the plan was made
       const leftFrac = Math.max(0, ...d.tasks.map((t) => (t.need - haveOf(t)) / Math.max(1e-9, t.need - t.from)));
       const xpTxt = Object.entries(d.xpHr || {}).filter(([k, v]) => v > 0 && k !== "Hitpoints").map(([k, v]) => `+${cpt(v * d.hours)} ${esc(k)} XP`).join(" · ");
-      if (j === 0) firstAct = { title: `Fight ${d.enemyName} in ${d.stanceName} stance`, icon: cpEIc(d.enemy), sub: [d.areaName, d.weapon?.name].filter(Boolean).join(" · "), hours: d.hours * (me ? leftFrac : 1), me, r, d };
-      return `<div class="ck stop${me ? " me" : ""}${j === 0 ? " next" : ""}" data-step="${esc([style, "stop", d.enemy, d.stance, r.skill, r.from].join("|"))}"><div class="rnum">${n}</div><div class="ckb">
-        <div class="ckh"><div class="who">${img(cpEIc(d.enemy), "ic s")}<div><span class="kind">Guild stop</span><b>Fight ${esc(d.enemyName)} in ${esc(d.stanceName)} stance</b><div class="tiny">${esc(d.areaName || "")} · ${esc(d.weapon?.name || "")}${xpTxt ? " · " + xpTxt : ""}</div>${mk}</div></div>
+      if (j === 0) firstAct = { title: `Fight ${d.enemyName} in ${d.stanceName} stance`, icon: cpEIc(d.enemy), sub: [d.areaName, d.weapon?.name].filter(Boolean).join(" · "), hours: d.hours * (me ? leftFrac : 1), me, r, d,
+        extra: `<div class="rt-mats-h fc-xh">Tasks to finish</div><div class="glist">${taskRows(d.tasks, true)}${taskRows(d.moves || [], false)}</div><div class="tiny">Stop when they show ✓, then go to step 2.</div>` };
+      return `<div class="ck stop${kc(r.skill)}${me ? " me" : ""}${j === 0 ? " next" : ""}" data-step="${esc([style, "stop", d.enemy, d.stance, r.skill, r.from].join("|"))}"><div class="rnum">${n}</div><div class="ckb">
+        <div class="ckh"><div class="who">${img(cpEIc(d.enemy), "ic s kt")}<div><span class="kind">Guild stop</span><b>Fight ${esc(d.enemyName)} in ${esc(d.stanceName)} stance</b><div class="tiny">${esc(d.areaName || "")} · ${esc(d.weapon?.name || "")}${xpTxt ? " · " + xpTxt : ""}</div>${mk}</div></div>
           <span class="ckhr rt-hr">${rtH(d.hours * (me ? leftFrac : 1))}<span class="tiny">${me ? "left" : `${fmt(tot)} h total`}</span></span></div>
-        ${me ? `<div class="nowbar">● You're doing this now</div>` : ""}
+        ${me ? `<div class="nowbar">Doing now</div>` : ""}
         <div class="glist">${taskRows(d.tasks, true)}${taskRows(d.moves || [], false)}</div>
         <div class="tiny">Stop when the tasks above show ✓, then go to ${n + 1 <= acts.length ? "step " + (n + 1) : "the end"}.</div>
         ${ups.map((u) => `<div class="rankup">${img(P.skillIcons?.[u.skill], "ic s")} Rank up: <b>${esc(u.name)}</b><span class="tiny">${esc(rankGivesTxt({ gives: givesOf[u.skill + "|" + u.name] }))}</span></div>`).join("")}
@@ -2360,11 +2580,12 @@ function cpRoute(P, style, st) {
     // three parts on the sub line; where it is, food and prayer go one line down
     const where = [r.areaName, r.prayer ? prayTxt(r.prayer) : "", foodN != null && !(mk && r.uses?.some((u) => u.food)) && foodN * left >= 0.5 ? `${cpt(Math.ceil(foodN * left - 1e-6))} ${food?.name || "food"}` : ""].filter(Boolean).join(" · ");
     const title = `Fight ${r.enemyName} in ${pretty(r.stance)} stance`;
-    if (j === 0) firstAct = { title, icon: cpEIc(r.enemy), sub: `${r.skill} ${r.from} → ${r.to} · ${cpt(r.xpHr)} XP/hr`, hours: me ? hLeft(r, r.skill, r.to, r.xpHr) : r.hours, me, r };
-    return `<div class="ck train${me ? " me" : ""}${j === 0 ? " next" : ""}" data-step="${esc([style, "train", r.skill, r.from, r.to, r.enemy].join("|"))}"><div class="rnum">${n}</div><div class="ckb">
-      <div class="ckh"><div class="who">${img(cpEIc(r.enemy), "ic s")}<div><span class="kind">Train</span><b>${esc(title)}</b><div class="tiny">${esc(r.skill)} ${r.from} → ${r.to} · ${esc(r.setup.items.Weapon?.name || "no weapon")} · ${cpt(r.xpHr)} XP/hr</div>${where ? `<div class="tiny">${esc(where)}</div>` : ""}${mk}</div></div>
+    if (j === 0) firstAct = { title, icon: cpEIc(r.enemy), sub: `${r.skill} ${r.from} → ${r.to} · ${cpt(r.xpHr)} XP/hr`, hours: me ? hLeft(r, r.skill, r.to, r.xpHr) : r.hours, me, r,
+      extra: gl || ups.length ? `${gl ? `<div class="rt-mats-h fc-xh">Along the way</div>${gl}` : ""}${ups.map((u) => `<div class="rankup">${img(P.skillIcons?.[u.skill], "ic s")} Rank up: <b>${esc(u.name)}</b><span class="tiny">${esc(rankGivesTxt({ gives: givesOf[u.skill + "|" + u.name] }))}</span></div>`).join("")}` : "" };
+    return `<div class="ck train${kc(r.skill)}${me ? " me" : ""}${j === 0 ? " next" : ""}" data-step="${esc([style, "train", r.skill, r.from, r.to, r.enemy].join("|"))}"><div class="rnum">${n}</div><div class="ckb">
+      <div class="ckh"><div class="who">${img(cpEIc(r.enemy), "ic s kt")}<div><b>${esc(title)}</b><div class="tiny">${esc(r.skill)} ${r.from} → ${r.to} · ${esc(r.setup.items.Weapon?.name || "no weapon")} · ${cpt(r.xpHr)} XP/hr</div>${where ? `<div class="tiny">${esc(where)}</div>` : ""}${mk}</div></div>
         <span class="ckhr rt-hr">${rtH(me ? hLeft(r, r.skill, r.to, r.xpHr ?? r.fight?.xpHr?.[r.skill] ?? 0) : r.hours)}<span class="tiny">${me ? "left" : `${fmt(tot)} h total`}</span></span></div>
-      ${me ? `<div class="nowbar">● You're doing this now · ${esc(r.skill)} ${sf ? sf.fromLv + " → " + r.to + ", " + Math.round(sf.frac * 100) : Math.round(frac * 100)}% done</div>` : ""}
+      ${me ? `<div class="nowbar">Doing now · ${esc(r.skill)} ${sf ? sf.fromLv + " → " + r.to + ", " + Math.round(sf.frac * 100) : Math.round(frac * 100)}% done</div>` : ""}
       ${pick}${changes}${gl}
       ${ups.map((u) => `<div class="rankup">${img(P.skillIcons?.[u.skill], "ic s")} Rank up: <b>${esc(u.name)}</b><span class="tiny">${esc(rankGivesTxt({ gives: givesOf[u.skill + "|" + u.name] }))}</span></div>`).join("")}
       ${notes ? `<div class="tiny rnotes">${notes}</div>` : ""}
@@ -2374,7 +2595,9 @@ function cpRoute(P, style, st) {
   const a0 = acts[0];
   const off = cur && doing !== 0 ? `<div class="offplan">You're fighting <b>${esc(cur.enemyName)}</b> in ${esc(pretty(cur.stance))} stance${doing > 0 ? `: that's step ${doing + 1}, but step 1 comes first` : ": that isn't on this plan"}. Step 1 is <b>${a0 ? (a0.kind === "stop" ? `${esc(a0.d.enemyName)} in ${esc(a0.d.stanceName)}` : `${esc(a0.r.skill)} on ${esc(a0.r.enemyName)} in ${esc(pretty(a0.r.stance))}`) : ""}</b>.</div>` : "";
   const SHOW = 4;
-  const list = moreList("rt-rest-" + style, cards, SHOW, { step: 10, what: "steps", note: (sh) => `${cards.length - sh} left` });
+  // step 1 is in the card at the top of the page (cpFocus), so the list starts at step 2
+  const skip1 = !!firstAct?.r?.setup, rest = skip1 ? cards.slice(1) : cards;
+  const list = rest.length ? moreList("rt-rest-" + style, rest, SHOW, { step: 10, what: "steps", note: (sh) => `${rest.length - sh} left` }) : `<div class="tiny">Nothing after step 1.</div>`;
   const GR = R.guild;
   const gsk = Object.keys(gain).sort((a, b) => gain[b] - gain[a]);
   const at99 = (R.steps || []).every((r) => r.final); // already 99: only guild fights are left
@@ -2390,8 +2613,8 @@ function cpRoute(P, style, st) {
     }).join("")}</div>
     <div class="tiny legend"><span class="sym now">■</span> points now · <span class="sym best">■</span> added by this route · ticks are ranks</div>${cpGWhy(GR, style)}</div>` : "";
   const sub = style === "Melee" ? "Do the steps in order: guild stops first, with a weapon you already have, then the training." : "Do the steps in order: guild stops first, then the training.";
-  return `<div class="sec"><div class="sec-h"><div><h2>${esc(style)}: what to do, in order</h2><div class="sub">${at99 ? "You're already 99, so these are the guild fights left, using a weapon you already have or can make." : sub} The list updates from your save as you play.</div></div></div>
-    ${off}${craftNote(R)}<div class="ckitems">${list}</div>
+  return `<div class="sec"><div class="sec-h"><div><h2>${skip1 ? "Next steps" : `${esc(style)}: what to do, in order`}</h2><div class="sub">${at99 ? "You're already 99, so these are the guild fights left, using a weapon you already have or can make." : sub} The list updates from your save as you play.</div></div></div>
+    ${skip1 ? "" : off}${craftNote(R)}<div class="ckitems">${list}</div>
     <div class="tiny" style="margin:8px 0 14px">${R.unfinished ? "Stopped early: past this point nothing you can reach is safe enough." : at99 ? (cards.length ? `About ${fmt(tot)} hours of guild fights: you're already 99` : "You're already 99, and no guild fight within reach is left") : `About ${fmt(tot)} hours of fighting to 99`}${MS?.supplyHours > 1 ? `, plus ${fmt(MS.supplyHours)} hours making ${makesWhat(style)}${(() => { const g = MS.gained.filter((x) => x.to > x.from).sort((a, b) => b.xp - a.xp)[0]; return g ? ` (which also trains ${esc(g.skill)} ${g.from} → ${Math.min(99, g.to)})` : ""; })()}` : ""}${foodTot > 0 && food ? `, eating about ${cpt(foodTot)} ${esc(food.name)} (you have ${fmt(food.qty)})` : ""}${Object.keys(use).length ? `, using about ${Object.entries(use).map(([k, v]) => `${cpt(v)} ${esc(k)}`).join(", ")}` : ""}.</div>
     ${gsum}</div>
     ${cpHowWorked(P)}`;
@@ -2447,8 +2670,8 @@ function cpSlayer(P) {
   const route = Sl.route.length ? `<div class="sec"><div class="sec-h"><div><h2>Slayer route to 99</h2><div class="sub">Uses the quickest master whose tasks pay for their own rerolls. Your melee levels climb along the way, so harder masters open up.</div></div></div>
     <div class="card rt-steps"><div class="ckitems">${Sl.route.map((r, i) => { tot += r.hours;
       const notes = [r.permits.length ? `Buy first: <b>${esc(r.permits.join(", "))}</b>` : "", r.skip.length ? esc(cap(slSkip(r))) : "", r.heavy ? "Bring a lot of food" : "", slCoins(r), (() => { const t = makeTxt(MS?.supply?.[i]?.main); return t ? `Make first: ${t}` : ""; })()].filter(Boolean);
-      return `<div class="ck train${i === 0 ? " next" : ""}" data-step="${esc(["slayer", r.masterName, r.to].join("|"))}"><div class="rnum">${i + 1}</div><div class="ckb">
-        <div class="ckh"><div class="who">${img(P.skillIcons?.Slayer, "ic s")}<div><span class="kind">Train</span><b>Do tasks from ${esc(r.masterName)}</b><div class="tiny">Slayer ${r.from} → ${r.to} · ${cpt(r.xpHr)} XP/hr${r.melee ? ` · Attack ${r.melee.Attack} · Strength ${r.melee.Strength} · Defence ${r.melee.Defence}` : ""}</div>${notes.map((x) => `<div class="tiny">${x}</div>`).join("")}</div></div>
+      return `<div class="ck train kx sk-Slayer${i === 0 ? " next" : ""}" data-step="${esc(["slayer", r.masterName, r.to].join("|"))}"><div class="rnum">${i + 1}</div><div class="ckb">
+        <div class="ckh"><div class="who">${img(P.skillIcons?.Slayer, "ic s kt")}<div><b>Do tasks from ${esc(r.masterName)}</b><div class="tiny">Slayer ${r.from} → ${r.to} · ${cpt(r.xpHr)} XP/hr${r.melee ? ` · Attack ${r.melee.Attack} · Strength ${r.melee.Strength} · Defence ${r.melee.Defence}` : ""}</div>${notes.map((x) => `<div class="tiny">${x}</div>`).join("")}</div></div>
         <span class="ckhr rt-hr">${rtH(r.hours)}<span class="tiny">${fmt(tot)} h total</span></span></div></div></div>`; }).join("")}</div></div></div>` : "";
   return taskCard + masters + enemies + route;
 }
@@ -2608,7 +2831,7 @@ const matIc = (m) => m.icon || S.combatPlan?.icons?.[m.id] || S.combatPlan?.icon
 function ckMatsHtml(M) {
   if (!M?.length) return "";
   const ok = M.every((u) => u.short <= 0);
-  return `<div class="ck-mats${ok ? " ok" : ""}"><div class="rt-mats-h">${ok ? "✓ You have the materials" : "Materials"}</div>${M.map((u) => `<div class="rt-mat">${img(matIc(u), "ic s")}<span class="nm">${fmt(u.need)} ${esc(u.item)}</span><span class="st ${u.short > 0 ? "warn-ink" : "good-ink"}">${u.short > 0 ? `have ${fmt(u.have)} · short ${fmt(u.short)}` : "✓ in bank"}</span>${u.short > 0 && u.how ? `<span class="how tiny">${esc(u.how)}</span>` : ""}</div>`).join("")}</div>`;
+  return `<div class="ck-mats${ok ? " ok" : ""}"><div class="rt-mats-h">${ok ? "✓ You have the materials" : "Materials"}</div>${M.map((u) => `<div class="rt-mat">${img(matIc(u), "ic s")}<span class="nm">${fmt(u.need)} ${esc(u.item)}</span><span class="st ${u.short > 0 ? "warn-ink" : "good-ink"}">${u.short > 0 ? `have ${fmt(u.have)} · short ${fmt(u.short)}` : u.okTxt || "✓ in bank"}</span>${u.short > 0 && u.how ? `<span class="how tiny">${esc(u.how)}</span>` : ""}</div>`).join("")}</div>`;
 }
 // "Making them takes 17 min": one row per thing to get, inputs first, with its time (shared by Combat, Plan, Guild and skill pages)
 const MAKE_SKILLS = new Set(["Smithing", "Fletching", "Crafting", "Runecrafting", "Cooking", "Herblore", "Beastcrafting", "Firemaking"]);
@@ -3018,19 +3241,20 @@ function ckDoing(CK) {
 }
 function ckItemCard(it, opts = {}) {
   const K = it.label || { train: "Train", gather: "Gather", guild: "Guild tasks", buy: "Buy", stop: "Guild stop", stuck: "Can't plan yet" }[it.kind] || "";
-  const tl = (t, fin) => `<div class="ckt${t.done ? " fin" : ""}">${img(ckSkIc(t.skill), "ic s")}<span>${esc(rtWhat(t.what))}${t.need != null && t.have != null ? ` <span class="tiny">${t.done ? "✓" : cpt(Math.floor(t.have)) + " / " + cpt(t.need)}</span>` : t.done ? ` <span class="tiny">✓</span>` : ""}</span>${t.points ? `<b>+${t.points}</b>` : ""}</div>`;
+  const tl = (t, fin) => `<div class="ckt${t.done ? " fin" : ""}">${img(ckSkIc(t.skill), "ic s")}<span>${esc(rtWhat(t.what))}${t.need != null && t.have != null ? ` <span class="tiny">${t.done ? "✓" : cpt(Math.floor(t.have)) + " / " + cpt(t.need)}</span>` : t.done ? ` <span class="tiny">✓</span>` : ""}</span>${t.points ? `<b class="pts">${t.points}</b>` : ""}</div>`;
   // tiers of one task in a single row: "Kill … · 3 tasks (60 → 400 → 2,000) · 833 / 2,000"
   const tlg = (L) => tierGroups(L).map((g) => {
     if (g.ts.length < 2) return tl(g.ts[0]);
     const last = g.ts[g.ts.length - 1], done = !g.open.length, pts = g.ts.reduce((a, t) => a + (t.points || 0), 0);
-    return `<div class="ckt${done ? " fin" : ""}">${img(ckSkIc(last.skill), "ic s")}<span>${esc(rtWhat(g.goal.what))} <span class="tiny">${esc(g.tiers)}${done ? " · ✓" : last.need != null && g.ts.some((t) => t.have != null) ? ` · ${cpt(Math.floor(g.have))} / ${cpt(last.need)}` : ""}</span></span>${pts ? `<b>+${pts}</b>` : ""}</div>`;
+    return `<div class="ckt${done ? " fin" : ""}">${img(ckSkIc(last.skill), "ic s")}<span>${esc(rtWhat(g.goal.what))} <span class="tiny">${esc(g.tiers)}${done ? " · ✓" : last.need != null && g.ts.some((t) => t.have != null) ? ` · ${cpt(Math.floor(g.have))} / ${cpt(last.need)}` : ""}</span></span>${pts ? `<b class="pts">${pts}</b>` : ""}</div>`;
   });
   const tasks = it.tasks.length ? `<div class="ckts">${tlg(it.tasks).join("")}</div>` : "";
-  const along = it.along?.length ? `<div class="tiny ck-al">◆ Also finishes on the way (+${it.along.reduce((a, t) => a + (t.points || 0), 0)})</div><div class="ckts">${moreList("al-" + (it.block?.key || "") + "-" + it.title, tlg(it.along), 2, { small: true })}</div>` : "";
+  const along = it.along?.length ? `<div class="tiny ck-al">Also finishes on the way <span class="pts">${it.along.reduce((a, t) => a + (t.points || 0), 0)}</span></div><div class="ckts">${moreList("al-" + (it.block?.key || "") + "-" + it.title, tlg(it.along), 2, { small: true })}</div>` : "";
   const ranks = (it.ranks || []).map((r) => `<div class="rankup">${img(ckSkIc(r.skill || it.block?.skill), "ic s")} Rank up: <b>${esc(r.name)}</b><span class="tiny">${esc(rankGivesTxt(r))}</span></div>`).join("");
-  return `<div class="ck ${it.kind}${it.done ? " done" : ""}${opts.me ? " me" : ""}${opts.next ? " next" : ""}" data-step="${esc([it.block?.key, it.kind, it.skill, it.title, it.to ?? it.at ?? ""].join("|"))}"><div class="rnum">${it.done ? "✓" : it.n}</div><div class="ckb">
-    <div class="ckh"><div class="who">${img(it.icon, "ic s")}<div><span class="kind">${K}</span><b>${esc(it.title.charAt(0).toUpperCase() + it.title.slice(1))}</b>${it.sub ? `<div class="tiny">${esc(it.sub)}${it.gear ? " · new gear: " + esc(it.gear) : ""}${it.needN > 0 && it.have > 0 ? ` · you have ${cpt(Math.floor(it.have))} / ${cpt(it.needN)}` : ""}</div>` : ""}${it.done ? "" : it.mrows ? ckMatsHtml(it.mrows) + mkFold(it.mchain) : it.first ? `<div class="tiny">First: ${esc(it.first)}</div>` : ""}${it.list?.length ? moreList("ls-" + (it.block?.key || "") + "-" + it.title, it.list.map((x) => `<div class="tiny">${esc(x)}</div>`), 0, { small: true }) : ""}${it.warn && !it.done ? `<div class="ckwarn">${esc(it.warn)}</div>` : ""}</div></div><span class="ckhr">${it.hours > 0 ? rtH(it.hours) : ""}</span></div>
-    ${opts.me ? `<div class="nowbar">● You're doing this now</div>` : ""}${tasks}${along}${ranks}</div></div>`;
+  const sk = it.skill || it.block?.skill, Kshow = /^(Train|Gather|Make|Buy|Guild tasks)$/.test(K) ? "" : K;
+  return `<div class="ck ${it.kind}${kc(sk)}${it.done ? " done" : ""}${opts.me ? " me" : ""}${opts.next ? " next" : ""}" data-step="${esc([it.block?.key, it.kind, it.skill, it.title, it.to ?? it.at ?? ""].join("|"))}"><div class="rnum">${it.done ? "✓" : it.n}</div><div class="ckb">
+    <div class="ckh"><div class="who">${img(it.icon, "ic s kt")}<div>${Kshow ? `<span class="kind">${Kshow}</span>` : ""}<b>${esc(it.title.charAt(0).toUpperCase() + it.title.slice(1))}</b>${it.sub ? `<div class="tiny">${esc(it.sub)}${it.gear ? " · new gear: " + esc(it.gear) : ""}${it.needN > 0 && it.have > 0 ? ` · you have ${cpt(Math.floor(it.have))} / ${cpt(it.needN)}` : ""}</div>` : ""}${it.done ? "" : it.mrows ? ckMatsHtml(it.mrows) + mkFold(it.mchain) : it.first ? `<div class="tiny">First: ${esc(it.first)}</div>` : ""}${it.list?.length ? moreList("ls-" + (it.block?.key || "") + "-" + it.title, it.list.map((x) => `<div class="tiny">${esc(x)}</div>`), 0, { small: true }) : ""}${it.warn && !it.done ? `<div class="ckwarn">${esc(it.warn)}</div>` : ""}</div></div><span class="ckhr">${it.hours > 0 ? rtH(it.hours) : ""}</span></div>
+    ${opts.me ? `<div class="nowbar">Doing now</div>` : ""}${tasks}${along}${ranks}</div></div>`;
 }
 // ---------- shared layout pieces ----------
 const st = (k, v, n) => `<div class="st"><div class="k">${esc(k)}</div><div class="v">${v}</div>${n ? `<div class="n">${esc(n)}</div>` : ""}</div>`;
@@ -3144,10 +3368,10 @@ function nowCard(CK, doing, next, focus) {
   const ratesF = A ? `<details class="nc-rates" data-k="nc-rates"><summary><span>${R.live ? `<b>${cpt(R.live)}</b> XP/hr now` : "No live rate yet"}${R.pred ? ` · maths says ${cpt(R.pred)} at your level` : ""}</span>${rOff ? `<span class="tag warn">${rOff}</span>` : R.c?.minutes >= 5 ? `<span class="tag done">Matches the maths</span>` : ""}<span class="more">Details</span></summary>${rates}</details>` : "";
   // you started this skill before the plan gets to it: say where the plan has it, not the levels it expects by then
   const early = (it) => { const l = it === doing && it.match?.skill === it.skill ? skillOf(it.skill)?.level : null; return l != null && it.startLv > l ? `You're early, which is fine: the plan does this ${it.startLv >= 99 ? `once ${it.skill} is 99` : `at ${it.skill} ${it.startLv}`}, you're ${l}` : ""; };
-  const itemMain = (it, timeLab) => `<div class="nc-main">${img(it.icon, "ic")}<div class="grow"><div class="nc-title">${capT(it.title)}</div><div class="sub">${esc(early(it) || it.sub || "")}${it.gear ? " · new gear: " + esc(it.gear) : ""}</div>${it.mrows?.length ? ckMatsHtml(it.mrows) + mkFold(it.mchain) : it.first ? `<div class="sub">First: ${esc(it.first)}</div>` : ""}</div><div class="nc-time"><b>${it.hours > 0 ? rtH(hLeft(it)) : "–"}</b><span class="tiny">${timeLab}</span></div></div>`;
-  const prog = (it) => { const p = stepProgress(it); return p ? `<div class="nc-prog ${p.cls || "xp"}"><div class="lab"><span>${esc(p.lab)}</span><b>${esc(p.val)}</b></div><div class="bar ${p.cls}"><i style="width:${pct(p.frac)}"></i></div></div>` : ""; };
+  const itemMain = (it, timeLab) => `<div class="nc-main${kc(it.skill || it.block?.skill)}">${img(it.icon, "ic kt")}<div class="grow"><div class="nc-title">${capT(it.title)}</div><div class="sub">${esc(early(it) || it.sub || "")}${it.gear ? " · new gear: " + esc(it.gear) : ""}</div>${it.mrows?.length ? ckMatsHtml(it.mrows) + mkFold(it.mchain) : it.first ? `<div class="sub">First: ${esc(it.first)}</div>` : ""}</div><div class="nc-time"><b>${it.hours > 0 ? rtH(hLeft(it)) : "–"}</b><span class="tiny">${timeLab}</span></div></div>`;
+  const prog = (it) => { const p = stepProgress(it); return p ? `<div class="nc-prog ${p.cls || "xp"}${kc(it.skill || it.block?.skill)}"><div class="lab"><span>${esc(p.lab)}</span><b>${esc(p.val)}</b></div><div class="bar ${p.cls}"><i style="width:${pct(p.frac)}"></i></div></div>` : ""; };
   const tasks = (it) => { const all = [...(it.tasks || []), ...(it.along || [])]; return all.length ? `<div><div class="nc-h4">Guild tasks this step finishes</div>${ggLines(all, { max: 6 })}</div>` : ""; };
-  const after = (it) => { const b = it.block, i = b.left.indexOf(it), nx = b.left[i + 1] || CK.blocks[CK.blocks.indexOf(b) + 1]?.left[0]; return nx ? `<a class="nc-next" href="#/"><span class="tiny">THEN</span>${img(nx.icon, "ic s")}<span class="grow">${capT(nx.title)}</span><span>${nx.hours > 0 ? rtH(nx.hours) : ""}</span></a>` : ""; };
+  const after = (it) => { const b = it.block, i = b.left.indexOf(it), nx = b.left[i + 1] || CK.blocks[CK.blocks.indexOf(b) + 1]?.left[0]; return nx ? `<a class="nc-next" href="#/"><span class="tiny">Then</span>${img(nx.icon, "ic s")}<span class="grow">${capT(nx.title)}</span><span>${nx.hours > 0 ? rtH(nx.hours) : ""}</span></a>` : ""; };
   const ranks = (it) => (it.ranks || []).map((r) => note("good", `Rank up on this step: <b>${esc(r.name)}</b>${r.gives?.length ? `<div class="tiny">${esc(r.gives.join(", "))}: the next steps' times count it</div>` : ""}`)).join("");
   if (doing) {
     const open = next && next !== doing ? note("info", `Step ${next.n} is still open: <b>${capT(next.title)}</b>${next.hours > 0 ? `, about ${rtH(next.hours)}` : ""}. Do it whenever you next switch to ${esc(next.block.skill)}.`) : "";
@@ -3209,7 +3433,7 @@ function qChain(g, out = []) {
 function qChainHtml(g) {
   return qChain(g).map((c) => {
     const t = c.why ? `Get ${cpt(c.qty)} ${c.name}` : `Get ${cpt(c.qty)} ${c.name}: ${qDo(c)}`;
-    const tm = c.why ? `<span class="tag warn">can't time</span>` : c.kind === "shop" ? `<span class="tiny">now</span>` : `<span class="tiny">${rtH(c.own ?? c.hours)}</span>`;
+    const tm = c.why ? `<span class="tiny">can't time</span>` : c.kind === "shop" ? `<span class="tiny">now</span>` : `<span class="tiny">${rtH(c.own ?? c.hours)}</span>`;
     return `<div class="qc${qLive(c) ? " me" : ""}">${img(c.icon, "ic s")}<span class="grow">${esc(t)}${c.after ? ` <span class="chip">after ${esc(c.after)}</span>` : ""}${c.why ? `<span class="qwhy">${esc(cap(c.why))}</span>` : ""}</span>${tm}</div>`;
   }).join("");
 }
@@ -3225,11 +3449,11 @@ function qItemHtml(x) {
   const me = qMe(x);
   const d = qDo(x), showDo = d && !x.why && x.kind !== "give" && qBare(d) !== qBare(x.what);
   const cnt = x.need > 1 || (x.kind === "give" && x.need) ? `<span class="tiny">${x.done ? "✓" : "you have " + cpt(Math.floor(x.have || 0)) + " / " + cpt(x.need)}</span>` : x.done ? `<span class="tiny">✓</span>` : "";
-  const tm = x.done ? "" : x.hours == null ? `<span class="tag warn">can't time</span>` : `<b>${rtH(x.hours)}</b>`;
+  const tm = x.done ? "" : x.hours == null ? `<span class="tiny">can't time</span>` : `<b>${rtH(x.hours)}</b>`;
   const bar = !x.done && x.need > 1 && x.have > 0 ? hb(Math.min(1, x.have / x.need)) : "";
   const mats = qMatsHtml(x.mats);
   return `<div class="qi${x.done ? " done" : ""}${me ? " me" : ""}">${img(x.icon, "ic")}<div class="grow"><div class="t">${esc(cap(x.what))} ${cnt}</div>
-    ${me ? `<div class="nowbar">● You're doing this now</div>` : ""}
+    ${me ? `<div class="nowbar">Doing now</div>` : ""}
     ${showDo ? `<div class="d">${esc(d)}${x.after ? ` <span class="chip">after ${esc(x.after)}</span>` : ""}${x.equip ? ` <span class="chip">wear ${esc(x.equip.join(", "))}</span>` : ""}</div>` : x.after && !x.why ? `<div class="d"><span class="chip">after ${esc(x.after)}</span></div>` : ""}
     ${x.confirm ? `<div class="qwhy">You have it: press Confirm in the quest</div>` : ""}${!x.done && x.why ? `<div class="qwhy">${esc(cap(x.why))}</div>` : ""}${!x.done && x.risky?.needHp ? `<div class="qsafe">${esc(safeTxt(x.risky))} <a class="more" href="#/combat">Combat ›</a></div>` : ""}${bar}
     ${!x.done && x.gather ? qChainHtml(x.gather) : ""}${!x.done ? mats : ""}</div><div class="r">${tm}</div></div>`;
@@ -3237,9 +3461,9 @@ function qItemHtml(x) {
 function qLevelHtml(l) {
   const me = !l.done && qLive(l);
   const d = l.earlier ? "Earlier quests on this page get you there" : l.why ? "" : qDo(l);
-  return `<div class="qi${l.done ? " done" : ""}${me ? " me" : ""}">${img(skillIcon(l.skill || ""), "ic")}<div class="grow"><div class="t">Reach ${esc(l.what)} <span class="tiny">${l.done ? "✓" : l.cur != null ? "you're " + l.cur : ""}</span></div>
-    ${me ? `<div class="nowbar">● You're doing this now</div>` : ""}${d && !l.done ? `<div class="d">${esc(d)}</div>` : ""}${!l.done && l.why ? `<div class="qwhy">${esc(cap(l.why))}</div>` : ""}</div>
-    <div class="r">${l.done ? "" : l.hours == null ? `<span class="tag warn">can't time</span>` : `<b>${l.earlier ? "–" : rtH(l.hours)}</b>`}</div></div>`;
+  return `<div class="qi${kc(l.skill)}${l.done ? " done" : ""}${me ? " me" : ""}">${img(skillIcon(l.skill || ""), "ic kt")}<div class="grow"><div class="t">Reach ${esc(l.what)} <span class="tiny">${l.done ? "✓" : l.cur != null ? "you're " + l.cur : ""}</span></div>
+    ${me ? `<div class="nowbar">Doing now</div>` : ""}${d && !l.done ? `<div class="d">${esc(d)}</div>` : ""}${!l.done && l.why ? `<div class="qwhy">${esc(cap(l.why))}</div>` : ""}</div>
+    <div class="r">${l.done ? "" : l.hours == null ? `<span class="tiny">can't time</span>` : `<b>${l.earlier ? "–" : rtH(l.hours)}</b>`}</div></div>`;
 }
 const Q_TAG = { done: ["done", "Done"], claim: ["doing", "Claim reward"], active: ["doing", "Doing"], ready: ["", "Next"], locked: ["", "Later"] };
 function qCard(q, n, QS) {
@@ -3257,10 +3481,10 @@ function qCard(q, n, QS) {
     if (lv.length) body += `<div class="qstep"><div class="qsh">Levels it needs</div>${lv.map(qLevelHtml).join("")}</div>`;
     body += q.steps.map((s) => s.state === "done"
       ? `<div class="qstep done"><div class="qsh">✓ Step ${s.n}<span class="tiny">${esc(s.text)}</span></div></div>`
-      : `<div class="qstep${s.state === "active" ? " cur" : ""}"><div class="qsh">${s.state === "active" ? "● " : ""}Step ${s.n}<span class="tiny">${esc(s.text)}</span>${s.hours > 0 ? `<span class="qsht">${rtH(s.hours)}</span>` : ""}</div>${s.items.map(qItemHtml).join("")}</div>`).join("");
+      : `<div class="qstep${s.state === "active" ? " cur" : ""}"><div class="qsh">Step ${s.n}<span class="tiny">${esc(s.text)}</span>${s.hours > 0 ? `<span class="qsht">${rtH(s.hours)}</span>` : ""}</div>${s.items.map(qItemHtml).join("")}</div>`).join("");
     body += rew + unl;
   }
-  return `<details class="qd ${q.status}" data-k="quest-${esc(q.id)}"${open ? " open" : ""}><summary><span class="rnum">${q.status === "done" ? "✓" : n}</span>${img(QS.questIcon, "ic")}<div class="grow"><b>${esc(q.name)}</b><div class="tiny">${meta}</div></div>
+  return `<details class="qd ${q.status}${kc("Quests")}" data-k="quest-${esc(q.id)}"${open ? " open" : ""}><summary><span class="rnum">${q.status === "done" ? "✓" : n}</span>${img(QS.questIcon, "ic kt")}<div class="grow"><b>${esc(q.name)}</b><div class="tiny">${meta}</div></div>
     <div class="r">${q.status === "done" ? "" : `<b>${q.hours > 0 ? rtH(q.hours) : q.unknown ? "?" : "–"}</b>`}<span class="tag ${tc}">${tl}</span></div></summary><div class="qb">${body}</div></details>`;
 }
 // the quest step to do now: the one you're doing (if it's a quest step), else the first open one that can be timed
@@ -3409,8 +3633,8 @@ function newsHtml() {
   const un = updNews(); if (un) out.push(un);
   const ok = (k, v) => `<button class="btn sm" onclick="newsSeen(${esc(JSON.stringify(k))}, ${esc(JSON.stringify(v))})">Got it</button>`;
   const notes = plannerNotes();
-  if (notes.length) out.push(note("good", `<div class="news-h"><b>Melvor Compass updated to ${esc(A.version)}</b>${ok("plannerVersion", A.version)}</div>
-    <ul class="cl">${notes[0].changes.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>${notes.length > 1 ? `<a class="more" href="#/about">Earlier versions ›</a>` : ""}`));
+  // one quiet line: the list is on About
+  if (notes.length) out.push(`<div class="news1"><span class="grow">Updated to <b>${esc(A.version)}</b>${notes[0].title ? ": " + esc(notes[0].title.charAt(0).toLowerCase() + notes[0].title.slice(1)) : ""}</span><a class="more" href="#/about">What's new ›</a><button type="button" aria-label="Dismiss" title="Dismiss" onclick="newsSeen(${esc(JSON.stringify("plannerVersion"))}, ${esc(JSON.stringify(A.version))})">×</button></div>`);
   const U = G?.update;
   if (U && store.get("gameUpdateSeen", null) !== U.id) {
     const from = U.from?.version ? verTxt(U.from.version) : U.from?.build ? "build " + U.from.build : "", to = U.to?.version ? verTxt(U.to.version) : U.to?.build ? "build " + U.to.build : "";
@@ -3461,10 +3685,10 @@ function viewSettings() {
   const opt = (on, id, t, d, tags, icon) => `<button type="button" class="opt${on ? " on" : ""}" role="radio" aria-checked="${on}" onclick="pickChar(${q(id)})"><span class="rad"></span>${icon ? `<span class="who-av">${img(icon, "")}</span>` : ""}<span class="grow"><span class="t">${esc(t)}${tags}</span><span class="d">${esc(d)}</span></span></button>`;
   const tagH = (t, c) => ` <span class="tag ${c}">${esc(t)}</span>`;
   const chars = card("Character", `The app found ${L.length} save${L.length === 1 ? "" : "s"}. Pick one, or let it follow the game.`,
-    [`<div class="opts" role="radiogroup" aria-label="Character">${opt(!C.char, null, "Follow the game", "Plans whichever save you played last", tagH("Default", "doing"))}${L.map((s) => opt(C.char === s.id, s.id, saveFull(s, L), [s.level ? "Total level " + fmt(s.level) : "", s.skill ? (s.action ? s.skill + ": " + pretty(s.action) : s.skill) : "", "saved " + agoTxt(s.at)].filter(Boolean).join(" · "), (playingNow(s) ? tagH("Playing now", "done") : "") + (s.current ? tagH("Planned", "doing") : ""), s.skill ? skillIcon(s.skill) : null)).join("")}</div>`,
+    [`<div class="opts" role="radiogroup" aria-label="Character">${opt(!C.char, null, "Follow the game", "Plans whichever save you played last", tagH("Default", ""))}${L.map((s) => opt(C.char === s.id, s.id, saveFull(s, L), [s.level ? "Total level " + fmt(s.level) : "", s.skill ? (s.action ? s.skill + ": " + pretty(s.action) : s.skill) : "", "saved " + agoTxt(s.at)].filter(Boolean).join(" · "), (playingNow(s) ? tagH("Playing now", "done") : "") + (s.current ? tagH("Planned", "") : ""), s.skill ? skillIcon(s.skill) : null)).join("")}</div>`,
       S.saves?.pinMissing ? note("warn", "The save you picked isn't there any more, so the app follows the game.") : ""],
     `<div class="sfoot"><span class="tiny">Looking in ${esc(S.saves?.where || "")}</span><button type="button" class="lnk" onclick="doAct('openSaves')">Open folder ›</button></div>`,
-    `<button type="button" class="btn primary" onclick="doAct('rescan', ['Looked for saves', 'The list is up to date.'])">↻ Look for saves again</button>`);
+    `<button type="button" class="btn quiet" onclick="doAct('rescan', ['Looked for saves', 'The list is up to date.'])">Look for saves again</button>`);
   const look = card("Look", "", [
     row("Theme", "", seg("look.theme", C.look.theme, [["system", "System"], ["light", "Light"], ["dark", "Dark"]])),
     row("Text size", "Large is easier to read in a narrow window", seg("look.textSize", C.look.textSize, [["normal", "Normal"], ["large", "Large"]])),
@@ -3577,7 +3801,7 @@ const CALM = {
     "Every upgrade, by skill": (s) => `${fmt(s.querySelectorAll(".li").length)} upgrades`,
     "Best gear set for each skill": (s) => `${fmt(s.querySelectorAll("tbody tr").length)} skills`,
   } },
-  combat: { keep: [/what to do/], meta: {
+  combat: { keep: [/what to do/, /^Next steps/], meta: {
     "Training each skill": (s) => `${fmt(s.querySelectorAll("tbody tr").length)} skills`,
     "Gear to get next": (s) => `${fmt(s.querySelectorAll("tbody tr").length)} items`,
   } },
@@ -3823,7 +4047,7 @@ function viewPlan(sub) {
     const shown = items.slice(0, SHOW).map((it) => ckItemCard(it, { me: it === doing, next: it === next })).join("");
     const more = items.length > SHOW ? `<a class="ckmore" href="${b.link}">${items.length - SHOW} more steps: see the ${esc(b.skill)} route ›</a>` : "";
     const done = b.items.length - b.left.length;
-    return `<details class="ckblock${open ? " cur" : ""}" ${open ? "open" : ""} data-k="ck-${b.key}"><summary><span class="ckbn">${b.start}–${b.start + b.items.length - 1}</span>${img(b.icon, "ic")}<span class="ckbt"><b>${esc(b.title)}${doing && doing.block === b ? ` <span class="tag doing">You're here</span>` : ""}</b><span class="tiny">${b.note ? esc(b.note) + " · " : ""}${b.left.length} step${b.left.length === 1 ? "" : "s"} left${done ? ` · ${done} done` : ""}${b.pts ? ` · ${b.pts} guild pts` : ""}</span></span><span class="ckbh"><b>${b.free || b.items.every((x) => x.kind === "stuck") ? "–" : rtH(b.hours)}</b><span class="tiny">${fmt(b.clock)} h total</span></span></summary>
+    return `<details class="ckblock${open ? " cur" : ""}${kc(b.skill)}" ${open ? "open" : ""} data-k="ck-${b.key}"><summary><span class="ckbn">${b.start}–${b.start + b.items.length - 1}</span>${img(b.icon, "ic kt")}<span class="ckbt"><b>${esc(b.title)}${doing && doing.block === b ? ` <span class="tag doing">You're here</span>` : ""}</b><span class="tiny">${b.note ? esc(b.note) + " · " : ""}${b.left.length} step${b.left.length === 1 ? "" : "s"} left${done ? ` · ${done} done` : ""}${b.pts ? ` · ${b.pts} guild pts` : ""}</span></span><span class="ckbh"><b>${b.free || b.items.every((x) => x.kind === "stuck") ? "–" : rtH(b.hours)}</b><span class="tiny">${fmt(b.clock)} h total</span></span></summary>
       <div class="ckitems">${shown}${more}</div></details>`;
   };
   const p1 = CK.blocks.filter((b) => b.phase === 1), p2 = CK.blocks.filter((b) => b.phase === 2);
@@ -3847,8 +4071,8 @@ function viewPlan(sub) {
   const allLeft = CK.blocks.flatMap((b) => b.left).sort((a, b) => a.n - b.n), cur = doing || next;
   const before = doing ? allLeft.filter((x) => x.n < doing.n) : [], stillOpen = before.slice(0, 2);
   const upcoming = cur ? allLeft.filter((x) => x.n > cur.n).slice(0, 3) : [];
-  const unRow = (it, tag) => `<div class="unx"><span class="unn">${it.n}</span>${img(it.icon, "ic")}<div class="grow"><div class="t">${capT(it.title)}${tag ? ` <span class="tag warn">${tag}</span>` : ""}${/kill you/.test(it.warn || "") ? ` <span class="tag warn">Can kill you</span>` : ""}</div><div class="d">${esc(it.sub || (it.kind === "guild" && it.tasks?.length ? `${it.block.skill || ""} guild · ${it.tasks.length} task${it.tasks.length > 1 ? "s" : ""}`.trim() : it.block.title))}</div>${!it.done && it.mrows?.some((m) => m.short > 0) ? `<div class="d warn-ink">Short of ${esc(it.mrows.filter((m) => m.short > 0).slice(0, 2).map((m) => m.item).join(", "))}${it.mrows.filter((m) => m.short > 0).length > 2 ? " +" + (it.mrows.filter((m) => m.short > 0).length - 2) : ""}</div>` : ""}</div><span class="unh">${it.hours > 0 ? rtH(it.hours) : ""}</span></div>`;
-  const upNext = stillOpen.length || upcoming.length ? panel("Up next", (stillOpen.length ? `<div class="un-h">Earlier steps still open (${fmt(before.length)})</div>` + stillOpen.map((x) => unRow(x)).join("") + (upcoming.length ? `<div class="un-h">After this step</div>` : "") : "") + upcoming.map((x) => unRow(x)).join(""), { link: "#/plan/full", linkText: "Full plan" }) : "";
+  const unRow = (it, tag) => `<div class="unx${kc(it.skill || it.block?.skill)}"><span class="unn">${it.n}</span>${img(it.icon, "ic kt")}<div class="grow"><div class="t">${capT(it.title)}${tag ? ` <span class="tag warn">${tag}</span>` : ""}${/kill you/.test(it.warn || "") ? ` <span class="tag warn">Can kill you</span>` : ""}</div><div class="d">${esc(it.sub || (it.kind === "guild" && it.tasks?.length ? `${it.block.skill || ""} guild · ${it.tasks.length} task${it.tasks.length > 1 ? "s" : ""}`.trim() : it.block.title))}</div>${!it.done && it.mrows?.some((m) => m.short > 0) ? `<div class="d warn-ink">Short of ${esc(it.mrows.filter((m) => m.short > 0).slice(0, 2).map((m) => m.item).join(", "))}${it.mrows.filter((m) => m.short > 0).length > 2 ? " +" + (it.mrows.filter((m) => m.short > 0).length - 2) : ""}</div>` : ""}</div><span class="unh">${it.hours > 0 ? rtH(it.hours) : ""}</span></div>`;
+  const upNext = stillOpen.length || upcoming.length ? panel("Up next", (stillOpen.length ? `<div class="un-h">Still open from earlier · ${fmt(before.length)}</div>` + stillOpen.map((x) => unRow(x)).join("") + (upcoming.length ? `<div class="un-h">After this step</div>` : "") : "") + upcoming.map((x) => unRow(x)).join(""), { link: "#/plan/full", linkText: "Full plan" }) : "";
   if (sub === "full") {
     const fhead = `<a class="crumb" href="#/plan">‹ Plan</a>` + ph("Full plan", "Every step to 100%, in order. The block you're in is open.",
       st("Everything", rtH(CK.total), `${fmt(CK.items)} steps · ${byTxt(CK.total)}`) + st("Every skill to 99", rtH(p1.reduce((a, b) => a + b.hours, 0)), `${p1.length} left · ${byTxt(p1.reduce((a, b) => a + b.hours, 0))}`) + st("Then every guild", rtH(p2.reduce((a, b) => a + b.hours, 0)), waitTxt || "phase 2"));
@@ -3901,11 +4125,9 @@ const flag = (t, on, title) => `<span class="flag${on ? " on" : ""}" title="${es
 function actCards(tips) {
   if (!tips?.length) return "";
   const order = { bad: 0, warn: 1, gain: 2, info: 3 };
-  const tag = { bad: ["Fix", "bad"], warn: ["Soon", "warn"], info: ["Tip", ""] };
-  const rows = tips.slice().sort((a, b) => order[a.kind] - order[b.kind] || (b.gain ? 1 : 0) - (a.gain ? 1 : 0)).map((t) => {
-    const [lab, cls] = tag[t.kind] || ["Gain", "done"];
-    return `<div class="lrow">${t.icon ? img(t.icon, "ic") : ""}<div class="grow"><div class="t">${esc(t.title)}</div>${t.sub ? `<div class="d">${esc(t.sub)}</div>` : ""}</div><div class="r">${t.gain ? `<b class="xp">${esc(t.gain)}</b>` : `<span class="tag ${cls}">${lab}</span>`}</div></div>`;
-  });
+  // the order says what's urgent: something to fix now gets its reason in amber, nothing else needs a label
+  const rows = tips.slice().sort((a, b) => order[a.kind] - order[b.kind] || (b.gain ? 1 : 0) - (a.gain ? 1 : 0)).map((t) =>
+    `<div class="lrow">${t.icon ? img(t.icon, "ic") : ""}<div class="grow"><div class="t">${esc(t.title)}</div>${t.sub ? `<div class="d${t.kind === "bad" ? " warn-ink" : ""}">${esc(t.sub)}</div>` : ""}</div><div class="r">${t.gain ? `<b class="xp">${esc(t.gain)}</b>` : t.kind === "bad" ? `<span class="tiny warn-ink">now</span>` : t.kind === "warn" ? `<span class="tiny">soon</span>` : ""}</div></div>`);
   const half = Math.ceil(rows.length / 2);
   return `<div class="sec">${doNow(rows.length > 3 ? `<div class="grid2" style="gap:0 24px"><div>${rows.slice(0, half).join("")}</div><div>${rows.slice(half).join("")}</div></div>` : rows.join(""))}</div>`;
 }
@@ -3953,11 +4175,12 @@ function viewFarming() {
       const sd = r.seeds?.[0], noSeed = sd && sd.have < sd.qty;
 
       return { icon: r.icon, name: r.name, dim: !r.unlocked, val: r.xpHr, valTxt: fmt(r.xpHr), cls: !r.unlocked ? "lock" : r.growing ? "cur" : "",
-        tag: (r.bestXp && r.unlocked ? '<span class="sym best" title="most XP">★</span>' : "") + (r.growing ? `<span class="sym now" title="growing now on ${r.growing} plot${r.growing > 1 ? "s" : ""}">${r.growing}</span>` : "") + (!r.unlocked ? `<span class="sym lk">L${r.level}</span>` : noSeed ? '<span class="sym no" title="no seeds">⚠</span>' : ""),
+        tag: r.bestXp && r.unlocked ? ' <span class="chip best">Most XP</span>' : "",
+        note: [r.growing ? `<span class="dnow">Growing on ${r.growing} plot${r.growing > 1 ? "s" : ""}</span>` : "", !r.unlocked ? `Opens at Farming ${r.level}` : noSeed ? '<span class="warn-ink">No seeds</span>' : ""].filter(Boolean).join(" · "),
         title: `${r.name}: ${fmt(r.xpHr)} XP/hr · ${r.yield ? r.yield.toFixed(0) + " " + (r.product || "") + " per harvest" : ""} · grows ${fhrs(r.growH)} · net ${gpS(r.netHr)} GP/hr${sd ? " · seeds " + fmt(sd.have) : ""}${r.sources?.[0] ? " · get seeds: " + r.sources[0].how : ""}` };
     });
     return `<div class="card pad"><div class="card-h"><h3>${esc(c.name)}</h3><span class="tiny">XP/hr per plot</span></div>${barRows(rows)}
-      <div class="tiny" style="margin-top:8px">${["<span class=\"sym best\">★</span> most XP · <span class=\"sym now\">n</span> growing · <span class=\"sym no\">⚠</span> no seeds", c.canCompost ? "compost: " + (c.compost || "none") : "", c.canWater ? (c.watered ? "watered" : "not watered") : ""].filter(Boolean).join(" · ")}</div></div>`;
+      <div class="tiny" style="margin-top:8px">${[c.canCompost ? "compost: " + (c.compost || "none") : "", c.canWater ? (c.watered ? "watered" : "not watered") : ""].filter(Boolean).join(" · ")}</div></div>`;
   }).join("");
   const allTable = `<details class="how" data-k="farm-all" style="margin-top:10px"><summary>All numbers (every crop)</summary><div class="body">${F.categories.map((c) => `<div style="margin:10px 0 4px"><b>${esc(c.name)}</b>${c.id === "Flowers" ? ' <span class="tiny">no XP of their own: what the bloom adds to your other plots, on average</span>' : ""}</div><div class="scroll"><table><thead><tr><th class="l">Crop</th><th>Lvl</th><th>Grows</th><th>Harvest</th><th>XP/hr</th><th>Net GP/hr</th><th>By hand</th><th>Seeds</th><th class="l">Get seeds</th></tr></thead><tbody>${c.rows.map((r) => `<tr style="${r.unlocked ? "" : "opacity:.75"}"><td class="l"><div class="who">${img(r.icon, "ic s")}<span>${esc(r.name)}</span></div></td><td>${r.level}</td><td>${fhrs(r.growH)}</td><td>${r.yield ? (r.yield < 100 ? r.yield.toFixed(1) : fmt(r.yield)) : "–"}</td><td><b>${r.bloomH ? (r.bonusXpHr >= 0.05 ? "+" + r.bonusXpHr.toFixed(1) : "–") : fmt(r.xpHr)}</b></td><td>${r.bloomH ? (r.bonusGpHr >= 0.5 ? "+" + gpS(r.bonusGpHr) : "–") : gpS(r.netHr)}</td><td>${r.bloomH ? "–" : gpS(r.manualHr)}</td><td>${r.seeds?.[0] ? fmt(r.seeds[0].have) : "–"}</td><td class="l tiny">${esc(r.sources?.[0]?.how || "")}</td></tr>`).join("")}</tbody></table></div>`).join("")}</div></details>`;
   const crops = `<div class="sec"><h2 class="sh">Best crop per plot type</h2><div class="grid g2">${cropCards}</div>${allTable}</div>`;
@@ -4243,13 +4466,13 @@ function rtGroup(list) {
 }
 function rtGoalLine(e) {
   const DONE = guildDone(), ids = e.ids || [e.x.task];
-  if (DONE && ids.length && ids.every((id) => id && DONE.has(id))) return `<li class="rt-goal-done"><span class="gtag rank">Done</span><span class="grow"><b>${esc(rtGoal(e.x, e.need))}</b></span><span class="tiny num">+${rtPts(e.pts)}</span></li>`;
+  if (DONE && ids.length && ids.every((id) => id && DONE.has(id))) return `<li class="rt-goal-done"><span class="gtag rank">Done</span><span class="grow"><b>${esc(rtGoal(e.x, e.need))}</b></span><span class="tiny num pts">${rtPts(e.pts)}</span></li>`;
   const live = ids.map(guildHave).filter((v) => v != null);
   if (live.length && rtHave(e.x) != null) e = { ...e, have: Math.floor(Math.max(...live)) };
   const have = e.have != null ? `you have ${e.x.type === "ActionGainItemValue" ? cpt(e.have) + " GP" : fmt(e.have)}` : "";
   const tiers = e.n > 1 ? `${e.n} tasks${e.needs.length > 1 ? " (" + [...e.needs].sort((a, b) => a - b).map((v) => fmt(Math.ceil(v))).join(" → ") + ")" : ""}` : "";
   const how = e.x.mode === "finish" && e.x.how && /^[a-z]/.test(e.x.how) ? `<div class="tiny">How: ${esc(actName(e.x.how))}</div>` : "";
-  return `<li><span class="gtag">Guild</span><span class="grow"><b>${esc(rtGoal(e.x, e.need))}</b><span class="tiny">${[have, tiers].filter(Boolean).map((s) => " · " + s).join("")}</span>${how}</span><span class="tiny num">+${rtPts(e.pts)}</span></li>`;
+  return `<li><span class="gtag">Guild</span><span class="grow"><b>${esc(rtGoal(e.x, e.need))}</b><span class="tiny">${[have, tiers].filter(Boolean).map((s) => " · " + s).join("")}</span>${how}</span><span class="tiny num pts">${rtPts(e.pts)}</span></li>`;
 }
 // the same guild goal as a Plan task row: icon, the goal with "you have N" (tiers merged), points
 function rtGoalCkt(e, skill) {
@@ -4260,7 +4483,7 @@ function rtGoalCkt(e, skill) {
   const have = done ? "✓ done" : e.have != null ? `you have ${e.x.type === "ActionGainItemValue" ? cpt(e.have) + " GP" : fmt(e.have)}` : "";
   const tiers = e.n > 1 ? `${e.n} tasks${e.needs.length > 1 ? " (" + [...e.needs].sort((a, b) => a - b).map((v) => fmt(Math.ceil(v))).join(" → ") + ")" : ""}` : "";
   const how = !done && e.x.mode === "finish" && e.x.how && /^[a-z]/.test(e.x.how) ? `<div class="tiny">How: ${esc(actName(e.x.how))}</div>` : "";
-  return `<div class="ckt${done ? " fin" : ""}">${img(ckSkIc(skill), "ic s")}<span>${esc(rtGoal(e.x, e.need))}<span class="tiny">${[have, tiers].filter(Boolean).map((s) => " · " + s).join("")}</span>${how}</span><b>+${rtPts(e.pts)}</b></div>`;
+  return `<div class="ckt${done ? " fin" : ""}">${img(ckSkIc(skill), "ic s")}<span>${esc(rtGoal(e.x, e.need))}<span class="tiny">${[have, tiers].filter(Boolean).map((s) => " · " + s).join("")}</span>${how}</span><b class="pts">${rtPts(e.pts)}</b></div>`;
 }
 function rtRows(R) {
   const sk = R.skill, steps = [];
@@ -4402,7 +4625,7 @@ function rtTable(R, FS, act) {
     const time = r.hoursNow > 0 ? rtH(r.hoursNow) : r.hours > 0 ? "done" : "–";
     const card = `<div class="ck ${cls}${st === "done" ? " done" : ""}${doing ? " me" : now ? " next" : ""}" data-step="${esc(["rt", R.skill, r.what, r.level || ""].join("|"))}"><div class="rnum">${st === "done" ? "✓" : i + 1}</div><div class="ckb">
       <div class="ckh"><div class="who">${img(r.icon || R.icon, "ic s")}<div><span class="kind">${K}</span><b>${esc(r.what)}</b>${now && !doing ? ` <span class="tag next">Next</span>` : ""}${sub ? `<div class="tiny">${esc(sub)}</div>` : ""}${longestWait(r.goals) ? `<div class="ckwarn">${esc(cap(longestWait(r.goals)))}</div>` : ""}${riskBrief(r.risk || r.goals.find((g) => g.risk)?.risk, R.skill)}${matsOf(r, i)}</div></div><span class="ckhr rt-hr">${time}<span class="tiny">${rtH(tot)} total</span></span></div>
-      ${doing ? `<div class="nowbar">● You're doing this now</div>` : ""}${tasks ? `<div class="ckts">${tasks}</div>` : ""}${alongHtml}${ranks}</div></div>`;
+      ${doing ? `<div class="nowbar">Doing now</div>` : ""}${tasks ? `<div class="ckts">${tasks}</div>` : ""}${alongHtml}${ranks}</div></div>`;
     if (i !== s0) return head + card;
     // the step to do now carries the ribbon itself (no separate panel repeating it)
     const sh = (r.mats || []).filter((u) => u.short > 0);
@@ -4458,7 +4681,7 @@ function viewRoutes(sel) {
   const nowGets = [nowRow?.level ? "level " + nowRow.level : "", nN ? `${nN} guild task${nN > 1 ? "s" : ""} (+${rtPts(nPts)})` : "", nowRow?.gain || ""].filter(Boolean);
   const nowMats = (() => { const M = nowRow?.mats || []; if (!M.length) return ""; const sh = M.filter((u) => u.short > 0); return sh.length ? `<div class="sub" style="color:var(--warn-ink)">Short of ${sh.map((u) => fmt(u.short) + " " + esc(u.item)).join(", ")}: see the materials under step ${fi + 1}.</div>` : `<div class="sub good-ink">You have the materials for it.</div>`; })();
   const nowH = nowRow ? (nowRow.hoursNow ?? nowRow.hours) : 0;
-  const nowLine = nowRow ? `<div class="sec" style="margin-top:16px">${doNow(`<div class="nc-main" style="padding:10px 0">${img(nowRow.icon || R.icon, "ic")}<div class="grow"><div class="nc-title">${esc(nowRow.what)}</div>${firstBuys.length ? `<div class="sub">First buy ${esc(firstBuys.map((b) => b.what.replace(/^Buy /, "")).join(", then "))}</div>` : ""}${nowGets.length ? `<div class="sub">Gets you ${esc(nowGets.join(" and "))}</div>` : ""}${nowMats}</div><div class="nc-time"><b>${nowH > 0 ? rtH(nowH) : "–"}</b><span class="tiny">step ${fi + 1}</span></div></div>${doing ? `<div class="nowbar">● You're doing this now</div>` : act ? `<div class="tiny" style="padding-bottom:8px">You're on ${esc(act)} now.</div>` : ""}`)}</div>` : "";
+  const nowLine = nowRow ? `<div class="sec" style="margin-top:16px">${doNow(`<div class="nc-main" style="padding:10px 0">${img(nowRow.icon || R.icon, "ic")}<div class="grow"><div class="nc-title">${esc(nowRow.what)}</div>${firstBuys.length ? `<div class="sub">First buy ${esc(firstBuys.map((b) => b.what.replace(/^Buy /, "")).join(", then "))}</div>` : ""}${nowGets.length ? `<div class="sub">Gets you ${esc(nowGets.join(" and "))}</div>` : ""}${nowMats}</div><div class="nc-time"><b>${nowH > 0 ? rtH(nowH) : "–"}</b><span class="tiny">step ${fi + 1}</span></div></div>${doing ? `<div class="nowbar">Doing now</div>` : act ? `<div class="tiny" style="padding-bottom:8px">You're on ${esc(act)} now.</div>` : ""}`)}</div>` : "";
   const steps = () => `<div class="sec"><div class="sec-h"><div><h2>Steps</h2><div class="sub">Each step is one thing to do in the game, with about how long it takes and the guild tasks it finishes.</div></div></div>${T.html}</div>`;
   const follow = FS ? followPanel(sel, FS) : `<div class="verdict" style="margin-top:12px;display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;justify-content:space-between"><span style="flex:1 1 240px">Follow this route to tick off steps as you play and see if you're ahead or behind.</span><button class="btn primary" onclick="followRoute(${esc(JSON.stringify(sel))})">Follow this route</button></div>`;
   const outs = {};
@@ -4783,7 +5006,7 @@ async function tick() {
     if (s.status === "nosave" && !S) showOnce(`<div class="card pad nosave"><h2>No save yet</h2><ol><li>Start Melvor Idle 2 from Steam.</li><li>Load your character. The game saves every 10 seconds.</li><li>This page turns into your plan by itself.</li></ol>
       <button type="button" class="btn" onclick="doAct('rescan', ['Looking for saves again', ''])">Look for saves again</button><p class="tiny">Looking in ${esc(s.where || "")}</p></div>`);
     if (s.status !== "ok") { document.getElementById("status").innerHTML = `<span class="dot stale"></span><span class="txt">${esc(s.lastError ? "Save error" : "Waiting…")}</span>`; document.getElementById("status").title = s.lastError ? "Error reading the save: " + s.lastError : "Waiting for the game to write a save"; return; }
-    S = s; noteSeen(); setStatus(); if (seq0 === setSeq && !setBusy) gotSettings(s.settings); else S.settings = CFG; migrateOld(); drawWho();
+    S = s; skillCols(); noteSeen(); setStatus(); if (seq0 === setSeq && !setBusy) gotSettings(s.settings); else S.settings = CFG; migrateOld(); drawWho();
     if (s.problem) { const el = document.getElementById("status"); el.querySelector(".dot")?.classList.add("stale"); el.title = "Problem: " + s.problem.msg; }
     const busy = document.activeElement && /INPUT|SELECT/.test(document.activeElement.tagName);
     const ver = [s.updatedAt, ...["master", "routes", "combatPlan", "agility"].map((k) => (s[k]?.at || "") + "/" + (s[k]?.failed?.at || "")), s.problem?.at, s.game?.dataWarning, JSON.stringify(s.settings || null), (s.saves?.list || []).map((x) => x.id + x.level + x.current + x.pinned).join()].join("|");

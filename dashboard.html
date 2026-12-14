@@ -1355,10 +1355,10 @@ function riskTxt(k, skill) {
 const riskBrief = (k, skill) => { const t = riskTxt(k, skill); return t ? `<span class="ckwarn" title="${esc(t)}">Can kill you: hits up to ${fmt(k.hit)}.${k.safeHp && k.safeHp <= 99 ? ` Safe from Hitpoints ${k.safeHp}.` : ""}</span>` : ""; };
 const riskChip = (k, skill) => { const t = riskTxt(k, skill); return t ? ` <span class="chip warn" title="${esc(t)}">can kill you</span>` : ""; };
 // a Plan step: the risk at the Hitpoints the plan has by then, else the risk today (safe later, because the fights
-// before it raise your Hitpoints: worth saying to anyone who jumps ahead)
-function riskStep(k, skill, how) {
-  const later = riskTxt(k, skill); if (later || skill !== "Thieving" || !how) return later;
-  const act = ckNorm(actName(how)), r = (S.extras || []).find((m) => m.skill === skill)?.rows?.find((x) => x.risk && ckNorm(x.name) === act)?.risk;
+// before it raise your Hitpoints: worth saying to anyone who jumps ahead). Agility passes today's risk as `now`
+function riskStep(k, skill, how, now) {
+  const later = riskTxt(k, skill); if (later) return later;
+  const act = how && ckNorm(actName(how)), r = now !== undefined ? now : skill === "Thieving" && act ? (S.extras || []).find((m) => m.skill === skill)?.rows?.find((x) => x.risk && ckNorm(x.name) === act)?.risk : null;
   return riskTxt(r, skill) ? `Can kill you at your Hitpoints now (hits up to ${fmt(r.hit)}). Do the fights earlier in the plan first: it's safe from Hitpoints ${r.safeHp}.` : "";
 }
 // the same for what you're doing in the game right now
@@ -2822,6 +2822,11 @@ function ckCombatItems(style, R, sup) {
   }
   return out;
 }
+// Agility held back in the plan until the fights before it raise Hitpoints (master.js `waitHp`), while that's still ahead
+function agiWait(st) {
+  const lv = st?.waitHp; if (!lv || st.skill !== "Agility" || (skillOf("Hitpoints")?.level || 0) >= lv) return "";
+  return `After the fights that take Hitpoints to ${lv}: below that its courses can kill you`;
+}
 // the Agility course planner's route (light set, fastest: the one the plan's order uses), as checklist items
 function agiPlanItems() {
   const sc = S.agility?.status === "ok" ? (S.agility.scenarios || []).find((x) => x.key === "light-fast") : null;
@@ -2829,7 +2834,9 @@ function agiPlanItems() {
   return agiGroup(sc.steps).map((s) => s.buy
     ? { kind: "buy", skill: "Agility", title: s.name, sub: s.detail || "", hours: s.hours || 0, icon: ckSkIc("Agility") }
     : { kind: "train", skill: "Agility", title: s.endLevel > s.startLevel ? `Run ${s.name}` : `Run ${s.name} until ${s.until}`,
-        sub: [s.endLevel > s.startLevel ? `Agility ${s.startLevel} → ${s.endLevel}` : "", s.endLevel > s.startLevel && /,/.test(s.until || "") ? "also " + String(s.until).split(", ").slice(1).join(", ") : ""].filter(Boolean).join(" · "), hours: s.hours || 0, icon: ckSkIc("Agility"), warn: riskTxt(s.risk, "Agility"),
+        sub: [s.endLevel > s.startLevel ? `Agility ${s.startLevel} → ${s.endLevel}` : "", s.endLevel > s.startLevel && /,/.test(s.until || "") ? "also " + String(s.until).split(", ").slice(1).join(", ") : ""].filter(Boolean).join(" · "), hours: s.hours || 0, icon: ckSkIc("Agility"),
+        // at the Hitpoints the plan has when Agility's turn comes (`riskPlan`, server.js), else at today's
+        warn: s.riskPlan !== undefined ? riskStep(s.riskPlan, "Agility", null, s.risk) : riskTxt(s.risk, "Agility"),
         to: s.endLevel > s.startLevel ? s.endLevel : undefined, ranks: (s.ranks || []).map((n) => ({ name: n, skill: "Agility" })), match: { skill: "Agility", action: s.course } });
 }
 function buildChecklist() {
@@ -2891,7 +2898,7 @@ function buildChecklist() {
       items = [...agi, ...guild]; hours = items.reduce((a, x) => a + (x.hours || 0), 0);
     }
     if (!items.length && !(hours > 0)) continue;
-    blocks.push({ key: `p${st.phase}-${st.skill}`, phase: st.phase, skill: st.skill, icon: st.icon || ckSkIc(st.skill), title: st.phase === 1 ? `${st.skill} ${st.from} → 99` : `${st.skill}: finish the Mastery Guild`, note: st.phase === 1 && (skillOf(st.skill)?.level || 0) < st.from ? `${skillOf(st.skill)?.level} now: earlier steps get it to ${st.from}` : "", hours, items, link: `#/routes/${encodeURIComponent(st.skill)}` });
+    blocks.push({ key: `p${st.phase}-${st.skill}`, phase: st.phase, skill: st.skill, icon: st.icon || ckSkIc(st.skill), title: st.phase === 1 ? `${st.skill} ${st.from} → 99` : `${st.skill}: finish the Mastery Guild`, note: [st.phase === 1 && (skillOf(st.skill)?.level || 0) < st.from ? `${skillOf(st.skill)?.level} now: earlier steps get it to ${st.from}` : "", agiWait(st)].filter(Boolean).join(". "), hours, items, link: `#/routes/${encodeURIComponent(st.skill)}` });
   }
   // combat (Melee, Ranged, Magic, Slayer): slotted into phase 1 by length, like the skills (quickest first)
   const extra = [];
@@ -4612,6 +4619,7 @@ function agiGroup(steps) {
     if (s.why && last && last.arena && last.name === s.name) {
       for (const f of ["hours", "hp", "gp", "marks", "tokens"]) last[f] = (last[f] || 0) + (s[f] || 0);
       if ((s.risk?.hit || 0) > (last.risk?.hit || 0)) last.risk = s.risk;
+      if ((s.riskPlan?.hit || 0) > (last.riskPlan?.hit || 0)) last.riskPlan = s.riskPlan;
       last.maxHit = Math.max(last.maxHit || 0, s.maxHit || 0); last.endHours = s.endHours; last.ranks = [...(last.ranks || []), ...(s.ranks || [])];
       continue;
     }
@@ -4694,7 +4702,10 @@ function viewAgility() {
     <div>Every obstacle follows the game's own rules for success, damage, marks and technique bonuses, worked out exactly for each lap.</div>
     <div>The search starts from a well-known community route and tries other courses and switch points, keeping anything quicker.${sc.swift ? ` The Swift set is bought at Agility ${sc.swiftAt} with Arena tokens.` : ""}</div></div></details>`;
 
-  return title + controls + hero + tiles + table + courses + farm + how;
+  // the Plan holds Agility back until the fights before it raise Hitpoints: the marks here are for today's
+  const wait = agiWait(S.master?.status === "ok" ? S.master.steps?.find((x) => x.skill === "Agility" && x.phase === 1) : null);
+  const plan = wait ? note("info", `Your Plan does Agility once the fights before it take Hitpoints to ${S.master.steps.find((x) => x.skill === "Agility" && x.phase === 1).waitHp}. The "can kill you" marks here are for your Hitpoints now.`) : "";
+  return title + controls + hero + plan + tiles + table + courses + farm + how;
 }
 
 // ---------- chart: XP per hour over recent history ----------

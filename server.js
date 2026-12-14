@@ -13,7 +13,7 @@ const M = require("./mechanics");
 const { combatModel } = require("./combat");
 const { guildModel, decodeGuild, liveDone } = require("./guild");
 const { extraModels, bankItems, stockItems } = require("./skills2");
-const { autoEatShare, killRisk } = require("./danger");
+const { autoEatShare, killRisk, safeHpLevel } = require("./danger");
 const { combatUse, makingHours } = require("./supply");
 const { questModel } = require("./quests");
 const { track: trackSession, gained, watch, goldCheck, dropSpread } = require("./session");
@@ -203,7 +203,7 @@ function kickAgility(c) {
       if (w !== agWorker) return; // stopped meanwhile: its answer is about another character or older data
       agility = m.ok ? { status: "ok", key: m.key, at: Date.now(), ...m.r } : keepOk(agility, m.error, m.key);
       // the all-skills plan ran without Agility's hours, or with ones that are off by now: redo it
-      const h = agHoursOf(agility); if (m.ok && h > 0 && (rtAgHours == null || Math.abs(h - rtAgHours) > Math.max(1, 0.05 * rtAgHours))) routes.key = null;
+      const h = agHoursOf(agility); if (m.ok && h > 0 && (rtAgHours == null || Math.abs(h - rtAgHours) > Math.max(1, 0.05 * rtAgHours) || agGateOf(agility) !== rtAgGate)) replanRoutes();
       markAgility();
       state.agility = agility;
       agBusy = false;
@@ -218,8 +218,14 @@ function kickAgility(c) {
 
 // ---- per-skill routes to 99 + Mastery Guild: run in a worker, re-run when levels, shop, ranks, gear or nodes
 // change (and every 30 minutes, so bank changes count) ----
-let rtAgHours = null;
+let rtAgHours = null, rtAgGate = 0, rtLast = null, rtRedo = false;
+// plan the routes again from the last save read (Agility's own plan changed): now, not at the next save
+function replanRoutes() { routes.key = null; if (rtBusy) rtRedo = true; else if (rtLast) kickRoutes(rtLast.c, rtLast.BON, rtLast.bestGpHr); }
 const agHoursOf = (a) => a?.scenarios?.find((x) => x.key === "light-fast")?.hours ?? null;
+// the biggest hit of each step of the Agility route, and the Hitpoints level the whole-game plan waits for because of
+// them (master.js; only levels up to 99 count): a new level re-runs the plan
+const agHitsOf = (a) => (a?.scenarios?.find((x) => x.key === "light-fast")?.steps || []).filter((s) => !s.buy && s.maxHit > 0).map((s) => s.maxHit);
+const agGateOf = (a) => { let g = 0; if (health) for (const h of agHitsOf(a)) { const l = safeHpLevel(h, health.share); if (l && l <= 99) g = Math.max(g, l); } return g; };
 let routes = { status: "waiting" }, rtBusy = false, rtPending = null, rtWorker = null, master = { status: "waiting" };
 // whole-game plans on their way from the worker. The combat plan arrives after the first one: that one is then made
 // again with the runes and arrows the fights need (only the order across skills, not every skill's route).
@@ -260,6 +266,7 @@ function decorateRoutes(r) {
   return r;
 }
 function kickRoutes(c, BON, bestGpHr) {
+  rtLast = { c, BON, bestGpHr };
   const key = routesKey(c, BON);
   if (key === routes.key || (rtBusy && key === rtBusy)) return;
   if (rtBusy) { rtPending = { c, BON, bestGpHr }; return; }
@@ -273,36 +280,43 @@ function kickRoutes(c, BON, bestGpHr) {
         if (mDue) master.computing = true;
         // the Plan page lists each step's materials with their icons, like the skill routes
         if (master.steps) for (const st of master.steps) { if (!st.combat) st.icon = skillIcon(st.skill); for (const sg of st.segments || []) { decoUse(sg.use); for (const x of sg.tasks || []) decoUse(x.use); } }
-        state.master = master;
+        state.master = master; markAgility();
         try { recraft(); } catch (e) { noteErr("combat gear", e); }
         return;
       }
       routes = m.ok ? { status: "ok", key: m.key, at: Date.now(), ...decorateRoutes(m.r) } : keepOk(routes, m.error, m.key);
       // Agility's own route finished while this ran: run again so the all-skills plan uses its hours
-      if (m.ok && rtAgHours == null && agHoursOf(agility) > 0) routes.key = null;
+      if (m.ok && rtAgHours == null && agHoursOf(agility) > 0) { routes.key = null; rtRedo = true; }
       state.routes = routes;
       if (!m.ok) { mDue = Math.max(0, mDue - 1); mAsked = null; } // no whole-game plan follows a failed run
       rtBusy = false;
       if (rtPending) { const p = rtPending; rtPending = null; kickRoutes(p.c, p.BON, p.bestGpHr); }
+      else if (rtRedo) { rtRedo = false; replanRoutes(); }
     });
     w.on("error", (e) => { if (w !== rtWorker) return; routes = keepOk(routes, e, rtBusy || null); master = master?.computing ? keepOk(master, e) : master; state.master = master; state.routes = routes; rtBusy = false; rtWorker = null; mDue = 0; mAsked = null; });
   }
   rtBusy = key; busySince.rt = Date.now(); settling();
   routes = { ...routes, computing: true };
-  const agSc = agility?.scenarios?.find((x) => x.key === "light-fast"); rtAgHours = agSc?.hours ?? null;
+  const agSc = agility?.scenarios?.find((x) => x.key === "light-fast"); rtAgHours = agSc?.hours ?? null; rtAgGate = agGateOf(agility);
   const use = useOf(combatPlanS); mAsked = use ? use.sig : null; mDue++;
-  rtWorker.postMessage({ components: c, key, guildRanks: [...(lastGuildRanks || [])], bestGpHr, xpTable: XP_TABLE, agilityHours: agSc?.hours || null, combatUse: use, plan: SET.planOpts(settings) });
+  rtWorker.postMessage({ components: c, key, guildRanks: [...(lastGuildRanks || [])], bestGpHr, xpTable: XP_TABLE, agilityHours: agSc?.hours || null, agilityHits: agHitsOf(agility), combatUse: use, plan: SET.planOpts(settings) });
 }
 
 // ---- combat plan (gear, where to fight, when to switch; Slayer, Prayer): a worker, re-run when combat levels,
 // gear, the bank's gear, the slayer task or bonuses change (and every 30 minutes) ----
 let gpArgs = null, guildArgs = null, questArgs = null;
-// Agility courses and steps whose failed obstacles can kill you at your HP now (again on every refresh: HP levels change it)
+// Agility courses and steps whose failed obstacles can kill you at your HP now (again on every refresh: HP levels change it).
+// The route the Plan lists also gets `riskPlan`: the same at the Hitpoints the whole-game plan has when Agility's turn comes
 let health = null;
 function markAgility() {
   if (!health) return;
-  const mark = (x, hpHr) => { if (x.maxHit > 0) x.risk = killRisk({ maxHit: x.maxHit, hitsHr: hpHr / ((1 + x.maxHit) / 2), maxHp: health.max, share: health.share }); };
-  for (const sc of agility?.scenarios || []) for (const s of sc.steps || []) if (!s.buy) mark(s, s.hours > 0 ? s.hp / s.hours : 0);
+  const risk = (x, hpHr, maxHp) => (x.maxHit > 0 ? killRisk({ maxHit: x.maxHit, hitsHr: hpHr / ((1 + x.maxHit) / 2), maxHp, share: health.share }) : null);
+  const mark = (x, hpHr) => { if (x.maxHit > 0) x.risk = risk(x, hpHr, health.max); };
+  const hpAg = master?.status === "ok" ? master.steps?.find((s) => s.skill === "Agility" && s.phase === 1)?.hp : null;
+  for (const sc of agility?.scenarios || []) for (const s of sc.steps || []) if (!s.buy) {
+    mark(s, s.hours > 0 ? s.hp / s.hours : 0);
+    if (sc.key === "light-fast") s.riskPlan = hpAg ? risk(s, s.hours > 0 ? s.hp / s.hours : 0, Math.max(health.max, 10 * hpAg)) : undefined;
+  }
   for (const c of agility?.courses || []) mark(c, c.hpHr || 0);
 }
 // quests: each quest's steps with live progress, and the time to do or gather the rest (quests.js); icons added here
@@ -459,7 +473,7 @@ try { const P = JSON.parse(fs.readFileSync(PLANS, "utf8")); if (P.stamp === plan
 function resetPlans() {
   for (const w of [agWorker, rtWorker, cpWorker]) try { w?.terminate(); } catch {}
   agWorker = rtWorker = cpWorker = null; agBusy = rtBusy = cpBusy = false; agPending = rtPending = cpPending = null;
-  mDue = 0; mAsked = null; rtAgHours = null; cpCraft = null; cpTries = 0; cpSeen = new Map(); cpFinal = false; cpArgs = null; shown = null; settlingSince = 0;
+  mDue = 0; mAsked = null; rtAgHours = null; rtAgGate = 0; rtLast = null; rtRedo = false; cpCraft = null; cpTries = 0; cpSeen = new Map(); cpFinal = false; cpArgs = null; shown = null; settlingSince = 0;
   agility = { status: "waiting" }; routes = { status: "waiting" }; master = { status: "waiting" }; combatPlanS = { status: "waiting" };
   for (const k of Object.keys(savedParts)) delete savedParts[k];
 }

@@ -37,6 +37,14 @@ jobs:
       - name: Settings and clean-up tests
         run: node --test --test-name-pattern="settings|report" test/unit.test.js
 
+      # electron-builder uploads once per target and each upload makes its own draft when there is none (0.3.1 got two),
+      # so the draft is made first and both find it
+      - name: Make the draft release
+        shell: bash
+        run: gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --draft --title "Melvor Compass $GITHUB_REF_NAME" --notes ""
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
       - name: Build and upload to a draft release
         run: npx electron-builder --win --publish always
         env:
@@ -48,5 +56,19 @@ jobs:
         run: |
           ls -la dist
           gh release upload "$GITHUB_REF_NAME" dist/*.blockmap --clobber
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Check the draft has every file
+        shell: bash
+        run: |
+          v=${GITHUB_REF_NAME#v}
+          have=$(gh release view "$GITHUB_REF_NAME" --json assets --jq '.assets[].name')
+          echo "$have"
+          for f in latest.yml "Melvor-Compass-Setup-$v.exe" "Melvor-Compass-Setup-$v.exe.blockmap" "Melvor-Compass-$v-portable.exe"; do
+            echo "$have" | grep -qxF "$f" || { echo "Missing on the release: $f"; exit 1; }
+          done
+          n=$(gh api "repos/$GITHUB_REPOSITORY/releases" --jq "[.[] | select(.tag_name == \"$GITHUB_REF_NAME\")] | length")
+          [ "$n" = 1 ] || { echo "$n releases for $GITHUB_REF_NAME, want 1"; exit 1; }
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

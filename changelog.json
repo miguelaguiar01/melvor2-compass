@@ -1,5 +1,13 @@
 [
   {
+    "version": "0.3.2",
+    "date": "2026-12-14",
+    "title": "Small fixes",
+    "changes": [
+      "The \"Updating your plan\" line goes away as soon as the plan is ready, and only shows on the Plan and Combat pages."
+    ]
+  },
+  {
     "version": "0.3.1",
     "date": "2026-12-14",
     "title": "Steadier plan",

@@ -365,14 +365,17 @@ const craftSig = (cr) => JSON.stringify(Object.keys(cr || {}).sort().map((st) =>
 // A new level re-runs the plans, and recraft() may then re-run the combat and whole-game plans up to 4 more times
 // until the crafted gear each style uses stops changing. Each pass used to reach the page, so the step numbers and
 // hours jumped about. Meanwhile the page keeps the last settled pair, marked as settling (at most 5 minutes).
-let shown = null, settlingSince = 0;
+let shown = null, settlingSince = 0, idleSince = 0;
 function settling() { if (!settlingSince) settlingSince = Date.now(); }
 function settled() { settlingSince = 0; shown = master?.status === "ok" && combatPlanS?.status === "ok" && !master.failed && !combatPlanS.failed ? { master, combatPlan: combatPlanS } : null; }
 function planView() {
   // nothing settled yet (first start): the first whole plan holds until the passes settle
   if (settlingSince && !shown && master?.status === "ok" && combatPlanS?.status === "ok" && !master.cached && master.useSig === combatPlanS.useSig) shown = { master, combatPlan: combatPlanS };
+  // every planner idle for a few seconds: nothing more is coming (a re-plan that didn't need the gear passes)
+  const busy = cpBusy || mDue || rtBusy || master?.computing || combatPlanS?.computing;
+  if (settlingSince && !busy) { if (!idleSince) idleSince = Date.now(); else if (Date.now() - idleSince > 3000) { settled(); idleSince = 0; } } else idleSince = 0;
   if (!settlingSince || !shown || Date.now() - settlingSince > 5 * 60e3) return {};
-  return { master: { ...shown.master, settling: true }, combatPlan: { ...shown.combatPlan, settling: true } };
+  return { master: { ...shown.master, settling: true, settlingAt: settlingSince }, combatPlan: { ...shown.combatPlan, settling: true, settlingAt: settlingSince } };
 }
 function craftOf(marks, levels) { // { style: { skill: the highest mark reached } }: only what changes the gear
   const out = {};

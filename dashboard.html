@@ -3286,7 +3286,8 @@ const changeList = (notes) => notes.map((c) => `<div class="cl-v"><b>${esc(c.ver
 function updatingHtml() {
   const any = ["master", "combatPlan", "routes"].some((k) => S?.[k]?.cached && !S[k].failed);
   if (any) return `<div class="updating tiny"><span class="spin"></span>Showing your last plan while it updates with your save (about 20 s)</div>`;
-  return S?.master?.settling ? `<div class="updating tiny"><span class="spin"></span>Updating your plan with your new levels…</div>` : "";
+  // only where the plan's numbers are on show, and only when an update takes a while (the plan on screen holds meanwhile)
+  return S?.master?.settling && Date.now() - (S.master.settlingAt || 0) > 30e3 && ["", "plan", "combat"].includes(route().page) ? `<div class="updating tiny"><span class="spin"></span>Updating your plan with your new levels…</div>` : "";
 }
 // anything that went wrong, in plain words: the page keeps showing the last good result meanwhile
 const PLAN_NAMES = { master: "plan order", routes: "skill routes", combatPlan: "combat plan", agility: "Agility course" };

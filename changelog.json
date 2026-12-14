@@ -1,5 +1,15 @@
 [
   {
+    "version": "0.3.4",
+    "date": "2026-12-14",
+    "title": "Safer Agility",
+    "changes": [
+      "With Careful on, Agility waits until your fights take Hitpoints high enough for its courses.",
+      "Agility steps warn at the Hitpoints you will have by then, and say why they wait.",
+      "The plan updates as soon as a new Agility plan is ready."
+    ]
+  },
+  {
     "version": "0.3.3",
     "date": "2026-12-14",
     "title": "Food and quests",

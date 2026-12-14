@@ -33,6 +33,6 @@ The first start reads the game's data from your install, which takes a minute. I
 
 ## Licence
 
-[GPL-3.0](LICENSE).
+[GPL-3.0](LICENSE). The Barlow fonts in `fonts/` are under the SIL Open Font License ([fonts/OFL.txt](fonts/OFL.txt)).
 
 Melvor Idle 2: A RuneScape Adventure, and its names, icons, artwork and game data, are © Games by Malcs PTY LTD. MELVOR IDLE is a trademark of Games by Malcs PTY LTD. RuneScape and Jagex are trademarks of Jagex Limited. This project is not affiliated with or endorsed by them. Game images and data are read from your own copy of the game while the app runs and are not included here.

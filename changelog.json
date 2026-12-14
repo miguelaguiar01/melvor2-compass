@@ -1,5 +1,17 @@
 [
   {
+    "version": "0.3.1",
+    "date": "2026-12-14",
+    "title": "Steadier plan",
+    "changes": [
+      "The plan stays put while it updates for a new level, instead of jumping around.",
+      "The rate check starts over when you change stance, and says when it matches.",
+      "Quests show what holds you up and when the plan gets you there.",
+      "Finish dates on the plan's totals.",
+      "A welcome on first start, and help when the game or a save can't be found."
+    ]
+  },
+  {
     "version": "0.3.0",
     "date": "2026-12-14",
     "title": "First release",

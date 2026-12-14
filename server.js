@@ -229,7 +229,7 @@ const useOf = (cp) => (cp?.status === "ok" ? combatUse(cp, SET.skipped(settings)
 function kickMaster() {
   const use = useOf(combatPlanS); if (!use || !rtWorker) return;
   if (mAsked === use.sig) return; // the plan made, or being made, already has these numbers
-  mAsked = use.sig; mDue++;
+  mAsked = use.sig; mDue++; settling();
   master = { ...master, computing: true }; state.master = master;
   rtWorker.postMessage({ masterOnly: true, combatUse: use });
 }
@@ -287,7 +287,7 @@ function kickRoutes(c, BON, bestGpHr) {
     });
     w.on("error", (e) => { if (w !== rtWorker) return; routes = keepOk(routes, e, rtBusy || null); master = master?.computing ? keepOk(master, e) : master; state.master = master; state.routes = routes; rtBusy = false; rtWorker = null; mDue = 0; mAsked = null; });
   }
-  rtBusy = key; busySince.rt = Date.now();
+  rtBusy = key; busySince.rt = Date.now(); settling();
   routes = { ...routes, computing: true };
   const agSc = agility?.scenarios?.find((x) => x.key === "light-fast"); rtAgHours = agSc?.hours ?? null;
   const use = useOf(combatPlanS); mAsked = use ? use.sig : null; mDue++;
@@ -357,18 +357,44 @@ function decorateCombatPlan(r) {
 // is made from the combat plan. So: plan, look at the order, and plan the fights again only if a style's levels open
 // (or close) some gear. After the first try levels only go down, so it always settles.
 let cpCraft = null, cpTries = 0, cpArgs = null;
+// the craft sets tried since the last new key, with the whole-game hours each gave: a set that comes round again means
+// the passes bounce between two answers, so the quicker one is kept (the same answer every time)
+let cpSeen = new Map();
+const craftSig = (cr) => JSON.stringify(Object.keys(cr || {}).sort().map((st) => [st, Object.entries(cr[st] || {}).sort()]).filter(([, l]) => l.length));
+// ---- what the page sees while the plans settle ----
+// A new level re-runs the plans, and recraft() may then re-run the combat and whole-game plans up to 4 more times
+// until the crafted gear each style uses stops changing. Each pass used to reach the page, so the step numbers and
+// hours jumped about. Meanwhile the page keeps the last settled pair, marked as settling (at most 5 minutes).
+let shown = null, settlingSince = 0;
+function settling() { if (!settlingSince) settlingSince = Date.now(); }
+function settled() { settlingSince = 0; shown = master?.status === "ok" && combatPlanS?.status === "ok" && !master.failed && !combatPlanS.failed ? { master, combatPlan: combatPlanS } : null; }
+function planView() {
+  // nothing settled yet (first start): the first whole plan holds until the passes settle
+  if (settlingSince && !shown && master?.status === "ok" && combatPlanS?.status === "ok" && !master.cached && master.useSig === combatPlanS.useSig) shown = { master, combatPlan: combatPlanS };
+  if (!settlingSince || !shown || Date.now() - settlingSince > 5 * 60e3) return {};
+  return { master: { ...shown.master, settling: true }, combatPlan: { ...shown.combatPlan, settling: true } };
+}
 function craftOf(marks, levels) { // { style: { skill: the highest mark reached } }: only what changes the gear
   const out = {};
   for (const [style, lv] of Object.entries(levels || {})) for (const [sk, list] of Object.entries(marks || {})) { const m = list.filter((l) => l <= (lv[sk] || 1)).pop(); if (m) (out[style] = out[style] || {})[sk] = m; }
   return out;
 }
 function recraft() {
-  if (cpBusy || mDue || !cpArgs || combatPlanS.status !== "ok" || master.status !== "ok" || master.useSig !== combatPlanS.useSig || combatPlanS.key !== cpArgs.key) return;
+  if (cpBusy || mDue || rtBusy || master?.computing || !cpArgs || combatPlanS.status !== "ok" || master.status !== "ok" || master.useSig !== combatPlanS.useSig || combatPlanS.key !== cpArgs.key) return;
   const at = {}; for (const st of master.steps || []) if (st.combat && st.levels && ["Melee", "Ranged", "Magic"].includes(st.skill)) at[st.skill] = st.levels;
   const want = craftOf(combatPlanS.craftMarks, at), today = craftOf(combatPlanS.craftMarks, { now: cpArgs.lv }).now || {}, had = combatPlanS.craft || {};
   const next = {}; let change = false;
   for (const [style, w] of Object.entries(want)) { next[style] = {}; for (const [sk, l] of Object.entries(w)) { const t = today[sk] || 0, h = Math.max(t, had[style]?.[sk] || 0), v = Math.max(t, cpTries ? Math.min(h, l) : l); if (v > t) next[style][sk] = v; if (v !== h) change = true; } }
-  if (!change || cpTries >= 4) return;
+  cpSeen.set(craftSig(had), { craft: had, h: (master.steps || []).reduce((t, x) => t + (x.hours || 0), 0) });
+  if (change && cpSeen.has(craftSig(next))) {
+    const best = [...cpSeen.values()].sort((x, y) => x.h - y.h)[0];
+    if (craftSig(best.craft) === craftSig(had)) { settled(); return; }
+    cpTries = 4; cpCraft = best.craft; // one last pass with the quicker set, then it settles
+    const a = cpArgs; combatPlanS.key = null;
+    kickCombatPlan(a.c, a.BON, a.rows, a.key);
+    return;
+  }
+  if (!change || cpTries >= 4) { settled(); return; }
   cpTries++; cpCraft = next;
   const a = cpArgs; combatPlanS.key = null;
   kickCombatPlan(a.c, a.BON, a.rows, a.key);
@@ -377,7 +403,7 @@ function kickCombatPlan(c, BON, rows, again) {
   const key = again || combatPlanKey(c, BON);
   if (key === combatPlanS.key || (cpBusy && key === cpBusy)) return;
   if (cpBusy) { cpPending = { c, BON, rows }; return; }
-  if (!again) cpTries = 0;
+  if (!again) { cpTries = 0; cpSeen = new Map(); }
   cpArgs = { c, BON, rows, key, lv: Object.fromEntries(Object.entries(c).filter(([, v]) => v && typeof v.Experience === "number").map(([k, v]) => [short(k), levelOf(v.Experience)])) };
   cpCraft = cpCraft || combatPlanS.craft || null; // what the last plan settled on (saved plans keep it too)
   if (!cpWorker) {
@@ -398,7 +424,7 @@ function kickCombatPlan(c, BON, rows, again) {
     });
     w.on("error", (e) => { if (w !== cpWorker) return; combatPlanS = keepOk(combatPlanS, e, cpBusy || null); state.combatPlan = combatPlanS; cpBusy = false; cpWorker = null; });
   }
-  cpBusy = key; busySince.cp = Date.now();
+  cpBusy = key; busySince.cp = Date.now(); settling();
   combatPlanS = { ...combatPlanS, computing: true };
   cpWorker.postMessage({ components: c, key, guildRanks: [...(lastGuildRanks || [])], guildEarned: lastGuildEarned, making: makingHours(game.Objects, rows.models, rows.extras), craft: cpCraft });
 }
@@ -418,7 +444,7 @@ try { const P = JSON.parse(fs.readFileSync(PLANS, "utf8")); if (P.stamp === plan
 function resetPlans() {
   for (const w of [agWorker, rtWorker, cpWorker]) try { w?.terminate(); } catch {}
   agWorker = rtWorker = cpWorker = null; agBusy = rtBusy = cpBusy = false; agPending = rtPending = cpPending = null;
-  mDue = 0; mAsked = null; rtAgHours = null; cpCraft = null; cpTries = 0; cpArgs = null;
+  mDue = 0; mAsked = null; rtAgHours = null; cpCraft = null; cpTries = 0; cpSeen = new Map(); cpArgs = null; shown = null; settlingSince = 0;
   agility = { status: "waiting" }; routes = { status: "waiting" }; master = { status: "waiting" }; combatPlanS = { status: "waiting" };
   for (const k of Object.keys(savedParts)) delete savedParts[k];
 }
@@ -430,6 +456,7 @@ function plansFor(charId) {
   for (const k of ["routes", "master", "combatPlan", "agility"]) if (P[k]?.status === "ok") savedParts[k] = P[k];
   const back = (x) => (x && x.status === "ok" ? { ...x, key: null, computing: false, cached: true } : null);
   routes = back(P.routes) || routes; master = back(P.master) || master; combatPlanS = back(P.combatPlan) || combatPlanS; agility = back(P.agility) || agility;
+  if (master.cached && combatPlanS.cached) shown = { master, combatPlan: combatPlanS }; // the saved pair shows until the new one settles
 }
 // each part is saved as soon as it is fresh (finished, not a cached copy, not mid re-plan, not failed); a part that
 // isn't keeps its last saved copy, so one slow planner never holds back the others
@@ -526,8 +553,9 @@ function updateCheck(act, row, now, comps) {
   const tag = act.skill + "|" + act.action;
   // the unbroken run of saves on this action, newest backwards
   let i = snapshots.length - 1;
-  while (i > 0 && snapshots[i - 1].act === tag && snapshots[i].t - snapshots[i - 1].t < 120e3) i--;
-  const a = snapshots[i], b = snapshots[snapshots.length - 1];
+  const b = snapshots[snapshots.length - 1];
+  while (i > 0 && snapshots[i - 1].act === tag && snapshots[i - 1].setup === b.setup && snapshots[i].t - snapshots[i - 1].t < 120e3) i--;
+  const a = snapshots[i];
   if (!a || a === b || a.act !== tag) return null;
   const dt = b.t - a.t, dxp = (row.xpSkills || [act.skill]).reduce((t, k) => t + (b.xp[k] || 0) - (a.xp[k] || 0), 0);
   // GP: what the game says you got, against what the maths expected meanwhile (food, sales and shopping don't matter)
@@ -594,13 +622,16 @@ async function refresh() {
   const xp = {};
   for (const [k, v] of Object.entries(c)) if (v && typeof v.Experience === "number") xp[short(k)] = v.Experience;
   const actTag = parsed.header?.skill ? parsed.header.skill + "|" + parsed.header.action : null;
+  let cst = null; try { cst = combatState(game.Objects, c); } catch {}
+  // a fight's rate depends on stance, weapon and prayers too: the rate check starts over when one of them changes
+  const setup = parsed.header?.skill === "Combat" ? [cst?.stance?.stance, cst?.equipment?.Weapon?.item, ...[...(cst?.prayers?.active || [])].sort()].join("|") : undefined;
 
   // each character keeps its own history: snapshots carry the save's id (save_<guid>.sav); older lines have none and
   // count for whoever is played first, until another character's save shows up
   if (charId !== histChar) { snapshots = snapshots.filter((s) => histChar == null ? !s.c || s.c === charId : s.c === charId); histChar = charId; }
-  snapshots.push({ t: now, c: charId, xp, act: actTag });
+  snapshots.push({ t: now, c: charId, xp, act: actTag, setup });
   snapshots = snapshots.filter((s) => now - s.t <= 24 * 3600e3);
-  if (now - lastHistoryWrite >= 60e3) { lastHistoryWrite = now; try { fs.appendFileSync(HISTORY, JSON.stringify({ t: now, c: charId, xp, act: actTag }) + "\n"); } catch {} } // a locked or full disk must not stop the page updating
+  if (now - lastHistoryWrite >= 60e3) { lastHistoryWrite = now; try { fs.appendFileSync(HISTORY, JSON.stringify({ t: now, c: charId, xp, act: actTag, setup }) + "\n"); } catch {} } // a locked or full disk must not stop the page updating
 
   let gains = null;
   try {
@@ -683,7 +714,6 @@ async function refresh() {
       }).filter(Boolean);
     }
   } catch (e) { noteErr("refresh", e); }
-  let cst = null; try { cst = combatState(game.Objects, c); } catch {}
   // combat tasks use the combat planner's fight rates (your gear now, every style and stance, dungeons) once it has run
   guildArgs = [game.Objects, c, [...models, ...extras], combat?.rows ? combat : null, skills, levelOf, XP_TABLE, { bank: bankItems(c), stock: stockItems(c), playtimeMs: cs["MelvorBase:TotalPlaytime"], BON, slayerEnemies: (cst?.slayer?.tasks || []).map((t) => t.enemy) }];
   mark("combat+gp");
@@ -853,7 +883,7 @@ const web = http.createServer((req, res) => {
   }
   if (req.url.startsWith("/api/state")) {
     res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" });
-    return res.end(JSON.stringify({ ...state, lastError: lastErr?.msg || null, problem: lastErr, app: { ...APP, update: appUpdate }, game: gameInfo && { ...gameInfo, save: saveFormat, dataWarning }, settings, saves: savesList() }));
+    return res.end(JSON.stringify({ ...state, ...planView(), lastError: lastErr?.msg || null, problem: lastErr, app: { ...APP, update: appUpdate }, game: gameInfo && { ...gameInfo, save: saveFormat, dataWarning }, settings, saves: savesList() }));
   }
   if (req.url === "/api/report") {
     const det = REPORT.details({ state, app: APP, game: gameInfo && { ...gameInfo, save: saveFormat, dataWarning }, problem: lastErr, stack: lastErr ? lastStack : null, settings, saves: savesList().list || [] });

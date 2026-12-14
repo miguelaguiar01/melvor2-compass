@@ -54,7 +54,7 @@ async function startServer() {
 }
 
 // every planner finished on this save (not a saved copy, not mid-run)
-const ready = (s) => s.status === "ok" && ["routes", "master", "combatPlan", "agility"].every((k) => s[k]?.status === "ok" && !s[k].cached && !s[k].computing) && s.quests && s.guild;
+const ready = (s) => s.status === "ok" && ["routes", "master", "combatPlan", "agility"].every((k) => s[k]?.status === "ok" && !s[k].cached && !s[k].computing && !s[k].settling) && s.quests && s.guild;
 
 async function waitState(srv, ms = 240000) {
   const t0 = Date.now(); let s = null, last = "";
@@ -140,7 +140,7 @@ async function settingsCheck(srv, s0) {
     let last = "", s = null;
     for (const until = Date.now() + 120000; Date.now() < until; await wait(1000)) {
       try { s = JSON.parse((await get(port, "/api/state")).body); } catch { continue; }
-      const ok = ["routes", "master", "combatPlan"].every((k) => s[k]?.status === "ok" && !s[k].computing && !s[k].cached) && s.master.useSig === s.combatPlan.useSig && need(s);
+      const ok = ["routes", "master", "combatPlan"].every((k) => s[k]?.status === "ok" && !s[k].computing && !s[k].cached && !s[k].settling) && s.master.useSig === s.combatPlan.useSig && need(s);
       if (!ok) { last = ""; continue; }
       const sig = s.routes.at + "|" + s.master.at; if (sig === last) return s; last = sig; await wait(3000);
     }

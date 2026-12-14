@@ -74,10 +74,33 @@ function registerToastName() {
   if (fs.existsSync(png)) add("IconUri", png);
 }
 
+// The game is found through Steam. If it isn't (and there's no game data saved from before), ask: point at
+// Melvor2.exe (remembered in game-path.txt), open the Steam page, or quit. False = quitting.
+async function findGame() {
+  const L = require("./locate"), picked = path.join(app.getPath("userData"), "game-path.txt");
+  if (!process.env.MELVOR_EXE) try { const p = fs.readFileSync(picked, "utf8").trim(); if (p && fs.existsSync(p)) process.env.MELVOR_EXE = p; } catch {}
+  for (;;) {
+    try { L.gameExe(); return true; } catch (e) { if (e.code !== "NO_GAME") return true; }
+    if (fs.existsSync(path.join(L.dataDir(), "cache", "MelvorBase.json"))) return true; // the last game data still works
+    const r = await dialog.showMessageBox({ type: "warning", title: NAME, message: "Melvor Idle 2 wasn't found",
+      detail: NAME + " reads the game's data from your install. Install Melvor Idle 2 from Steam, or show the app where Melvor2.exe is.",
+      buttons: ["Find Melvor2.exe…", "Get it on Steam", "Quit"], defaultId: 0, cancelId: 2, noLink: true });
+    if (r.response === 0) {
+      const f = await dialog.showOpenDialog({ title: "Where is Melvor2.exe?", filters: [{ name: "Melvor2.exe", extensions: ["exe"] }], properties: ["openFile"] });
+      const p = f.filePaths?.[0];
+      if (!f.canceled && p && /(^|[\\/])melvor2\.exe$/i.test(p)) { process.env.MELVOR_EXE = p; try { fs.mkdirSync(path.dirname(picked), { recursive: true }); fs.writeFileSync(picked, p); } catch {} }
+      continue;
+    }
+    if (r.response === 1) await shell.openExternal("https://store.steampowered.com/app/3218350/Melvor_Idle_2/");
+    app.quit(); return false;
+  }
+}
+
 async function start() {
   if (!process.env.PORT) process.env.PORT = "8765"; // the server moves up from here until it finds a free port
   // installed copies keep their own files (game-data cache, XP history) in the per-user app data folder
   if (app.isPackaged && !process.env.MELVOR_PLANNER_DATA) process.env.MELVOR_PLANNER_DATA = app.getPath("userData");
+  if (!(await findGame())) return;
   try { srv = require("./server.js"); port = await srv.ready; await waitUp(); } // starts the save listener, the workers and the local web server
   catch (e) { dialog.showErrorBox(NAME, (e.code === "NO_GAME" ? "" : NAME + " couldn't start:\n") + e.message); app.quit(); return; }
   fixShortcuts(); // before the window opens: the taskbar matches the window to its shortcut at creation

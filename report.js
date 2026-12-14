@@ -48,6 +48,9 @@ function details(info, now = Date.now()) {
     if (F) out.push(`${n} failed: ${lines(F.error, 1)[0] || "unknown"}`);
   }
   if (game?.dataWarning) out.push("Game data: " + lines(game.dataWarning, 1)[0]);
+  // the live rate check (what you made on this action against the maths): the first thing to look at when a number is wrong
+  const C = state.check, n = (x) => Math.round(x).toLocaleString("en-GB");
+  if (C && C.minutes >= 5 && C.predicted) out.push(`Rate check: ${C.row} (${C.skill}): ${n(C.measured)} XP/hr real vs ${n(C.predicted)} predicted over ${Math.round(C.minutes)} min${C.gpPredicted && C.gpMeasured != null ? ` · ${n(C.gpMeasured)} GP/hr vs ${n(C.gpPredicted)}` : ""}`);
   const st = lines(stack, 8);
   if (st.length) out.push("", "Last error:", ...st);
   for (const [k, n] of PLANS) {

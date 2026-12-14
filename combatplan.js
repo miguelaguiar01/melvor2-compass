@@ -677,7 +677,7 @@ function setupOut(ctx, setup) {
   const items = {};
   for (const s of SLOTS) if (setup.items[s]) items[s] = { id: setup.items[s], name: nameOf(ctx, setup.items[s]), owned: (ctx.owned[setup.items[s]] || 0) > 0, have: ctx.owned[setup.items[s]] || 0, how: (ctx.owned[setup.items[s]] || 0) > 0 ? [] : howToGet(ctx, setup.items[s]).filter((h) => h.ok && h.kind !== "drop").slice(0, 2) };
   const sp = setup.spell ? ctx.spell.get(setup.spell) : null;
-  return { items, stance: setup.stance, spell: sp ? { id: sp.Id, name: sp.DisplayName, runes: (sp.RuneCosts || []).map((r) => ({ id: short(r.Item), name: nice(r.Item), qty: r.Quantity, have: ctx.bank[r.Item] || 0 })) } : null };
+  return { items, stance: setup.stance, spell: sp ? { id: sp.Id, name: sp.DisplayName, runes: (sp.RuneCosts || []).map((r) => ({ id: short(r.Item), name: nice(r.Item), qty: Math.round((usePerAttack(ctx, setup).find((u) => short(u.id) === short(r.Item))?.qty ?? r.Quantity) * 100) / 100, have: ctx.bank[r.Item] || 0 })) } : null };
 }
 function changesFrom(ctx, from, to, style) {
   const out = [];

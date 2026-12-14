@@ -41,3 +41,12 @@ jobs:
         run: npx electron-builder --win --publish always
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # the installer's .blockmap lets the next update download only what changed; 0.3.0's went missing, so make sure
+      - name: Upload the blockmap
+        shell: bash
+        run: |
+          ls -la dist
+          gh release upload "$GITHUB_REF_NAME" dist/*.blockmap --clobber
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

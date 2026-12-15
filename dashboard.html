@@ -1457,8 +1457,16 @@ function riskStep(k, skill, how, now) {
 // the same for what you're doing in the game right now
 function riskNow() {
   const a = S.activity, act = ckNorm(a?.action); if (!act) return "";
-  const rows = a.skill === "Thieving" ? (S.extras || []).find((m) => m.skill === "Thieving")?.rows || [] : a.skill === "Agility" ? S.agility?.courses || [] : [];
-  const t = riskTxt(rows.find((r) => r.risk && [r.name, r.course, r.id].some((x) => x && ckNorm(x) === act))?.risk, a.skill);
+  let k;
+  if (a.skill === "Agility") {
+    // the save names the path you run (`activity.path`); without it, warn only when every path of the course can kill you
+    const paths = (S.agility?.courses || []).filter((r) => ckNorm(r.course || "") === act && (!a.path || r.kind === a.path));
+    k = paths.length && paths.every((r) => r.risk) ? paths.map((r) => r.risk).sort((x, y) => x.hit - y.hit)[0] : null;
+  } else {
+    const rows = a.skill === "Thieving" ? (S.extras || []).find((m) => m.skill === "Thieving")?.rows || [] : [];
+    k = rows.find((r) => r.risk && [r.name, r.course, r.id].some((x) => x && ckNorm(x) === act))?.risk;
+  }
+  const t = riskTxt(k, a.skill);
   return t ? note("bad", esc(t)) : "";
 }
 function bestFor(skill) {
@@ -3032,7 +3040,7 @@ function agiPlanItems(part) {
         sub: [s.endLevel > s.startLevel ? `Agility ${s.startLevel} → ${s.endLevel}` : "", s.endLevel > s.startLevel && /,/.test(s.until || "") ? "also " + String(s.until).split(", ").slice(1).join(", ") : ""].filter(Boolean).join(" · "), hours: s.hours || 0, icon: ckSkIc("Agility"),
         // at the Hitpoints the plan has when Agility's turn comes (`riskPlan`, server.js), else at today's
         warn: s.riskPlan !== undefined ? riskStep(s.riskPlan, "Agility", null, s.risk) : riskTxt(s.risk, "Agility"),
-        to: s.endLevel > s.startLevel ? s.endLevel : undefined, ranks: (s.ranks || []).map((n) => ({ name: n, skill: "Agility" })), match: { skill: "Agility", action: s.course } });
+        to: s.endLevel > s.startLevel ? s.endLevel : undefined, ranks: (s.ranks || []).map((n) => ({ name: n, skill: "Agility" })), match: { skill: "Agility", action: s.course, path: s.kind } });
 }
 function buildChecklist() {
   const MP = S.master; if (!MP || MP.status !== "ok") return null;
@@ -3207,14 +3215,19 @@ function ckDoing(CK) {
     return hit || null;
   }
   // the exact action first, over the whole list; only then a step that names it among other words
+  CK.near = null;
   const act = ckNorm(a.action); if (!act) return null;
-  const exact = (m) => m && m.skill === a.skill && ckNorm(m.action) === act, named = (m) => m && m.skill === a.skill && stepNames(m.action).has(act);
+  // an Agility step counts only on its own path (the save names the one you run)
+  const pathOk = (m) => !m.path || !a.path || m.path === a.path;
+  const exact = (m) => m && m.skill === a.skill && ckNorm(m.action) === act && pathOk(m), named = (m) => m && m.skill === a.skill && stepNames(m.action).has(act) && pathOk(m);
   for (const is of [exact, named]) {
     const hit = all.find((x) => x.match && (is(x.match) || x.match.also?.some(is)));
     if (hit) return hit;
     // getting a guild step's materials counts as doing that step
     for (const x of all) { const m = x.mats?.find(is); if (m) { CK.forMat = m.item; return x; } }
   }
+  // the right course on the other path: say which path the step runs
+  CK.near = all.find((x) => x.match?.path && x.match.skill === a.skill && ckNorm(x.match.action) === act) || null;
   return null;
 }
 function ckItemCard(it, opts = {}) {
@@ -3280,7 +3293,7 @@ function actNow() {
   const a = S.activity; if (!a?.skill) return null;
   if (a.skill === "Combat") { const e = S.combatLive?.enemy || a.action, stc = S.combatLive?.stance; return { combat: true, title: `Fight ${pretty(e)}${stc ? " in " + pretty(stc) + " stance" : ""}`, icon: cpEIc(e), sub: S.combatLive?.task ? `Slayer task: ${pretty(S.combatLive.task.enemy)}, ${S.combatLive.task.killsLeft} left` : "Combat" }; }
   const k = skillOf(a.skill);
-  return { title: a.action ? rtDo(a.skill, a.action) : "Train " + a.skill, icon: k?.icon || skillIcon(a.skill), sub: k ? `${a.skill} level ${k.level}` : a.skill, k };
+  return { title: a.action ? rtDo(a.skill, a.action + (a.path ? " " + a.path : "")) : "Train " + a.skill, icon: k?.icon || skillIcon(a.skill), sub: k ? `${a.skill} level ${k.level}` : a.skill, k };
 }
 function liveRates() {
   const a = S.activity, k = a?.skill && skillOf(a.skill), c = S.check && (S.check.skill === a?.skill || (a?.skill === "Combat" && S.check.combat)) ? S.check : null;
@@ -3357,7 +3370,7 @@ function nowCard(CK, doing, next, focus) {
       <div class="nc-body">${itemMain(doing, "left on this step")}${CK.forMat ? note("info", `You're getting <b>${esc(CK.forMat)}</b> for this step.`) : ""}${riskNow()}${prog(doing)}${gainsHtml()}${focus ? ratesF : rates}${tasks(doing)}${ranks(doing)}</div>${focus ? "" : after(doing)}</div>${focus ? "" : open}`;
   }
   const head = A ? `<div class="card nc${warm ? "" : " off"}"><div class="panel-h"><span class="ribbon">Doing now</span>${warm ? `<span class="tag">Checking…</span>` : `<span class="tag warn">Not on the plan</span>`}</div>
-      <div class="nc-body"><div class="nc-main">${img(A.icon, "ic")}<div class="grow"><div class="nc-title">${esc(A.title)}</div><div class="sub">${esc(A.sub)}</div></div></div>${riskNow()}${warm ? note("info", "The combat plan is still loading (about 2 minutes after the app starts). Your fight is matched to its step once it's ready.") : ""}${CK.near ? note("warn", CK.near.match.prayers ? `Step ${CK.near.n} fights this enemy with <b>${esc(CK.near.match.prayerNames.join(" + "))}</b> on: <b>${capT(CK.near.title)}</b>. Turn ${CK.near.match.prayers.length > 1 ? "them" : "it"} on and it counts.` : `Step ${CK.near.n} fights this enemy, but in <b>${esc(pretty(CK.near.match.stance))}</b> stance: <b>${capT(CK.near.title)}</b>. Switch stance and it counts.`) : ""}${gainsHtml()}${rates}</div></div>`
+      <div class="nc-body"><div class="nc-main">${img(A.icon, "ic")}<div class="grow"><div class="nc-title">${esc(A.title)}</div><div class="sub">${esc(A.sub)}</div></div></div>${riskNow()}${warm ? note("info", "The combat plan is still loading (about 2 minutes after the app starts). Your fight is matched to its step once it's ready.") : ""}${CK.near ? note("warn", CK.near.match.path ? `Step ${CK.near.n} runs the <b>${esc(CK.near.match.path)}</b> path of this course: <b>${capT(CK.near.title)}</b>. Switch path and it counts.` : CK.near.match.prayers ? `Step ${CK.near.n} fights this enemy with <b>${esc(CK.near.match.prayerNames.join(" + "))}</b> on: <b>${capT(CK.near.title)}</b>. Turn ${CK.near.match.prayers.length > 1 ? "them" : "it"} on and it counts.` : `Step ${CK.near.n} fights this enemy, but in <b>${esc(pretty(CK.near.match.stance))}</b> stance: <b>${capT(CK.near.title)}</b>. Switch stance and it counts.`) : ""}${gainsHtml()}${rates}</div></div>`
     : note("warn", "Nothing is training right now.");
   return head + (next ? `<div class="card nc"><div class="panel-h"><span class="ribbon">Do this now</span><span class="tiny">Step ${next.n} of ${fmt(CK.items)} · ${esc(next.block.title)}</span></div>
       <div class="nc-body">${itemMain(next, "planned")}${prog(next)}${tasks(next)}${ranks(next)}</div>${focus ? "" : after(next)}</div>` : "");
@@ -3395,11 +3408,15 @@ const qBare = (t) => ckNorm(String(t || "").replace(/[0-9][0-9,]*|×/g, ""));
 // doing this right now? (a level row matches any action of its skill)
 function qLive(x) {
   const a = S.activity, m = x?.match; if (!a?.skill || !m) return false;
-  if (m.skill === "Combat") return a.skill === "Combat" && !!m.action && ckNorm(S.combatLive?.enemy || a.action).endsWith(ckNorm(m.action));
+  if (m.skill === "Combat") return a.skill === "Combat" && !!m.action && ckNorm(String(S.combatLive?.enemy || a.action).replace(/^MelvorBase:/, "")) === ckNorm(m.action);
   if (m.skill !== a.skill) return false;
   if (!m.action) return true;
   const A = ckNorm(a.action), B = ckNorm(m.action);
-  return !!A && (A === B || A.includes(B) || B.includes(A));
+  if (!A) return false;
+  if (A === B) return true;
+  // ids and names differ at times (Brazier1), so a partial match counts, unless what you do is another action of the skill (Oak Tree is not Hard Oak Tree)
+  const other = [...(S.models || []), ...(S.extras || [])].find((k) => k.skill === a.skill)?.rows?.some((r) => ckNorm(r.name) === A && ckNorm(String(r.id).replace(/^MelvorBase:/, "")) !== B);
+  return !other && (A.includes(B) || B.includes(A));
 }
 // a gather plan as lines in the order you do them: materials first ("Get 6 Cake Bases: Steal from Cooking Stall")
 function qChain(g, out = []) {
@@ -4608,7 +4625,7 @@ function rtTable(R, FS, act) {
     let head = "";
     if (phase !== r.post) { phase = r.post; head = `<div class="rt-ph">${r.post ? `After ${R.target}: finish the Mastery Guild` : `Part 1: get to level ${R.target}`}</div>`; }
     const st = stOf(r), now = i === curIx;
-    const doing = now && act && r.kind === "do" && r.what.toLowerCase().endsWith(String(act).toLowerCase());
+    const doing = now && act && r.kind === "do" && stepNames(r.what).has(ckNorm(act));
     const cls = r.kind === "buy" ? "buy" : r.kind === "make" ? "gather" : r.level || !r.goals.length ? "train" : "guild";
     const K = { buy: "Buy", gather: /^(Unlocks|Opens) /.test(r.gain || "") ? "Unlock" : "Make", guild: "Guild tasks", train: "Train" }[cls];
     const lv = r.level ? `${R.skill} ${Math.min(lvAt, r.level)} → ${r.level}` : "";
@@ -4672,7 +4689,7 @@ function viewRoutes(sel) {
   const first = T.rows[Math.max(0, curIx)], firstBuys = [];
   let fi = Math.max(0, curIx); while (T.rows[fi] && T.rows[fi].kind === "buy") firstBuys.push(T.rows[fi++]);
   const nowRow = T.rows[fi] || first;
-  const doing = act && nowRow?.kind === "do" && nowRow.what.toLowerCase().endsWith(String(act).toLowerCase());
+  const doing = act && nowRow?.kind === "do" && stepNames(nowRow.what).has(ckNorm(act));
   const nG = rtGroup(nowRow?.goals || []), nPts = nG.reduce((x, e) => x + e.pts, 0), nN = nG.reduce((x, e) => x + e.n, 0);
   const nowGets = [nowRow?.level ? "level " + nowRow.level : "", nN ? `${nN} guild task${nN > 1 ? "s" : ""} (+${rtPts(nPts)})` : "", nowRow?.gain || ""].filter(Boolean);
   const nowMats = (() => { const M = nowRow?.mats || []; if (!M.length) return ""; const sh = M.filter((u) => u.short > 0); return sh.length ? `<div class="sub" style="color:var(--warn-ink)">Short of ${sh.map((u) => fmt(u.short) + " " + esc(u.item)).join(", ")}: see the materials under step ${fi + 1}.</div>` : `<div class="sub good-ink">You have the materials for it.</div>`; })();
@@ -4859,8 +4876,8 @@ function viewAgility() {
   const sc = A.scenarios.find((s) => s.key === key) || A.scenarios[0];
   const rows = agiGroup(sc.steps);
   const first = rows.find((r) => !r.buy), buys = rows.filter((r, i) => r.buy && i < rows.indexOf(first));
-  const act = S.activity?.skill === "Agility" ? S.activity.action : null;
-  const doing = act && first && String(act).toLowerCase() === String(first.course || "").toLowerCase();
+  const act = S.activity?.skill === "Agility" ? S.activity.action + (S.activity.path ? " " + S.activity.path : "") : null;
+  const doing = act && first && String(S.activity.action).toLowerCase() === String(first.course || "").toLowerCase() && (!S.activity.path || S.activity.path === first.kind);
 
   const seg = (k, opts) => `<div class="seg">${opts.map(([v, l]) => `<button class="${o[k] === v ? "on" : ""}" onclick="setAgi(${esc(JSON.stringify(k))}, ${esc(JSON.stringify(v))})">${l}</button>`).join("")}</div>`;
   const controls = `<div class="controls" style="margin:4px 0 12px">

@@ -90,6 +90,19 @@ function findSave() {
 // the character switcher's list: name, total level and what each save was doing. The save being planned is filled in by
 // refresh(); the others are read once per change of their file (they don't change while you play someone else)
 const saveInfo = new Map(); let infoBusy = false;
+// which path of the course you are running ("Simple" or "Advanced"): Agility.Action starts with the ids of the training
+// spot, the course and the path (Evade3, Evade3SimplePath). null when the start of the blob doesn't name the course
+function agilityPath(c, action) {
+  const raw = c?.["MelvorBase:Agility"]?.Action?._raw, course = String(action || "").replace(/\s+/g, "");
+  if (!raw || !course) return null;
+  const b = Buffer.from(raw.slice(0, 400), "hex"), ids = [];
+  for (let p = 0; p < b.length && ids.length < 3; p++) {
+    const l = b[p]; if (l < 4 || p + 1 + l > b.length) continue;
+    const s = b.toString("latin1", p + 1, p + 1 + l); if (/^MelvorBase:\w+$/.test(s)) { ids.push(s); p += l; }
+  }
+  const m = ids.map((s) => s.match(/^MelvorBase:(\w+?)(Simple|Advanced)Path$/)).find((x) => x && x[1].toLowerCase() === course.toLowerCase());
+  return m ? m[2] : null;
+}
 const infoOf = (r) => { let level = 0; for (const v of Object.values(r.components || {})) if (v && typeof v.Experience === "number") level += levelOf(v.Experience); return { name: r.who?.name || null, slot: r.who?.slot || null, level, skill: r.header?.skill || null, action: r.header?.action || null }; };
 async function readSaveInfo(force) {
   if (infoBusy) return; infoBusy = true;
@@ -819,7 +832,7 @@ async function refresh() {
   state = {
     history: hist,
     status: "ok", char: charId, updatedAt: now, saveWrittenAt: save.m, perf: (mark("ranch+rest"), { ...perf, total: Date.now() - pt0 }),
-    activity: parsed.header, gains,
+    activity: parsed.header?.skill === "Agility" ? { ...parsed.header, path: agilityPath(c, parsed.header.action) } : parsed.header, gains,
     playtimeMs: cs["MelvorBase:TotalPlaytime"], trainingMs: cs["MelvorBase:TotalTrainingTime"], idleMs: cs["MelvorBase:TotalNothingTime"],
     skills, xpTable: XP_TABLE,
     models, extras, combat, guild, quests, gpBoard: gp, agility, upgrades, farm, ranch, routes, master, combatPlan: combatPlanS, combatLive,

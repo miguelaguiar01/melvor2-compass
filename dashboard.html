@@ -5,9 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Melvor Compass</title>
 <style>
-  :root { color-scheme: light; --bg-app: #F6F6FB; --bg-panel: #FDFDFF; --bg-inset: #ECECF1; --bg-hover: #ECECF1; --border-default: #D3D4D9; --border-strong: #BABABF; --text-primary: #121216; --text-secondary: #4A4A4E; --text-muted: #636367; --text-onAccent: #FDFDFF; --accent-ribbon: #076A75; --accent-link: #076A75; --accent-focus: #007C8A; --action-start: #0C711F; --action-startHover: #015814; --action-stop: #B00A1D; --action-stopHover: #880B16; --action-secondary: #ECECF1; --status-done: #0C711F; --status-doing: #076A75; --status-warn: #815208; --status-blocked: #B00A1D; --status-doneSoft: #E1FFE1; --status-doingSoft: #E1FBFF; --status-warnSoft: #FFF3E6; --status-blockedSoft: #FFF2F0; --bar-track: #E0E1E6; --bar-xp: #2D74CA; --bar-guild: #8459C3; --bar-hp: #CC3336; --bar-done: #118D29; --value-xp: #0E5CAF; --value-gp: #725A09; --value-guild: #6D41A9; --page: var(--bg-app); --card: var(--bg-panel); --ink: var(--text-primary); --ink2: var(--text-secondary); --ink3: var(--text-muted); --line: var(--border-default); --hover: var(--bg-hover); --track: var(--bar-track); --accent: var(--status-doing); --accent-ink: var(--accent-link); --accent-soft: var(--status-doingSoft); --good: var(--status-done); --good-ink: var(--status-done); --good-soft: var(--status-doneSoft); --warn: var(--status-warn); --warn-ink: var(--status-warn); --warn-soft: var(--status-warnSoft); --bad: var(--status-blocked); --shadow: none; }
-  @media (prefers-color-scheme: dark) { :root:where(:not([data-theme="light"])) { color-scheme: dark; --bg-app: #121216; --bg-panel: #1E1E21; --bg-inset: #18181B; --bg-hover: #252529; --border-default: #2D2D31; --border-strong: #39393D; --text-primary: #ECECF1; --text-secondary: #BABABF; --text-muted: #9B9BA0; --text-onAccent: #FDFDFF; --accent-ribbon: #076A75; --accent-link: #57D1E3; --accent-focus: #37B7C8; --action-start: #0C711F; --action-startHover: #118D29; --action-stop: #B00A1D; --action-stopHover: #CC3336; --action-secondary: #2D2D31; --status-done: #54BF5C; --status-doing: #57D1E3; --status-warn: #FEA92F; --status-blocked: #FE736C; --status-doneSoft: #022D07; --status-doingSoft: #012A2F; --status-warnSoft: #351E01; --status-blockedSoft: #4A0207; --bar-track: #2D2D31; --bar-xp: #468DE5; --bar-guild: #B58BF9; --bar-hp: #E9504D; --bar-done: #37A643; --value-xp: #92C1FD; --value-gp: #E3B831; --value-guild: #C9ACFE; --page: var(--bg-app); --card: var(--bg-panel); --ink: var(--text-primary); --ink2: var(--text-secondary); --ink3: var(--text-muted); --line: var(--border-default); --hover: var(--bg-hover); --track: var(--bar-track); --accent: var(--status-doing); --accent-ink: var(--accent-link); --accent-soft: var(--status-doingSoft); --good: var(--status-done); --good-ink: var(--status-done); --good-soft: var(--status-doneSoft); --warn: var(--status-warn); --warn-ink: var(--status-warn); --warn-soft: var(--status-warnSoft); --bad: var(--status-blocked); --shadow: none; } }
-  :root[data-theme="dark"] { color-scheme: dark; --bg-app: #121216; --bg-panel: #1E1E21; --bg-inset: #18181B; --bg-hover: #252529; --border-default: #2D2D31; --border-strong: #39393D; --text-primary: #ECECF1; --text-secondary: #BABABF; --text-muted: #9B9BA0; --text-onAccent: #FDFDFF; --accent-ribbon: #076A75; --accent-link: #57D1E3; --accent-focus: #37B7C8; --action-start: #0C711F; --action-startHover: #118D29; --action-stop: #B00A1D; --action-stopHover: #CC3336; --action-secondary: #2D2D31; --status-done: #54BF5C; --status-doing: #57D1E3; --status-warn: #FEA92F; --status-blocked: #FE736C; --status-doneSoft: #022D07; --status-doingSoft: #012A2F; --status-warnSoft: #351E01; --status-blockedSoft: #4A0207; --bar-track: #2D2D31; --bar-xp: #468DE5; --bar-guild: #B58BF9; --bar-hp: #E9504D; --bar-done: #37A643; --value-xp: #92C1FD; --value-gp: #E3B831; --value-guild: #C9ACFE; --page: var(--bg-app); --card: var(--bg-panel); --ink: var(--text-primary); --ink2: var(--text-secondary); --ink3: var(--text-muted); --line: var(--border-default); --hover: var(--bg-hover); --track: var(--bar-track); --accent: var(--status-doing); --accent-ink: var(--accent-link); --accent-soft: var(--status-doingSoft); --good: var(--status-done); --good-ink: var(--status-done); --good-soft: var(--status-doneSoft); --warn: var(--status-warn); --warn-ink: var(--status-warn); --warn-soft: var(--status-warnSoft); --bad: var(--status-blocked); --shadow: none; }
+  :root { color-scheme: light; --bg-app: #F6F6FB; --bg-panel: #FDFDFF; --bg-inset: #ECECF1; --bg-hover: #ECECF1; --border-default: #D3D4D9; --border-strong: #BABABF; --text-primary: #121216; --text-secondary: #4A4A4E; --text-muted: #636367; --text-onAccent: #FDFDFF; --accent-ribbon: #076A75; --accent-link: #076A75; --accent-focus: #007C8A; --action-start: #0C711F; --action-startHover: #015814; --action-stop: #B00A1D; --action-stopHover: #880B16; --action-secondary: #ECECF1; --status-done: #0C711F; --status-doing: #076A75; --status-warn: #815208; --status-blocked: #B00A1D; --status-doneSoft: #E1FFE1; --status-doingSoft: #E1FBFF; --status-warnSoft: #FFF3E6; --status-blockedSoft: #FFF2F0; --bar-track: #E0E1E6; --bar-xp: #007C8A; --bar-guild: #8459C3; --bar-hp: #CC3336; --bar-done: #118D29; --value-xp: #076A75; --value-gp: #725A09; --value-guild: #6D41A9; --page: var(--bg-app); --card: var(--bg-panel); --ink: var(--text-primary); --ink2: var(--text-secondary); --ink3: var(--text-muted); --line: var(--border-default); --hover: var(--bg-hover); --track: var(--bar-track); --accent: var(--status-doing); --accent-ink: var(--accent-link); --accent-soft: var(--status-doingSoft); --good: var(--status-done); --good-ink: var(--status-done); --good-soft: var(--status-doneSoft); --warn: var(--status-warn); --warn-ink: var(--status-warn); --warn-soft: var(--status-warnSoft); --bad: var(--status-blocked); --shadow: none; }
+  @media (prefers-color-scheme: dark) { :root:where(:not([data-theme="light"])) { color-scheme: dark; --bg-app: #121216; --bg-panel: #1E1E21; --bg-inset: #18181B; --bg-hover: #252529; --border-default: #2D2D31; --border-strong: #39393D; --text-primary: #ECECF1; --text-secondary: #BABABF; --text-muted: #9B9BA0; --text-onAccent: #FDFDFF; --accent-ribbon: #076A75; --accent-link: #57D1E3; --accent-focus: #37B7C8; --action-start: #0C711F; --action-startHover: #118D29; --action-stop: #B00A1D; --action-stopHover: #CC3336; --action-secondary: #2D2D31; --status-done: #54BF5C; --status-doing: #57D1E3; --status-warn: #FEA92F; --status-blocked: #FE736C; --status-doneSoft: #022D07; --status-doingSoft: #012A2F; --status-warnSoft: #351E01; --status-blockedSoft: #4A0207; --bar-track: #2D2D31; --bar-xp: #37B7C8; --bar-guild: #B58BF9; --bar-hp: #E9504D; --bar-done: #37A643; --value-xp: #57D1E3; --value-gp: #E3B831; --value-guild: #C9ACFE; --page: var(--bg-app); --card: var(--bg-panel); --ink: var(--text-primary); --ink2: var(--text-secondary); --ink3: var(--text-muted); --line: var(--border-default); --hover: var(--bg-hover); --track: var(--bar-track); --accent: var(--status-doing); --accent-ink: var(--accent-link); --accent-soft: var(--status-doingSoft); --good: var(--status-done); --good-ink: var(--status-done); --good-soft: var(--status-doneSoft); --warn: var(--status-warn); --warn-ink: var(--status-warn); --warn-soft: var(--status-warnSoft); --bad: var(--status-blocked); --shadow: none; } }
+  :root[data-theme="dark"] { color-scheme: dark; --bg-app: #121216; --bg-panel: #1E1E21; --bg-inset: #18181B; --bg-hover: #252529; --border-default: #2D2D31; --border-strong: #39393D; --text-primary: #ECECF1; --text-secondary: #BABABF; --text-muted: #9B9BA0; --text-onAccent: #FDFDFF; --accent-ribbon: #076A75; --accent-link: #57D1E3; --accent-focus: #37B7C8; --action-start: #0C711F; --action-startHover: #118D29; --action-stop: #B00A1D; --action-stopHover: #CC3336; --action-secondary: #2D2D31; --status-done: #54BF5C; --status-doing: #57D1E3; --status-warn: #FEA92F; --status-blocked: #FE736C; --status-doneSoft: #022D07; --status-doingSoft: #012A2F; --status-warnSoft: #351E01; --status-blockedSoft: #4A0207; --bar-track: #2D2D31; --bar-xp: #37B7C8; --bar-guild: #B58BF9; --bar-hp: #E9504D; --bar-done: #37A643; --value-xp: #57D1E3; --value-gp: #E3B831; --value-guild: #C9ACFE; --page: var(--bg-app); --card: var(--bg-panel); --ink: var(--text-primary); --ink2: var(--text-secondary); --ink3: var(--text-muted); --line: var(--border-default); --hover: var(--bg-hover); --track: var(--bar-track); --accent: var(--status-doing); --accent-ink: var(--accent-link); --accent-soft: var(--status-doingSoft); --good: var(--status-done); --good-ink: var(--status-done); --good-soft: var(--status-doneSoft); --warn: var(--status-warn); --warn-ink: var(--status-warn); --warn-soft: var(--status-warnSoft); --bad: var(--status-blocked); --shadow: none; }
   * { box-sizing: border-box; }
   html { scrollbar-gutter: stable; }
   body { margin: 0; background: var(--page); color: var(--ink); font: 14px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; -webkit-font-smoothing: antialiased; }
@@ -1187,12 +1187,9 @@
     #live { min-height: 40px; }
     :where(details) > :where(summary) { min-height: 32px; }
   }
-  /* ---------- round 7 look: colour comes from the game (each skill's own colour, taken from its icon), one tag shape, no ALL CAPS ---------- */
-  :root { --kl: 36%; --kpts: var(--value-guild); }
-  @media (prefers-color-scheme: dark) { :root:where(:not([data-theme="light"])) { --kl: 66%; } }
-  :root[data-theme="dark"] { --kl: 66%; }
-  .kx { --k: var(--kc, var(--bar-xp)); }
-  .sk-Quests { --kc: hsl(43 80% var(--kl)); }
+  /* ---------- round 7 look: one colour for every skill (the app's teal; the game's icons bring their own colours), one tag shape, no ALL CAPS ---------- */
+  :root { --kpts: var(--value-guild); }
+  .kx { --k: var(--bar-xp); }
   /* the tile behind a row's main icon, in its skill's colour */
   .kt { background: color-mix(in srgb, var(--k, var(--text-muted)) 18%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--k, var(--text-muted)) 32%, transparent); border-radius: 8px; padding: 3px; box-sizing: border-box; }
   .kx .bar:not(.guild):not(.hp):not(.done) > i, .bar.k > i { background: var(--k); }
@@ -1243,6 +1240,11 @@
   .news1 b { color: var(--text-primary); font-weight: 600; }
   .news1 .grow { flex: 1; min-width: 0; }
   .news1 button { background: none; border: 0; color: var(--text-muted); cursor: pointer; font: inherit; padding: 2px 6px; }
+  .news1 .nw-t { color: var(--accent-link); }
+  .news1 .nw-x { display: grid; place-items: center; min-width: 36px; min-height: 36px; margin: -6px -8px -6px 0; border-radius: var(--r-md); }
+  .news1 .nw-x:hover { color: var(--text-primary); background: var(--bg-hover); }
+  .news1 .nw-list { flex-basis: 100%; min-width: 0; color: var(--text-secondary); }
+  .news1 .nw-list .cl { margin: 4px 0 6px; padding-left: 18px; }
   .btn.quiet { background: none; color: var(--text-primary); border: 1px solid var(--border-strong); }
   .btn.quiet:hover { background: var(--bg-hover); }
 </style>
@@ -1384,52 +1386,8 @@ function applyLook() {
   document.documentElement.style.zoom = CFG.look.textSize === "large" ? "1.15" : "";
 }
 applyLook();
-// ---------- skill colours: each skill's colour is read from its own icon (the hue most of its coloured pixels share) ----------
-const SKC = { tried: new Set(), col: {} };
-const skCls = (n) => String(n || "").replace(/[^A-Za-z0-9]/g, "");
-// " kx sk-Fishing": sets --k for everything inside (icon tile, bars, the live dot)
-const kc = (skill) => (skill && skill !== "Combat" ? ` kx sk-${skCls(skill)}` : "");
-function iconHue(im) {
-  const c = document.createElement("canvas"); c.width = c.height = 32;
-  const x = c.getContext("2d", { willReadFrequently: true }); x.drawImage(im, 0, 0, 32, 32);
-  const d = x.getImageData(0, 0, 32, 32).data, B = Array.from({ length: 24 }, () => ({ w: 0, s: 0, l: 0, x: 0, y: 0 }));
-  let opaque = 0, tot = 0;
-  for (let i = 0; i < d.length; i += 4) {
-    if (d[i + 3] < 200) continue; opaque++;
-    const r = d[i] / 255, g = d[i + 1] / 255, b = d[i + 2] / 255, mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2, ch = mx - mn;
-    if (ch < 0.14 || l < 0.12 || l > 0.9) continue;
-    let h = mx === r ? ((g - b) / ch) % 6 : mx === g ? (b - r) / ch + 2 : (r - g) / ch + 4; h = (h * 60 + 360) % 360;
-    const s = ch / (1 - Math.abs(2 * l - 1)), k = B[Math.floor(h / 15) % 24], a = (h * Math.PI) / 180;
-    k.w += ch; k.s += s * ch; k.l += l * ch; k.x += Math.cos(a) * ch; k.y += Math.sin(a) * ch; tot += ch;
-  }
-  if (!opaque || tot < opaque * 0.04) return null; // a grey icon has no colour of its own
-  let best = 0, bi = 0;
-  for (let i = 0; i < 24; i++) { const w = B[(i + 23) % 24].w + B[i].w + B[(i + 1) % 24].w; if (w > best) { best = w; bi = i; } }
-  const W = [B[(bi + 23) % 24], B[bi], B[(bi + 1) % 24]], sx = W.reduce((a, k) => a + k.x, 0), sy = W.reduce((a, k) => a + k.y, 0);
-  let h = Math.round(((Math.atan2(sy, sx) * 180) / Math.PI + 360) % 360), s = W.reduce((a, k) => a + k.s, 0) / best;
-  // dark reds and oranges are the browns of wood and leather: show them as tan, not as a second red
-  if ((h <= 45 || h >= 340) && W.reduce((a, k) => a + k.l, 0) / best < 0.42) { h = 30; s = Math.min(s, 0.5); }
-  return h + "," + Math.round(Math.max(45, Math.min(85, s * 100)));
-}
-function skcStyle() {
-  let el = document.getElementById("skc-style");
-  if (!el) { el = document.createElement("style"); el.id = "skc-style"; document.head.appendChild(el); }
-  el.textContent = Object.entries(SKC.col).map(([n, v]) => { const [h, s] = v.split(","); return `.sk-${skCls(n)}{--kc:hsl(${h} ${s}% var(--kl))}`; }).join("\n");
-}
-function skillCols() {
-  const L = (S?.skills || []).filter((k) => k.icon && !SKC.tried.has(k.name));
-  if (!L.length) return;
-  const cache = store.get("melvorSkCol", {}) || {};
-  let left = L.length;
-  const fin = () => { if (--left) return; store.set("melvorSkCol", cache); skcStyle(); };
-  for (const k of L) {
-    SKC.tried.add(k.name);
-    if (cache[k.icon] !== undefined) { if (cache[k.icon]) SKC.col[k.name] = cache[k.icon]; fin(); continue; }
-    const im = new Image();
-    im.onload = () => { let v = null; try { v = iconHue(im); } catch {} cache[k.icon] = v || ""; if (v) SKC.col[k.name] = v; fin(); };
-    im.onerror = fin; im.src = k.icon;
-  }
-}
+// " kx": rows that belong to a skill take the one accent colour (--k) for their bars, icon tile and live dot
+const kc = (skill) => (skill && skill !== "Combat" ? " kx" : "");
 // the page the app opens on (Settings: Look); "Last page" remembers where you were
 if (!location.hash || location.hash === "#") { const o = CFG.look.openOn, last = store.get("melvorLastPage", null); if (o === "quests") location.replace("#/quests"); else if (o === "last" && typeof last === "string" && /^#\/[a-z]/.test(last)) location.replace(last); }
 addEventListener("hashchange", () => store.set("melvorLastPage", location.hash));
@@ -3057,10 +3015,14 @@ function agiWait(st) {
   return `After the fights that take Hitpoints to ${lv}: below that its courses can kill you`;
 }
 // the Agility course planner's route (light set, fastest: the one the plan's order uses), as checklist items
-function agiPlanItems() {
-  const sc = S.agility?.status === "ok" ? (S.agility.scenarios || []).find((x) => x.key === "light-fast") : null;
+// With Hitpoints low the plan splits it (master.js "Agility:safe"): courses that can't kill you now come first (part "safe"),
+// then the rest of the safe-first route ("light-safe") waits for Hitpoints
+const agiSplit = () => S.master?.status === "ok" && S.master.steps?.some((x) => x.skill === "Agility" && x.part === "safe");
+function agiPlanItems(part) {
+  const split = agiSplit(), sc = S.agility?.status === "ok" ? (S.agility.scenarios || []).find((x) => x.key === (split ? "light-safe" : "light-fast")) : null;
   if (!sc?.steps?.length) return null;
-  return agiGroup(sc.steps).map((s) => s.buy
+  const steps = split ? sc.steps.filter((s) => !!s.safeNow === (part === "safe")) : sc.steps;
+  return agiGroup(steps).map((s) => s.buy
     ? { kind: "buy", skill: "Agility", title: s.name, sub: s.detail || "", hours: s.hours || 0, icon: ckSkIc("Agility") }
     : { kind: "train", skill: "Agility", title: s.endLevel > s.startLevel ? `Run ${s.name}` : `Run ${s.name} until ${s.until}`,
         sub: [s.endLevel > s.startLevel ? `Agility ${s.startLevel} → ${s.endLevel}` : "", s.endLevel > s.startLevel && /,/.test(s.until || "") ? "also " + String(s.until).split(", ").slice(1).join(", ") : ""].filter(Boolean).join(" · "), hours: s.hours || 0, icon: ckSkIc("Agility"),
@@ -3118,7 +3080,11 @@ function buildChecklist() {
     let items = ckSkillItems(st.skill, st.segments), hours = st.hours || 0;
     // Agility to 99: the plan's time is the course planner's (exact obstacle simulation), so its steps are the ones
     // listed; the guild-task runs from the skill route follow them, and the block's time is what's listed
-    const agi = st.skill === "Agility" && st.phase === 1 ? agiPlanItems() : null;
+    const agi = st.skill === "Agility" && st.phase === 1 ? agiPlanItems(st.part) : null;
+    if (agi && st.part === "safe") {
+      blocks.push({ key: "p1-Agility-safe", phase: 1, skill: "Agility", icon: st.icon || ckSkIc("Agility"), title: `Agility ${st.from} → ${st.to}`, note: "Courses that can't kill you at your Hitpoints", hours: agi.reduce((a, x) => a + (x.hours || 0), 0), items: agi, link: "#/routes/Agility" });
+      continue;
+    }
     if (agi) {
       const guild = items.filter((x) => x.kind === "guild"), along = items.filter((x) => x.kind === "train").flatMap((x) => x.along || []);
       const rk = new Map(items.flatMap((x) => x.ranks || []).map((r) => [r.name, r])); // the route's ranks carry their rewards ("+5% Agility XP")
@@ -3127,7 +3093,7 @@ function buildChecklist() {
       items = [...agi, ...guild]; hours = items.reduce((a, x) => a + (x.hours || 0), 0);
     }
     if (!items.length && !(hours > 0)) continue;
-    blocks.push({ key: `p${st.phase}-${st.skill}`, phase: st.phase, skill: st.skill, icon: st.icon || ckSkIc(st.skill), title: st.phase === 1 ? `${st.skill} ${st.from} → 99` : `${st.skill}: finish the Mastery Guild`, note: [st.phase === 1 && (skillOf(st.skill)?.level || 0) < st.from ? `${skillOf(st.skill)?.level} now: earlier steps get it to ${st.from}` : "", agiWait(st)].filter(Boolean).join(". "), hours, items, link: `#/routes/${encodeURIComponent(st.skill)}` });
+    blocks.push({ key: `p${st.phase}-${st.skill}`, phase: st.phase, skill: st.skill, icon: st.icon || ckSkIc(st.skill), title: st.phase === 1 ? `${st.skill} ${st.from} → 99` : `${st.skill}: finish the Mastery Guild`, note: [st.phase === 1 && (skillOf(st.skill)?.level || 0) < st.from && !(st.skill === "Agility" && agiSplit()) ? `${skillOf(st.skill)?.level} now: earlier steps get it to ${st.from}` : "", agiWait(st)].filter(Boolean).join(". "), hours, items, link: `#/routes/${encodeURIComponent(st.skill)}` });
   }
   // combat (Melee, Ranged, Magic, Slayer): slotted into phase 1 by length, like the skills (quickest first)
   const extra = [];
@@ -3639,8 +3605,8 @@ function newsHtml() {
   const un = updNews(); if (un) out.push(un);
   const ok = (k, v) => `<button class="btn sm" onclick="newsSeen(${esc(JSON.stringify(k))}, ${esc(JSON.stringify(v))})">Got it</button>`;
   const notes = plannerNotes();
-  // one quiet line: the list is on About
-  if (notes.length) out.push(`<div class="news1"><span class="grow">Updated to <b>${esc(A.version)}</b>${notes[0].title ? ": " + esc(notes[0].title.charAt(0).toLowerCase() + notes[0].title.slice(1)) : ""}</span><a class="more" href="#/about">What's new ›</a><button type="button" aria-label="Dismiss" title="Dismiss" onclick="newsSeen(${esc(JSON.stringify("plannerVersion"))}, ${esc(JSON.stringify(A.version))})">×</button></div>`);
+  // one quiet line; What's new opens the list right here (no trip to About)
+  if (notes.length) out.push(`<div class="news1"><span class="grow">Updated to <b>${esc(A.version)}</b>${notes[0].title ? ": " + esc(notes[0].title.charAt(0).toLowerCase() + notes[0].title.slice(1)) : ""}</span><button type="button" class="nw-t" aria-expanded="${!!ui.newsOpen}" onclick="ui.newsOpen=!ui.newsOpen;render()">${ui.newsOpen ? "Hide" : "What's new"}</button><button type="button" class="nw-x" aria-label="Dismiss" title="Dismiss" onclick="newsSeen(${esc(JSON.stringify("plannerVersion"))}, ${esc(JSON.stringify(A.version))})"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>${ui.newsOpen ? `<div class="nw-list">${changeList(notes.slice(0, 2))}<a class="more" href="#/about" onclick="fullLog(event)">Full changelog ›</a></div>` : ""}</div>`);
   const U = G?.update;
   if (U && store.get("gameUpdateSeen", null) !== U.id) {
     const from = U.from?.version ? verTxt(U.from.version) : U.from?.build ? "build " + U.from.build : "", to = U.to?.version ? verTxt(U.to.version) : U.to?.build ? "build " + U.to.build : "";
@@ -3778,7 +3744,7 @@ function viewAbout() {
   </div>
   <div class="card pad about"><h2>Versions</h2>
     <p>Melvor Compass <b>${esc(S?.app?.version || "?")}</b> · Melvor Idle 2 <b>${esc(verTxt(S?.game?.version) || "?")}</b>${S?.game?.build ? ` (Steam build ${esc(S.game.build)})` : ""} · save format <b>${esc(S?.game?.save?.version ?? "?")}</b>${S?.game?.save && !S.game.save.ok ? ` (built for ${esc(S.game.save.known)})` : ""}</p>
-    ${(S?.app?.changelog || []).length ? `<details class="fold" data-k="about-changelog"><summary>What's new in each version</summary>${changeList(S.app.changelog)}</details>` : ""}
+    ${(S?.app?.changelog || []).length ? `<div class="nw-about">${changeList(S.app.changelog.slice(0, 1))}</div>${S.app.changelog.length > 1 ? `<details class="fold" data-k="about-changelog"><summary>Earlier versions</summary>${changeList(S.app.changelog.slice(1))}</details>` : ""}` : ""}
   </div>`;
 }
 // ---------- calmer pages: the "do this now" sections stay open, the rest become one-line folds ----------
@@ -4000,6 +3966,12 @@ function scopeHtml(outside, outPts) {
     ${link("Attack", "Combat guild tasks a route can't do", "Other styles, Slayer-task-only, locked areas: Combat → Not on this route")}
     <div class="tiny" style="margin-top:12px"><b>How the order is chosen:</b> quickest skill to 99 first, after the skills it needs levels from and before the skills it gathers from. Each skill's steps are re-planned with the levels you'll have by then.</div>
   </div></div>`;
+}
+// What's new › Full changelog: About with every version open
+function fullLog(e) {
+  e.preventDefault(); ui.fold.set("about-changelog", true);
+  if (location.hash !== "#/about") location.hash = "#/about"; else render();
+  setTimeout(() => document.querySelector(".about .nw-about")?.closest(".card")?.scrollIntoView({ block: "start" }), 120);
 }
 function openFold(e, k) {
   e.preventDefault();
@@ -4932,8 +4904,8 @@ function viewAgility() {
     <div>The search starts from a well-known community route and tries other courses and switch points, keeping anything quicker.${sc.swift ? ` The Swift set is bought at Agility ${sc.swiftAt} with Arena tokens.` : ""}</div></div></details>`;
 
   // the Plan holds Agility back until the fights before it raise Hitpoints: the marks here are for today's
-  const wait = agiWait(S.master?.status === "ok" ? S.master.steps?.find((x) => x.skill === "Agility" && x.phase === 1) : null);
-  const plan = wait ? note("info", `Your Plan does Agility once the fights before it take Hitpoints to ${S.master.steps.find((x) => x.skill === "Agility" && x.phase === 1).waitHp}. The "can kill you" marks here are for your Hitpoints now.`) : "";
+  const agSt = S.master?.status === "ok" ? S.master.steps?.find((x) => x.skill === "Agility" && x.phase === 1 && x.part !== "safe") : null, wait = agiWait(agSt);
+  const plan = wait ? note("info", `${agiSplit() ? `Your Plan starts on courses that can't kill you now (to level ${S.master.steps.find((x) => x.part === "safe").to}), then does the rest` : "Your Plan does Agility"} once the fights before it take Hitpoints to ${agSt.waitHp}. The "can kill you" marks here are for your Hitpoints now.`) : "";
   return title + controls + hero + plan + tiles + table + courses + farm + how;
 }
 
@@ -5012,7 +4984,7 @@ async function tick() {
     if (s.status === "nosave" && !S) showOnce(`<div class="card pad nosave"><h2>No save yet</h2><ol><li>Start Melvor Idle 2 from Steam.</li><li>Load your character. The game saves every 10 seconds.</li><li>This page turns into your plan by itself.</li></ol>
       <button type="button" class="btn" onclick="doAct('rescan', ['Looking for saves again', ''])">Look for saves again</button><p class="tiny">Looking in ${esc(s.where || "")}</p></div>`);
     if (s.status !== "ok") { document.getElementById("status").innerHTML = `<span class="dot stale"></span><span class="txt">${esc(s.lastError ? "Save error" : "Waiting…")}</span>`; document.getElementById("status").title = s.lastError ? "Error reading the save: " + s.lastError : "Waiting for the game to write a save"; return; }
-    S = s; skillCols(); noteSeen(); setStatus(); if (seq0 === setSeq && !setBusy) gotSettings(s.settings); else S.settings = CFG; migrateOld(); drawWho();
+    S = s; noteSeen(); setStatus(); if (seq0 === setSeq && !setBusy) gotSettings(s.settings); else S.settings = CFG; migrateOld(); drawWho();
     if (s.problem) { const el = document.getElementById("status"); el.querySelector(".dot")?.classList.add("stale"); el.title = "Problem: " + s.problem.msg; }
     const busy = document.activeElement && /INPUT|SELECT/.test(document.activeElement.tagName);
     const ver = [s.updatedAt, ...["master", "routes", "combatPlan", "agility"].map((k) => (s[k]?.at || "") + "/" + (s[k]?.failed?.at || "")), s.problem?.at, s.game?.dataWarning, JSON.stringify(s.settings || null), (s.saves?.list || []).map((x) => x.id + x.level + x.current + x.pinned).join()].join("|");

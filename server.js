@@ -193,8 +193,10 @@ function agilityKey(c) {
   const rank = [...(lastGuildRanks || [])].filter((id) => /^Agility/.test(id)).sort().join();
   return bank + "|" + rank + "|" + levelOf(A.Experience || 0) + "|" + tl + "|" + raws(A.Toolbelt) + "|" + ((A.Food && A.Food._raw) || "") + "|" + raws(A.Pets) + "|" + nodes;
 }
+// Careful: the biggest hit auto-eat covers at today's Hitpoints (safe courses come first while Hitpoints is low)
+const agSafeHit = () => (SET.planOpts(settings).careful !== false && health ? health.eatAt : null);
 function kickAgility(c) {
-  const key = agilityKey(c);
+  const k0 = agilityKey(c), key = k0 && k0 + "|safe " + agSafeHit();
   if (!key || key === agility.key || (agBusy && key === agBusy)) return;
   if (agBusy) { agPending = c; return; }
   if (!agWorker) {
@@ -213,7 +215,7 @@ function kickAgility(c) {
   }
   agBusy = key; busySince.ag = Date.now();
   agility = { ...agility, computing: true };
-  agWorker.postMessage({ components: c, key, budgetMs: 12000 });
+  agWorker.postMessage({ components: c, key, budgetMs: 12000, safeHit: agSafeHit() });
 }
 
 // ---- per-skill routes to 99 + Mastery Guild: run in a worker, re-run when levels, shop, ranks, gear or nodes
@@ -225,7 +227,9 @@ const agHoursOf = (a) => a?.scenarios?.find((x) => x.key === "light-fast")?.hour
 // the biggest hit of each step of the Agility route, and the Hitpoints level the whole-game plan waits for because of
 // them (master.js; only levels up to 99 count): a new level re-runs the plan
 const agHitsOf = (a) => (a?.scenarios?.find((x) => x.key === "light-fast")?.steps || []).filter((s) => !s.buy && s.maxHit > 0).map((s) => s.maxHit);
-const agGateOf = (a) => { let g = 0; if (health) for (const h of agHitsOf(a)) { const l = safeHpLevel(h, health.share); if (l && l <= 99) g = Math.max(g, l); } return g; };
+// Careful with Hitpoints low: safe courses now (to safeTo), then the rest of the route, whose hits are the ones that wait
+const agSplitOf = (a) => { const sc = a?.scenarios?.find((x) => x.key === "light-safe"); return sc?.safeTo ? { safeTo: sc.safeTo, safeHours: sc.safeHours, restHours: sc.hours - sc.safeHours, restHits: sc.steps.filter((s) => !s.buy && !s.safeNow && s.maxHit > 0).map((s) => s.maxHit) } : null; };
+const agGateOf = (a) => { let g = 0; if (health) for (const h of agHitsOf(a)) { const l = safeHpLevel(h, health.share); if (l && l <= 99) g = Math.max(g, l); } const sp = agSplitOf(a); return g + (sp ? "|" + sp.safeTo + ":" + Math.round(sp.safeHours) : ""); };
 let routes = { status: "waiting" }, rtBusy = false, rtPending = null, rtWorker = null, master = { status: "waiting" };
 // whole-game plans on their way from the worker. The combat plan arrives after the first one: that one is then made
 // again with the runes and arrows the fights need (only the order across skills, not every skill's route).
@@ -299,7 +303,7 @@ function kickRoutes(c, BON, bestGpHr) {
   routes = { ...routes, computing: true };
   const agSc = agility?.scenarios?.find((x) => x.key === "light-fast"); rtAgHours = agSc?.hours ?? null; rtAgGate = agGateOf(agility);
   const use = useOf(combatPlanS); mAsked = use ? use.sig : null; mDue++;
-  rtWorker.postMessage({ components: c, key, guildRanks: [...(lastGuildRanks || [])], bestGpHr, xpTable: XP_TABLE, agilityHours: agSc?.hours || null, agilityHits: agHitsOf(agility), combatUse: use, plan: SET.planOpts(settings) });
+  rtWorker.postMessage({ components: c, key, guildRanks: [...(lastGuildRanks || [])], bestGpHr, xpTable: XP_TABLE, agilityHours: agSc?.hours || null, agilityHits: agHitsOf(agility), agilitySplit: agSplitOf(agility), combatUse: use, plan: SET.planOpts(settings) });
 }
 
 // ---- combat plan (gear, where to fight, when to switch; Slayer, Prayer): a worker, re-run when combat levels,
@@ -312,10 +316,10 @@ function markAgility() {
   if (!health) return;
   const risk = (x, hpHr, maxHp) => (x.maxHit > 0 ? killRisk({ maxHit: x.maxHit, hitsHr: hpHr / ((1 + x.maxHit) / 2), maxHp, share: health.share }) : null);
   const mark = (x, hpHr) => { if (x.maxHit > 0) x.risk = risk(x, hpHr, health.max); };
-  const hpAg = master?.status === "ok" ? master.steps?.find((s) => s.skill === "Agility" && s.phase === 1)?.hp : null;
+  const hpAg = master?.status === "ok" ? master.steps?.find((s) => s.skill === "Agility" && s.phase === 1 && s.hp)?.hp : null;
   for (const sc of agility?.scenarios || []) for (const s of sc.steps || []) if (!s.buy) {
     mark(s, s.hours > 0 ? s.hp / s.hours : 0);
-    if (sc.key === "light-fast") s.riskPlan = hpAg ? risk(s, s.hours > 0 ? s.hp / s.hours : 0, Math.max(health.max, 10 * hpAg)) : undefined;
+    if (sc.key === "light-fast" || sc.key === "light-safe") s.riskPlan = hpAg && !s.safeNow ? risk(s, s.hours > 0 ? s.hp / s.hours : 0, Math.max(health.max, 10 * hpAg)) : undefined;
   }
   for (const c of agility?.courses || []) mark(c, c.hpHr || 0);
 }

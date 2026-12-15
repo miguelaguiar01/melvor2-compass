@@ -3,11 +3,11 @@ const { parentPort } = require("worker_threads");
 const { loadGameData } = require("./gamedata");
 const { agilityPlan } = require("./agility");
 let game = null;
-parentPort.on("message", ({ components, key, budgetMs }) => {
+parentPort.on("message", ({ components, key, budgetMs, safeHit }) => {
   try {
     game = game || loadGameData();
     const t0 = Date.now();
-    const r = agilityPlan(game.Objects, components, { budgetMs });
+    const r = agilityPlan(game.Objects, components, { budgetMs, safeHit });
     r.computeMs = Date.now() - t0;
     parentPort.postMessage({ ok: true, key, r });
   } catch (e) {

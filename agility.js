@@ -331,20 +331,20 @@ function runRoute(D, G, init, info, opt, ctl = {}) {
   while (guard++ < 20000) {
     let st = derive(D, G, state, opt);
     if (st.rankIdx > lastRank) { for (let k = lastRank + 1; k <= st.rankIdx; k++) ranks.push({ rank: D.ranks[k].DisplayName || D.ranks[k].Id, level: st.L, hours, bonus: (D.rankBonus.find((b) => b.rank === D.ranks[k].Id) || {}).bonus }); lastRank = st.rankIdx; }
-    if (done(st)) break;
+    if (done(st) || (ctl.stopL && st.L >= ctl.stopL)) break;
     // gear: Light first (cheap), Swift when the scenario says so
     if (state.lightPieces < D.sets.light.pieces.length && state.swiftPieces < D.sets.swift.need && betterWith(D, state, D.sets.light.pieces.length, state.swiftPieces)) {
       if (buy(D.sets.light, st)) continue;
       const need = D.sets.light.pieces.slice(state.lightPieces).filter((p) => p.level <= st.L).reduce((a, p) => a + p.tokens, 0);
       if (need > 0 && opt.lightGrind !== false) {
-        const ar = bestArena(D, st, info);
+        const ar = bestArena(D, st, info, opt);
         if (ar) { const dt = stepDt(st, ar.e, (need - state.tokens) / (ar.e.tokens * ar.e.laps) + 1e-9); acc(ar.P, ar.e, dt, st, "tokens for the Light set"); apply(ar.P, ar.e, dt); continue; }
       }
     }
     if (opt.swiftAt && st.L >= opt.swiftAt && state.swiftPieces < D.sets.swift.pieces.length && betterWith(D, state, state.lightPieces, D.sets.swift.pieces.length)) {
       if (buy(D.sets.swift, st)) continue;
       const need = D.sets.swift.pieces.slice(state.swiftPieces).reduce((a, p) => a + p.tokens, 0);
-      const ar = bestArena(D, st, info);
+      const ar = bestArena(D, st, info, opt);
       if (ar) { const dt = stepDt(st, ar.e, (need - state.tokens) / (ar.e.tokens * ar.e.laps) + 1e-9); acc(ar.P, ar.e, dt, st, "tokens for the Swift set"); apply(ar.P, ar.e, dt); continue; }
     }
     // progress per hour = end-game hours it saves (LP dual prices of the remaining needs);
@@ -356,6 +356,8 @@ function runRoute(D, G, init, info, opt, ctl = {}) {
       if (P.course.tokens || P.course.tickets || !available(D, st, info, P)) continue;
       const e = evalPath(P, st);
       if (!e.laps) continue;
+      // careful now: only courses whose failed obstacles can't hit harder than auto-eat covers at today's Hitpoints
+      if (opt.hitCap != null && e.maxHit > opt.hitCap) continue;
       const prog = e.laps * (y[0] * (st.L < 99 ? e.xp : 0) + D.techs.reduce((a, t, j) => a + y[j + 1] * (st.tl[t.id] < 40 ? e.txp[t.id] || 0 : 0), 0));
       if (prog <= 0) continue;
       cands.push({ P, e, v: prog / Math.max(0.05, 1 - (e.marks * e.laps) / end.markRate) });
@@ -399,14 +401,15 @@ function runRoute(D, G, init, info, opt, ctl = {}) {
     const s = steps[i]; t += s.hours; s.endHours = t;
     s.endLevel = i + 1 < steps.length ? steps[i + 1].startLevel : fin.L;
   }
-  return { steps, ranks, hours, marks, hp, gp, stews, final: { L: fin.L, tl: fin.tl }, done: done(fin) };
+  return { steps, ranks, hours, marks, hp, gp, stews, final: { L: fin.L, tl: fin.tl }, done: done(fin), ...(ctl.keepState ? { state } : {}) };
 }
 
-function bestArena(D, st, info) {
+function bestArena(D, st, info, opt = {}) {
   let best = null;
   for (const P of D.paths) {
     if (!P.course.tokens || !available(D, st, info, P)) continue;
     const e = evalPath(P, st);
+    if (opt.hitCap != null && e.maxHit > opt.hitCap) continue;
     const v = e.tokens * e.laps;
     if (!best || v > best.v) best = { P, e, v };
   }
@@ -488,6 +491,7 @@ function stepsToPlan(steps) {
 }
 
 // ---- entry point ----
+const SAFE_SLACK = 1.25; // safe courses first while they take at most this much longer than the fast route
 function agilityPlan(O, components, opts = {}) {
   const { D, G, init, info, now0, bank, stewOn } = setup(O, components);
 
@@ -519,6 +523,36 @@ function agilityPlan(O, components, opts = {}) {
         const r = stew ? planScore(D, G, init, info, { ...opt, stew }, endgame(D, G, info, { ...opt, stew }), o.plan).r : o.r;
         scen.push({ key: kind + "-" + goal + (stew ? "-stew" : ""), swift, goal, stew, swiftAt: opt.swiftAt, ...r });
       }
+    }
+  }
+  // Careful, with Hitpoints still low (opts.safeHit = the biggest hit auto-eat covers today): courses whose failed
+  // obstacles can't hit harder than that come first, as far as they take at most a quarter longer than the fast route over
+  // the same levels; from there the fast route takes over (its risky steps then wait for Hitpoints in the Plan)
+  const fast = scen.find((x) => x.key === "light-fast");
+  if (opts.safeHit != null && fast && fast.steps.some((x) => !x.buy && x.maxHit > opts.safeHit)) {
+    const end = endgame(D, G, info, {}), cap = { hitCap: opts.safeHit };
+    const xpAt = (L) => XP_T[Math.min(99, Math.max(1, L))];
+    // hours the fast route takes from today to level L (part of a step by its XP)
+    const fastTo = (L) => {
+      let h = 0;
+      for (const x of fast.steps) {
+        if (x.buy || !(x.hours > 0)) continue;
+        if (x.endLevel <= L) { h += x.hours; continue; }
+        if (x.startLevel < L) h += x.hours * (xpAt(L) - xpAt(x.startLevel)) / Math.max(1, xpAt(x.endLevel) - xpAt(x.startLevel));
+        break;
+      }
+      return h;
+    };
+    const safe = runRoute(D, G, init, info, cap, { end, improve: true, k: 3 });
+    let cutL = null, h = 0;
+    for (const x of safe.steps) { h += x.hours; if (!x.buy && x.endLevel > now0.L && h <= SAFE_SLACK * fastTo(x.endLevel) + 1e-9) cutL = x.endLevel; }
+    if (cutL) {
+      const A = runRoute(D, G, init, info, cap, { end, improve: true, k: 3, stopL: cutL, keepState: true });
+      const o = optimizePlan(D, G, A.state, info, {}, end, guidePlan(D, "light"), Math.round(budget / 2), 0.02);
+      const B = o.r;
+      scen.push({ key: "light-safe", swift: false, goal: "fast", stew: false, safeTo: A.final.L, safeHours: A.hours,
+        hours: A.hours + B.hours, marks: A.marks + B.marks, hp: A.hp + B.hp, gp: A.gp + B.gp, stews: 0, done: B.done, final: B.final,
+        steps: [...A.steps.map((x) => ({ ...x, safeNow: true })), ...B.steps], ranks: [...A.ranks, ...B.ranks.map((k) => ({ ...k, hours: k.hours + A.hours }))] });
     }
   }
   const out = report(D, G, init, info, now0, bank, stewOn, scen);
@@ -602,7 +636,7 @@ function report(D, G, init, info, now0, bank, stewOn, scen) {
     },
     sets: { light: D.sets.light.pieces.map((p) => ({ name: p.name, tokens: p.tokens, level: p.level })), swift: D.sets.swift.pieces.map((p) => ({ name: p.name, tokens: p.tokens, level: p.level })) },
     ticketGp: D.ticketGp,
-    scenarios: scen.map((s) => ({ key: s.key, goal: s.goal, stew: s.stew, swift: s.swift, swiftAt: s.swiftAt, hours: s.hours, marks: s.marks, hp: s.hp, gp: s.gp, stews: s.stews, done: s.done, final: s.final, steps: s.steps, ranks: s.ranks.map((r) => ({ rank: r.rank, level: r.level, hours: r.hours, bonus: r.bonus })) })),
+    scenarios: scen.map((s) => ({ key: s.key, ...(s.safeTo ? { safeTo: s.safeTo, safeHours: s.safeHours } : {}), goal: s.goal, stew: s.stew, swift: s.swift, swiftAt: s.swiftAt, hours: s.hours, marks: s.marks, hp: s.hp, gp: s.gp, stews: s.stews, done: s.done, final: s.final, steps: s.steps, ranks: s.ranks.map((r) => ({ rank: r.rank, level: r.level, hours: r.hours, bonus: r.bonus })) })),
     courses: courseTable,
     farm: { light: endLight.farm.slice(0, 6), swift: endSwift.farm.slice(0, 6) },
     txp40: TXP40,

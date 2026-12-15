@@ -12,6 +12,14 @@ function autoEatShare(O, BON) {
   for (const n of O.AstrologyNode || []) if (BON.nodes?.has(n.Id)) add(n.Bonuses);
   return Math.max(0, Math.min(1, v));
 }
+// what Auto Eat 2 and 3 (and any node) add to auto-eat efficiency: GlobalFlatAutoEatEfficiency, read by CombatFoodStats
+function autoEatEff(O, BON) {
+  let v = 0;
+  const add = (b) => { for (const g of b?.Global || []) if (g.StatGroup === "GlobalFlatAutoEatEfficiency" && !g.Condition) v += g.Value; };
+  for (const sp of O.ShopPurchase || []) if (BON.ownedShop?.has(sp.Id)) add(sp.Provides?.Bonuses);
+  for (const n of O.AstrologyNode || []) if (BON.nodes?.has(n.Id)) add(n.Bonuses);
+  return v;
+}
 // deaths per hit taken: each hit is a whole number from 1 to maxHit; you start full and auto-eat fills you up again
 const memo = new Map();
 function deathsPerHit(maxHit, maxHp, eatAt) {
@@ -40,4 +48,4 @@ function killRisk({ maxHit, hitsHr, maxHp, share }) {
   const p = hitsHr > 0 ? deathsPerHit(maxHit, maxHp, eatAt) * hitsHr : 0;
   return { hit: maxHit, everyH: p > 0 ? 1 / p : null, eatAt, safeHp: safeHpLevel(maxHit, share) };
 }
-module.exports = { autoEatShare, deathsPerHit, safeHpLevel, killRisk };
+module.exports = { autoEatShare, autoEatEff, deathsPerHit, safeHpLevel, killRisk };

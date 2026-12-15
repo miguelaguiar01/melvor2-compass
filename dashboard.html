@@ -3039,9 +3039,15 @@ function ckCombatItems(style, R, sup) {
   const out = [];
   for (const [i, r] of (R.steps || []).entries()) {
     const q = sup?.[i];
-    for (const [j, d] of (r.detours || []).entries()) { out.push(...foldSupply(supplyItems(q?.stops?.[j], `${d.enemyName} (guild stop)`, r).map((x) => ({ ...x, forStop: d })), { ref: d, kind: "stop", skill: style, at: r.skill + " " + r.from, title: `Fight ${d.enemyName} in ${d.stanceName} stance`, sub: `weapon: ${d.weapon?.name || "–"} · ${d.areaName || ""}`, hours: d.hours, icon: cpEIc(d.enemy), tasks: d.tasks.map((t) => ({ ...t, task: t.id })), match: { combat: d.enemy, stance: d.stance } })); }
-    if (r.hours > 0.004) out.push(...foldSupply(supplyItems(q?.main, `${r.skill} ${r.from} → ${r.to}`, r), { warn: q?.main?.stuck?.length ? `Not counted: ${q.main.stuck.join("; ")}` : "", kind: "train", skill: r.skill, title: `Fight ${r.enemyName}`, sub: `${r.skill} ${r.from} → ${r.to} · ${pretty(r.stance)} stance · weapon: ${r.setup?.items?.Weapon?.name || "–"} · ${cpt(r.xpHr ?? r.fight?.xpHr?.[r.skill])} XP/hr${r.prayer ? " · " + prayTxt(r.prayer) : ""}`, hours: r.hours, xpHr: r.xpHr ?? r.fight?.xpHr?.[r.skill] ?? 0, icon: cpEIc(r.enemy), to: r.to, hpTo: r.hpTo, along: (r.guild || []).map((t) => ({ ...t, task: t.id })), gear: r.changes?.length ? r.changes.filter((c) => c.to).map((c) => c.to.name).join(", ") : "", match: { combat: r.enemy, stance: r.stance }, ranks: r.ranks || [] }));
-    else if (r.ranks?.length && out.length) out[out.length - 1].ranks = [...(out[out.length - 1].ranks || []), ...r.ranks];
+    // a route step is its guild stops, then its training: a rank goes on the last of them that finishes tasks of
+    // that guild (a Hitpoints rank from a stop's damage tasks belongs to the stop, not to the Strength training after it)
+    const parts = [...(r.detours || []).map((d) => d.tasks || []), r.hours > 0.004 ? r.guild || [] : []];
+    const rankAt = (k) => { for (let p = parts.length - 1; p >= 0; p--) if (parts[p].some((t) => t.skill === k.skill)) return p; return parts.length - 1; };
+    const ranksOf = (p) => (r.ranks || []).filter((k) => rankAt(k) === p);
+    for (const [j, d] of (r.detours || []).entries()) { out.push(...foldSupply(supplyItems(q?.stops?.[j], `${d.enemyName} (guild stop)`, r).map((x) => ({ ...x, forStop: d })), { ref: d, kind: "stop", skill: style, at: r.skill + " " + r.from, title: `Fight ${d.enemyName} in ${d.stanceName} stance`, sub: `weapon: ${d.weapon?.name || "–"} · ${d.areaName || ""}`, hours: d.hours, icon: cpEIc(d.enemy), tasks: d.tasks.map((t) => ({ ...t, task: t.id })), match: { combat: d.enemy, stance: d.stance }, ranks: ranksOf(j) })); }
+    const trainRanks = ranksOf(parts.length - 1);
+    if (r.hours > 0.004) out.push(...foldSupply(supplyItems(q?.main, `${r.skill} ${r.from} → ${r.to}`, r), { warn: q?.main?.stuck?.length ? `Not counted: ${q.main.stuck.join("; ")}` : "", kind: "train", skill: r.skill, title: `Fight ${r.enemyName}`, sub: `${r.skill} ${r.from} → ${r.to} · ${pretty(r.stance)} stance · weapon: ${r.setup?.items?.Weapon?.name || "–"} · ${cpt(r.xpHr ?? r.fight?.xpHr?.[r.skill])} XP/hr${r.prayer ? " · " + prayTxt(r.prayer) : ""}`, hours: r.hours, xpHr: r.xpHr ?? r.fight?.xpHr?.[r.skill] ?? 0, icon: cpEIc(r.enemy), to: r.to, hpTo: r.hpTo, along: (r.guild || []).map((t) => ({ ...t, task: t.id })), gear: r.changes?.length ? r.changes.filter((c) => c.to).map((c) => c.to.name).join(", ") : "", match: { combat: r.enemy, stance: r.stance }, ranks: trainRanks }));
+    else if (trainRanks.length && out.length) out[out.length - 1].ranks = [...(out[out.length - 1].ranks || []), ...trainRanks];
   }
   return out;
 }

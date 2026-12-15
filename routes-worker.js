@@ -17,7 +17,7 @@ const planAll = (key, combatUse) => {
   } catch (e) { parentPort.postMessage({ ok: false, kind: "master", key: key || last?.key || null, error: String((e && e.stack) || e) }); }
 };
 const lastMs = {}; // each skill's time last run: the slowest go first, so threads finish together
-parentPort.on("message", ({ components: c, key, guildRanks, bestGpHr, xpTable, agilityHours, agilityHits, agilitySplit, combatUse, masterOnly, plan }) => {
+parentPort.on("message", ({ components: c, key, guildRanks, bestGpHr, xpTable, agilityHours, agilityHits, agilitySplit, agilityTechs, combatUse, masterOnly, plan }) => {
   if (masterOnly) { planAll(null, combatUse); return; }
   try {
     game = game || loadGameData();
@@ -36,7 +36,7 @@ parentPort.on("message", ({ components: c, key, guildRanks, bestGpHr, xpTable, a
     r.computeMs = Date.now() - t0; r.threads = P.threads;
     parentPort.postMessage({ ok: true, key, r });
     // then the plan across every skill (a few more seconds; each step builds on the last, so one thread)
-    last = { game, key, components: c, guildRanks, xpTable, levelOf, bestGpHr: r.bestGpHr, combat: combat?.rows ? combat : null, routes0: r.routes, agilityHours, agilityHits, agilitySplit, plan };
+    last = { game, key, components: c, guildRanks, xpTable, levelOf, bestGpHr: r.bestGpHr, combat: combat?.rows ? combat : null, routes0: r.routes, agilityHours, agilityHits, agilitySplit, agilityTechs, plan };
     planAll(key, combatUse);
   } catch (e) {
     parentPort.postMessage({ ok: false, key, error: String((e && e.stack) || e) });

@@ -14,7 +14,7 @@ const GS = require("./gearskills");
 const S2 = require("./skills2");
 const { guildModel } = require("./guild");
 const { wallet, goldRate } = require("./upgrades");
-const { autoEatShare, killRisk } = require("./danger");
+const { autoEatShare, eatHeal, killRisk } = require("./danger");
 const { anyOf } = require("./gamedata");
 
 const GP = "MelvorBase:GoldPieces";
@@ -57,7 +57,8 @@ function droppedBy(O, item) {
   return DROPS.get(O).get(item)?.[0]?.text || null;
 }
 
-function builders(O, components, BON) {
+function builders(O, components, BON, levelOf) {
+  let bank = null; // Ranching reads food and treats from the bank
   const art = (s) => (c, L) => GS.artisan(O, c, s, L, BON);
   return {
     Woodcutting: (c, L) => GS.woodcutting(O, c, L, BON),
@@ -72,13 +73,14 @@ function builders(O, components, BON) {
     Agility: (c, L) => S2.agility(O, c, L, BON),
     Hunting: (c, L) => GS.hunting(O, c, L, BON, components),
     Farming: (c, L) => GS.farming(O, c, L, BON, S2.plotsInOf(O, c)),
-    Ranching: (c, L) => S2.ranching(O, c, L),
+    // the exact model (your lands and animals, the game's formulas), the same one the Guild and Ranching pages use
+    Ranching: (c, L) => (BON && levelOf ? require("./ranchplan").ranchModel(O, c, L, BON, { ...components, "MelvorBase:Ranching": c }, levelOf, (bank = bank || S2.bankItems(components))) : S2.ranching(O, c, L)),
   };
 }
 
 function routePlan(opts) {
   const { O, components, BON, models, extras, levelOf, XP_TABLE, gpBoard, combat, skills, only } = opts;
-  const B = builders(O, components, BON);
+  const B = builders(O, components, BON, levelOf);
   if (opts.listSkills) return Object.keys(B); // the skills a full run covers, in its order (for splitting the work across threads)
   // the bank (and what your toolbelts hold), or what earlier steps of the whole-game plan left of it (opts.bag)
   const stock = S2.stockItems(components), bank0 = opts.bag?.pool || stock;
@@ -90,8 +92,8 @@ function routePlan(opts) {
   const bestGpHr = opts.bestGpHr > 0 ? opts.bestGpHr : goldRate(gpBoard);
   const lvlNow = (sk) => levelOf(components["MelvorBase:" + sk]?.Experience || 0);
   // Thieving: a target whose hits can kill you through auto-eat (danger.js) is never picked while a safe one will do
-  const eatShare = autoEatShare(O, BON), maxHp = 10 * lvlNow("Hitpoints");
-  const riskOf = (r) => (r.maxHit ? killRisk({ maxHit: r.maxHit, hitsHr: r.hitsHr, maxHp, share: eatShare }) : null);
+  const eatShare = autoEatShare(O, BON), maxHp = 10 * lvlNow("Hitpoints"), heal = eatHeal(O, BON, components, "Thieving");
+  const riskOf = (r) => (r.maxHit ? killRisk({ maxHit: r.maxHit, hitsHr: r.hitsHr, maxHp, share: eatShare, heal }) : null);
   // the rows to choose from: the safe ones, unless every open one can kill you
   const safeRows = (rows) => { if (!careful) return rows; const s = rows.filter((r) => !r.risk); return s.some((r) => r.unlocked && r.xpPerHr > 0) ? s : rows; };
   const ITEM_BY = new Map(); for (const x of O.Item || []) { if (!ITEM_BY.has("MelvorBase:" + x.Id)) ITEM_BY.set("MelvorBase:" + x.Id, x); if (!ITEM_BY.has(x.Id)) ITEM_BY.set(x.Id, x); }

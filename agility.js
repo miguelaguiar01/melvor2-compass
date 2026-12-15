@@ -307,7 +307,7 @@ function runRoute(D, G, init, info, opt, ctl = {}) {
     if (e.tokens) { state.gained["MelvorBase:ArenaRewardToken"] = (state.gained["MelvorBase:ArenaRewardToken"] || 0) + e.tokens * laps; state.tokens += e.tokens * laps; }
     hours += dt; marks += e.marks * laps; hp += e.hp * laps; gp += (e.tickets || 0) * D.ticketGp * laps;
     const last = steps[steps.length - 1];
-    if (last && !last.buy) { last.endTl = Object.fromEntries(D.techs.map((t) => [t.id, tLevel(state.txp[t.id] || 0)])); last.endL = agLevel(state.xp); }
+    if (last && !last.buy) { last.endTl = Object.fromEntries(D.techs.map((t) => [t.id, tLevel(state.txp[t.id] || 0)])); last.endTxp = Object.fromEntries(D.techs.map((t) => [t.id, state.txp[t.id] || 0])); last.endL = agLevel(state.xp); }
     if (opt.stew) stews += (e.hp * laps) / D.stew.heal;
   };
   const stepDt = (st, e, extra = Infinity) => {
@@ -544,8 +544,16 @@ function agilityPlan(O, components, opts = {}) {
       return h;
     };
     const safe = runRoute(D, G, init, info, cap, { end, improve: true, k: 3 });
+    // the cut is tested at every level, also inside a step (one step can run many levels: 66 to 80 once missed it by
+    // a quarter of an hour at its end, though most of the way was well inside)
     let cutL = null, h = 0;
-    for (const x of safe.steps) { h += x.hours; if (!x.buy && x.endLevel > now0.L && h <= SAFE_SLACK * fastTo(x.endLevel) + 1e-9) cutL = x.endLevel; }
+    for (const x of safe.steps) {
+      if (!x.buy && x.hours > 0) for (let L = Math.max(x.startLevel + 1, now0.L + 1); L <= x.endLevel; L++) {
+        const hL = h + x.hours * (xpAt(L) - xpAt(x.startLevel)) / Math.max(1, xpAt(x.endLevel) - xpAt(x.startLevel));
+        if (hL <= SAFE_SLACK * fastTo(L) + 1e-9) cutL = L;
+      }
+      h += x.hours;
+    }
     if (cutL) {
       const A = runRoute(D, G, init, info, cap, { end, improve: true, k: 3, stopL: cutL, keepState: true });
       const o = optimizePlan(D, G, A.state, info, {}, end, guidePlan(D, "light"), Math.round(budget / 2), 0.02);

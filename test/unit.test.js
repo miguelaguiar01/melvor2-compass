@@ -319,6 +319,12 @@ test("dying while Thieving: safe while auto-eat starts above the biggest hit, el
   for (let i = 0; i < N; i++) { hp -= 1 + Math.floor(rnd() * 156); if (hp <= 0) { dead++; hp = 400; } else if (hp <= 100) hp = 400; }
   assert.ok(Math.abs(deathsPerHit(156, 400, 100) - dead / N) < 0.002, deathsPerHit(156, 400, 100) + " vs " + dead / N);
   assert.ok(Math.abs(r.everyH - 1 / (500 * deathsPerHit(156, 400, 100))) < 1e-9);
+  // auto-eat eats whole foods (FoodComponent.AutoEat): max(1, floor((max - HP) / heal)) of them, so you end up short of full
+  seed = 7; hp = 510; dead = 0;
+  for (let i = 0; i < N * 3; i++) { hp -= 1 + Math.floor(rnd() * 156); if (hp <= 0) { dead++; hp = 510; } else if (hp <= 128) hp = Math.min(510, hp + Math.max(1, Math.floor((510 - hp) / 223)) * 223); }
+  const dh = deathsPerHit(156, 510, 128, 223);
+  assert.ok(Math.abs(dh - dead / (N * 3)) < 0.0007, dh + " vs " + dead / (N * 3));
+  assert.ok(dh > 1.3 * deathsPerHit(156, 510, 128), "a 223 HP food leaves you short of full, so more deaths than refilling to full");
   const O = require(path.join(ROOT, "gamedata")).loadGameData().Objects;
   const at = (shop, nodes) => autoEatShare(O, { ownedShop: new Set(shop), nodes: new Set(nodes) });
   assert.equal(at([], []), 0.25); assert.ok(Math.abs(at(["AutoEat2", "AutoEat3"], ["ValeMajor4"]) - 0.4) < 1e-9);

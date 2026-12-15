@@ -29,7 +29,7 @@ const segsOut = (segs) => (segs || []).map((sg) => ({
   tasks: (sg.tasks || []).map((t) => ({ task: t.task, what: t.what, points: t.points, mode: t.mode, hours: t.hours, how: t.how, note: t.note, mats: t.mats || null, use: t.use?.length ? t.use.map((u) => ({ id: u.id, item: u.item, need: Math.ceil(u.need) })) : undefined, wait: t.wait || null, waitH: t.waitH || 0, ahead: t.ahead || 0, risk: t.risk || null, have: t.have, need: t.need, type: t.type, level: t.level })),
 }));
 
-function masterPlan({ game, components, guildRanks, xpTable, levelOf, bestGpHr, combat, routes0, agilityHours, agilityHits, agilitySplit, combatUse, plan }) {
+function masterPlan({ game, components, guildRanks, xpTable, levelOf, bestGpHr, combat, routes0, agilityHours, agilityHits, agilitySplit, agilityTechs, combatUse, plan }) {
   const O = game.Objects;
   const comps = JSON.parse(JSON.stringify(components));
   const xpOf = (sk) => comps["MelvorBase:" + sk]?.Experience || 0;
@@ -149,6 +149,8 @@ function masterPlan({ game, components, guildRanks, xpTable, levelOf, bestGpHr, 
       gained.push({ skill: src, xp: x, from: before, to: after });
     }
     comps["MelvorBase:" + sk].Experience = Math.max(xpOf(sk), xpTable[TARGET]);
+    // the course route trains the techniques too (every one to 40 on the live save): phase 2 starts from there
+    if (sk === "Agility" && agilityHours > 0 && agilityTechs) { const A = comps["MelvorBase:Agility"], T = (A.Techniques = { ...(A.Techniques || {}) }); for (const [id, x] of Object.entries(agilityTechs)) T["MelvorBase:" + id] = Math.max(typeof T["MelvorBase:" + id] === "number" ? T["MelvorBase:" + id] : 0, x); }
     // what the way to 99 already did for the guild: finished tasks, part-done ones, ranks reached
     if (r.at99) { doneTasks[sk] = [...(doneTasks[sk] || []), ...r.at99.done]; preProgress[sk] = r.at99.progress; }
     for (const sg of r.segments) if (sg.from < TARGET) { for (const k of sg.ranks || []) ranksGot.add(k.id); for (const b of sg.buys || []) shopGot.add(b.id); }
@@ -202,8 +204,10 @@ function masterPlan({ game, components, guildRanks, xpTable, levelOf, bestGpHr, 
   const usedSince = (t0, k) => plotUse.reduce((a, u) => a + (u.at >= t0 && (k === "*" || u.k === k || u.k === "*") ? u.h : 0), 0);
   const freeOf = (now, from, ks) => Math.max(0, Math.min(...ks.flatMap((k) => (k === "*" ? kinds() : [k]).map((kk) => Math.min(now - usedSince(0, kk), now - from - usedSince(from, kk))))));
   const ahead = new Map(); // item -> {item, qty, for: skill, at}
+  // each skill's walk starts at the hour its own turn comes: the end of phase 1 plus the guilds before it (after their cuts)
+  let p2At = clock;
   for (const p of p2) {
-    let now = clock, cutAll = 0;
+    let now = p2At, cutAll = 0;
     for (const sg of all[p.skill].segments || []) for (const t of sg.tasks || []) {
       const pm = (t.mats || []).filter((m) => m.plots);
       if (!(t.waitH > 0) || !pm.length) { now += t.hours || 0; continue; }
@@ -220,6 +224,7 @@ function masterPlan({ game, components, guildRanks, xpTable, levelOf, bestGpHr, 
       now += t.hours || 0;
     }
     p.hours = Math.max(0, p.hours - cutAll);
+    p2At += p.hours;
   }
   for (const p of p2) { clock += p.hours; steps.push({ phase: 2, ...p, clock, segments: segsOut(all[p.skill].segments) }); }
   const passive = SKILLS.filter((s) => PASSIVE.has(s) && comps["MelvorBase:" + s] && routes0[s]).map((s) => { const r = routes0[s]?.error ? all[s] : routes0[s]; return r && !r.error ? { skill: s, hours: r.hours, to99: r.hoursTo99 } : { skill: s, error: (r || routes0[s])?.error || "no route" }; });

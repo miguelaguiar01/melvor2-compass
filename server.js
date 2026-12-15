@@ -13,7 +13,7 @@ const M = require("./mechanics");
 const { combatModel } = require("./combat");
 const { guildModel, decodeGuild, liveDone } = require("./guild");
 const { extraModels, bankItems, stockItems } = require("./skills2");
-const { autoEatShare, killRisk, safeHpLevel } = require("./danger");
+const { autoEatShare, eatHeal, killRisk, safeHpLevel } = require("./danger");
 const { combatUse, makingHours } = require("./supply");
 const { questModel } = require("./quests");
 const { track: trackSession, gained, watch, goldCheck, dropSpread } = require("./session");
@@ -242,6 +242,8 @@ const agHoursOf = (a) => a?.scenarios?.find((x) => x.key === "light-fast")?.hour
 const agHitsOf = (a) => (a?.scenarios?.find((x) => x.key === "light-fast")?.steps || []).filter((s) => !s.buy && s.maxHit > 0).map((s) => s.maxHit);
 // Careful with Hitpoints low: safe courses now (to safeTo), then the rest of the route, whose hits are the ones that wait
 const agSplitOf = (a) => { const sc = a?.scenarios?.find((x) => x.key === "light-safe"); return sc?.safeTo ? { safeTo: sc.safeTo, safeHours: sc.safeHours, restHours: sc.hours - sc.safeHours, restHits: sc.steps.filter((s) => !s.buy && !s.safeNow && s.maxHit > 0).map((s) => s.maxHit) } : null; };
+// the technique XP the Agility route ends with: phase 2 starts from it, not from the save
+const agTechsOf = (a) => { const st = (a?.scenarios?.find((x) => x.key === "light-fast")?.steps || []).filter((s) => !s.buy && s.endTxp); return st.length ? st[st.length - 1].endTxp : null; };
 const agGateOf = (a) => { let g = 0; if (health) for (const h of agHitsOf(a)) { const l = safeHpLevel(h, health.share); if (l && l <= 99) g = Math.max(g, l); } const sp = agSplitOf(a); return g + (sp ? "|" + sp.safeTo + ":" + Math.round(sp.safeHours) : ""); };
 let routes = { status: "waiting" }, rtBusy = false, rtPending = null, rtWorker = null, master = { status: "waiting" };
 // whole-game plans on their way from the worker. The combat plan arrives after the first one: that one is then made
@@ -316,7 +318,7 @@ function kickRoutes(c, BON, bestGpHr) {
   routes = { ...routes, computing: true };
   const agSc = agility?.scenarios?.find((x) => x.key === "light-fast"); rtAgHours = agSc?.hours ?? null; rtAgGate = agGateOf(agility);
   const use = useOf(combatPlanS); mAsked = use ? use.sig : null; mDue++;
-  rtWorker.postMessage({ components: c, key, guildRanks: [...(lastGuildRanks || [])], bestGpHr, xpTable: XP_TABLE, agilityHours: agSc?.hours || null, agilityHits: agHitsOf(agility), agilitySplit: agSplitOf(agility), combatUse: use, plan: SET.planOpts(settings) });
+  rtWorker.postMessage({ components: c, key, guildRanks: [...(lastGuildRanks || [])], bestGpHr, xpTable: XP_TABLE, agilityHours: agSc?.hours || null, agilityHits: agHitsOf(agility), agilitySplit: agSplitOf(agility), agilityTechs: agTechsOf(agility), combatUse: use, plan: SET.planOpts(settings) });
 }
 
 // ---- combat plan (gear, where to fight, when to switch; Slayer, Prayer): a worker, re-run when combat levels,
@@ -327,7 +329,7 @@ let gpArgs = null, guildArgs = null, questArgs = null;
 let health = null;
 function markAgility() {
   if (!health) return;
-  const risk = (x, hpHr, maxHp) => (x.maxHit > 0 ? killRisk({ maxHit: x.maxHit, hitsHr: hpHr / ((1 + x.maxHit) / 2), maxHp, share: health.share }) : null);
+  const risk = (x, hpHr, maxHp) => (x.maxHit > 0 ? killRisk({ maxHit: x.maxHit, hitsHr: hpHr / ((1 + x.maxHit) / 2), maxHp, share: health.share, heal: health.healAgility }) : null);
   const mark = (x, hpHr) => { if (x.maxHit > 0) x.risk = risk(x, hpHr, health.max); };
   const hpAg = master?.status === "ok" ? master.steps?.find((s) => s.skill === "Agility" && s.phase === 1 && s.hp)?.hp : null;
   for (const sc of agility?.scenarios || []) for (const s of sc.steps || []) if (!s.buy) {
@@ -727,8 +729,8 @@ async function refresh() {
     }
     // Thieving targets whose hits can kill you through auto-eat (danger.js)
     const maxHp = 10 * levelOf(c["MelvorBase:Hitpoints"]?.Experience || 0), share = autoEatShare(game.Objects, BON);
-    health = { max: maxHp, share, eatAt: Math.round(share * maxHp) };
-    for (const m of extras) for (const r of m.rows || []) if (r.maxHit) r.risk = killRisk({ maxHit: r.maxHit, hitsHr: r.hitsHr, maxHp, share });
+    health = { max: maxHp, share, eatAt: Math.round(share * maxHp), healThieving: eatHeal(game.Objects, BON, c, "Thieving"), healAgility: eatHeal(game.Objects, BON, c, "Agility") };
+    for (const m of extras) for (const r of m.rows || []) if (r.maxHit) r.risk = killRisk({ maxHit: r.maxHit, hitsHr: r.hitsHr, maxHp, share, heal: health.healThieving });
     markAgility();
   } catch (e) { noteErr("refresh", e); }
   mark("extras");

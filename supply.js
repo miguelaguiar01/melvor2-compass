@@ -2,7 +2,7 @@
 // make the rest, with their hours and XP. The XP counts: crafting a few hundred thousand runes is most of
 // Runecrafting to 99, and the Plan must not ask for both.
 const { short } = require("./models");
-const { autoEatShare, killRisk } = require("./danger");
+const { autoEatShare, eatHeal, killRisk } = require("./danger");
 const GP = "MelvorBase:GoldPieces";
 const nice = (s) => short(s).replace(/([a-z])([A-Z0-9])/g, "$1 $2");
 
@@ -18,9 +18,9 @@ function supplyPlanner({ O, comps, levelOf, XP_TABLE, bestGpHr, build, pool }) {
     const sig = levelsNow();
     if (E && sig === at) return E;
     const b = build(), by = new Map(), rows = [];
-    const share = autoEatShare(O, b.BON), maxHp = 10 * lv("Hitpoints");
+    const share = autoEatShare(O, b.BON), maxHp = 10 * lv("Hitpoints"), heal = eatHeal(O, b.BON, comps, "Thieving");
     for (const m of [...b.models, ...b.extras]) if (!m.error) for (const r of m.rows || []) {
-      const x = { r, skill: m.skill, pas: !!m.passive, risk: r.maxHit ? killRisk({ maxHit: r.maxHit, hitsHr: r.hitsHr, maxHp, share }) : null };
+      const x = { r, skill: m.skill, pas: !!m.passive, risk: r.maxHit ? killRisk({ maxHit: r.maxHit, hitsHr: r.hitsHr, maxHp, share, heal }) : null };
       rows.push(x);
       for (const it of Object.keys(r.items || {})) { if (!by.has(it)) by.set(it, []); by.get(it).push(x); }
     }

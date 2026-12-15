@@ -1,5 +1,17 @@
 [
   {
+    "version": "0.3.6",
+    "date": "2026-12-15",
+    "title": "Safe Agility now",
+    "changes": [
+      "Agility starts on courses that can't kill you at your Hitpoints, so you can train it now. Only the risky part waits.",
+      "Guild rank bonuses that depend on where and how you fight now count, and so do food bonuses.",
+      "Guild stops on the same enemy show the right progress.",
+      "One calm colour across the app instead of a colour for each skill.",
+      "What's new opens right here, with a link to the full changelog."
+    ]
+  },
+  {
     "version": "0.3.5",
     "date": "2026-12-15",
     "title": "A calmer look",

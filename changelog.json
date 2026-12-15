@@ -1,5 +1,17 @@
 [
   {
+    "version": "0.3.7",
+    "date": "2026-12-15",
+    "title": "Crops grown ahead",
+    "changes": [
+      "Guild tasks that wait for crops now grow them in your free plot time earlier in the plan, which takes about 24,000 hours off the whole game.",
+      "Farming and Ranching open on what to do now beside your plots or lands, with what to grow, buy or build next.",
+      "Ranching gives one repair tip and one treat tip instead of a long list.",
+      "The app reads which Agility path you run, so a safe Simple path no longer warns that it can kill you.",
+      "Doing now no longer mixes up similar names like Oak Tree and Hard Oak Tree."
+    ]
+  },
+  {
     "version": "0.3.6",
     "date": "2026-12-15",
     "title": "Safe Agility now",

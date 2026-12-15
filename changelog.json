@@ -1,5 +1,17 @@
 [
   {
+    "version": "0.3.5",
+    "date": "2026-12-15",
+    "title": "A calmer look",
+    "changes": [
+      "Each skill has its own colour, taken from its icon in the game.",
+      "Fewer badges and no capital letters: what you are doing now has one clear mark.",
+      "Combat opens on one card with your next fight, the gear to change and what to bring.",
+      "Upgrades show their gold cost, and past fights have their own Enemies tab.",
+      "A guild rank shows on the step that earns it."
+    ]
+  },
+  {
     "version": "0.3.4",
     "date": "2026-12-14",
     "title": "Safer Agility",

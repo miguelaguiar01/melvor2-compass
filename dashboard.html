@@ -772,6 +772,8 @@
   .lrow { display: flex; align-items: center; gap: 10px; padding: 8px 0; color: inherit; }
   .lrow + .lrow { border-top: 1px solid var(--border-default); }
   .lrow .grow { flex: 1; min-width: 0; }
+  .lrow .pbar { margin-top: 5px; }
+  .lrow .lbar { display: flex; align-items: center; gap: 8px; } .lrow .lbar .hb { flex: 1; } .lrow .lbar .tiny { white-space: nowrap; }
   .lrow .t { font-size: 13px; }
   .lrow .d { font-size: 12px; color: var(--text-muted); }
   .lrow .d.warn { color: var(--status-warn); }
@@ -2693,6 +2695,8 @@ function ckTask(t) {
   return { id: t.task || t.id, skill: t.skill, what: t.what, points: t.points, need: t.need, have, done: !!(L && L[1]) || (have != null && t.need != null && have >= t.need) };
 }
 // the waiting note of the task that takes longest (several tasks can share one action)
+// crops the plan grows ahead in free plot time for these tasks (master.js `ahead`)
+const aheadTxt = (ts) => { const a = ts.reduce((x, t) => x + (t?.ahead || 0), 0); return a >= 1 ? `its crops are grown ahead, saving ${rtH(a)} of waiting` : ""; };
 const longestWait = (ts) => ts.filter((t) => t?.wait).sort((a, b) => (b.hours || 0) - (a.hours || 0))[0]?.wait || "";
 // where a material comes from: "Mining: Coal" -> { src: "Mining", act: "Coal" }
 const matSrc = (g) => { const [src, ...rest] = String(g.how || "").split(": "); return { src, act: rest.join(": ") }; };
@@ -2739,7 +2743,7 @@ function ckSkillItems(skill, segs) {
     const byHow = new Map();
     for (const t of det) { const k = t.how || t.what; if (!byHow.has(k)) byHow.set(k, []); byHow.get(k).push(t); }
     // after 99 the route keeps counting XP as levels (up to 120): a level shown on the page stops at 99
-    for (const [how, ts] of byHow) out.push({ kind: "guild", skill, at: sg.from, startLv: Math.min(99, sg.from), title: ckDo(skill, String(how).replace(BAIT_NOTE, "")), sub: actNote(how), mneed: matNeeds(ts), hours: ts.reduce((a, t) => a + (t.hours || 0), 0), icon: ckSkIc(skill), tasks: ts.map((t) => ({ ...t, skill })), ...matsOf(ts), warn: [cap(longestWait(ts)), riskStep(ts.find((t) => t.risk)?.risk, skill, how)].filter(Boolean).join(". "), match: { skill, action: how } });
+    for (const [how, ts] of byHow) out.push({ kind: "guild", skill, at: sg.from, startLv: Math.min(99, sg.from), title: ckDo(skill, String(how).replace(BAIT_NOTE, "")), sub: [actNote(how), aheadTxt(ts)].filter(Boolean).join(" · "), mneed: matNeeds(ts), hours: ts.reduce((a, t) => a + (t.hours || 0), 0), icon: ckSkIc(skill), tasks: ts.map((t) => ({ ...t, skill })), ...matsOf(ts), warn: [cap(longestWait(ts)), riskStep(ts.find((t) => t.risk)?.risk, skill, how)].filter(Boolean).join(". "), match: { skill, action: how } });
     // the segment's hours include the materials listed above it: the training step shows only its own
     if (sg.action && sg.hours > 0.004) out.push({ kind: "train", skill, segUse, startLv: Math.min(99, sg.from), first: growTxt, mgrow: grow.filter((g) => g.id), title: ckDo(skill, sg.action), sub: `${skill} ${sg.from} → ${sg.to}` + (sg.xpPerHr ? ` · ${cpt(sg.xpPerHr)} XP/hr` : "") + (actNote(sg.action) ? " · " + actNote(sg.action) : ""), hours: Math.max(0, sg.hours - listed), xpHr: sg.xpPerHr || 0, icon: sg.icon || ckSkIc(skill), warn: riskStep(sg.risk, skill, sg.action), to: sg.to, along: along.map((t) => ({ ...t, skill })), ranks: sg.ranks, match: { skill, action: sg.action } });
     else if (out.length > first) {
@@ -3077,7 +3081,9 @@ function buildChecklist() {
     // a skill the planner can't route yet keeps its place, with the reason (never left out silently)
     if (st.error) { blocks.push({ key: `p1-${st.skill}`, phase: 1, skill: st.skill, icon: ckSkIc(st.skill), title: `${st.skill} ${st.from} → 99`, note: "", hours: 0, link: `#/routes/${encodeURIComponent(st.skill)}`,
       items: [{ kind: "stuck", skill: st.skill, title: `Can't plan ${st.skill} yet`, sub: cap(String(st.error)) + ". It joins the plan as soon as that changes.", hours: 0, icon: ckSkIc(st.skill) }] }); continue; }
-    let items = ckSkillItems(st.skill, st.segments), hours = st.hours || 0;
+    // Agility to 99: the course route takes every technique to 40, so technique level tasks come along with it (not as extra runs)
+    const agiSegs = st.skill === "Agility" && st.phase === 1 && st.part !== "safe" ? (st.segments || []).map((sg) => ({ ...sg, tasks: (sg.tasks || []).map((t) => (t.type === "AgilityTechniqueLevel" ? { ...t, mode: "along", hours: 0 } : t)) })) : st.segments;
+    let items = ckSkillItems(st.skill, agiSegs), hours = st.hours || 0;
     // Agility to 99: the plan's time is the course planner's (exact obstacle simulation), so its steps are the ones
     // listed; the guild-task runs from the skill route follow them, and the block's time is what's listed
     const agi = st.skill === "Agility" && st.phase === 1 ? agiPlanItems(st.part) : null;
@@ -3755,18 +3761,15 @@ const CALM = {
     "Can't be timed at your levels yet": () => { const B = S.guild?.blockers || []; return `${fmt(B.reduce((a, b) => a + b.tasks, 0))} tasks · ${fmt(B.reduce((a, b) => a + b.points, 0))} pts`; },
   } },
   farming: { keep: [], meta: {
-    "Your plots": (s) => fmt(s.querySelectorAll(".ptile").length) + " plots",
     "Best crop per plot type": () => `${(S.farm?.categories || []).length} plot types`,
     "Grain Mill": () => { const M = S.farm?.mill; return !M?.owned ? "not built" : M.active ? `on${M.selectedName ? ": " + M.selectedName : ""}` : "off"; },
-    "Plots to buy": () => `${(S.farm?.buy || []).length} plots`,
     "Compost": () => "what to use on each plot",
-  }, ref: [/^Compost/] },
+  }, ref: [/^Best crop/, /^Grain Mill/, /^Compost/] },
   ranching: { keep: [], meta: {
-    "Your lands": () => { const L = S.ranch?.lands || []; return `${L.filter((l) => l.owned).length} of ${L.length} lands`; },
-    "Build next": (s) => `${fmt(s.querySelectorAll(".brow").length)} choices, best first`,
+    "Every build option": (s) => `${fmt(s.querySelectorAll(".brow").length)} choices, best first`,
     "Animals": (s) => `${fmt(s.querySelectorAll("tbody tr").length)} kinds`,
-    "Food · Treats · Makes per day": () => `${(S.ranch?.food || []).length} foods · ${(S.ranch?.treats || []).length} treats`,
-  } },
+    "Treats and products": () => `${(S.ranch?.treats || []).length} treats · ${(S.ranch?.products || []).length} products`,
+  }, ref: [/^Every build option/, /^Animals/, /^Treats and products/] },
   upgrades: { keep: [/^Potions worth/, /^Best upgrades to work toward/], meta: {
     "Astrology nodes": (s) => `${fmt(s.querySelectorAll("tbody tr").length)} constellations`,
     "In your bank, but you can't equip it yet": (s) => `${fmt(s.querySelectorAll("tbody tr").length)} items`,
@@ -4016,7 +4019,11 @@ function viewPlan(sub) {
   const bgRow = (t) => `<a class="lrow" href="${t.href}">${t.icon ? img(t.icon, "ic") : img(skillIcon(t.where === "Ranching" ? "Ranching" : "Farming"), "ic")}<div class="grow"><div class="t">${esc(t.title)}</div><div class="d${t.kind === "bad" || t.kind === "warn" ? " warn" : ""}">${esc(t.sub || "")}</div></div><div class="r">${t.gain ? `<b class="xp">${esc(t.gain)}</b>` : ""}<span class="tiny">${esc(t.where)}</span></div></a>`;
   // the link goes where the rows shown are; the rest are counted per page, each with its own link
   const bgFarm = (bg[0]?.where || "Farming") === "Farming", rest = bg.slice(2), restBy = ["Farming", "Ranching"].map((w) => [w, rest.filter((t) => t.where === w).length]).filter(([, n]) => n);
-  const keep = panel("In the background", (bg.length ? bg.slice(0, 2).map(bgRow).join("") : `<div class="tiny" style="padding:8px 0">All good right now.</div>`) + (restBy.length ? `<div class="tiny" style="padding:6px 0 0">More: ${restBy.map(([w, n]) => `<a href="#/${w.toLowerCase()}">${n} on ${w} ›</a>`).join(" · ")}</div>` : ""), { link: bgFarm ? "#/farming" : "#/ranching", linkText: bgFarm ? "Farming" : "Ranching" });
+  // crops the plan grows ahead in free plot time, for guild tasks that would otherwise wait on plots (master.js growAhead)
+  const GA = MP.growAhead || [], gaSaved = MP.steps.filter((x) => x.phase === 2).flatMap((x) => (x.segments || []).flatMap((sg) => sg.tasks || [])).reduce((a, t) => a + (t.ahead || 0), 0);
+  const gaName = (a) => (/^Farming: /.test(a.how || "") ? a.item : `crops for ${a.item}`);
+  const gaRow = GA.length && gaSaved >= 1 ? `<a class="lrow" href="#/farming">${img(skillIcon("Farming"), "ic")}<div class="grow"><div class="t">${esc("Grow ahead: " + (GA.length > 3 ? GA.slice(0, 3).map(gaName).join(", ") + ` and ${GA.length - 3} more` : andList(GA.map(gaName))))}</div><div class="d">${esc(`For ${andList([...new Set(GA.map((a) => a.for))])} guild tasks later. Saves ${rtH(gaSaved)} of waiting`)}</div></div><div class="r"><span class="tiny">Farming</span></div></a>` : "";
+  const keep = panel("In the background", (bg.length ? bg.slice(0, 2).map(bgRow).join("") : gaRow ? "" : `<div class="tiny" style="padding:8px 0">All good right now.</div>`) + gaRow + (restBy.length ? `<div class="tiny" style="padding:6px 0 0">More: ${restBy.map(([w, n]) => `<a href="#/${w.toLowerCase()}">${n} on ${w} ›</a>`).join(" · ")}</div>` : ""), { link: bgFarm ? "#/farming" : "#/ranching", linkText: bgFarm ? "Farming" : "Ranching" });
   const OV = ovParts();
   const quick = panel("Guild points", (S.guild?.activities || []).filter((a) => !aBlocked(a)).slice(0, 2).map((a) => actRow(a, "#/guild")).join("") + (OV.close || []).slice(0, 1).map((x) => `<a class="lrow" href="#/skill/${encodeURIComponent(x.skill)}">${ring(x.nextAt ? x.earned / x.nextAt : 1, 30, 4)}<div class="grow"><div class="t">${esc(x.next)}</div><div class="d">${esc(x.skill)} · ${x.earned} / ${x.nextAt} pts</div></div><div class="r"><b>${x.toNext}</b><span class="tiny">to go</span></div></a>`).join("") || `<div class="tiny" style="padding:8px 0">No quick guild tasks found.</div>`, { link: "#/guild", linkText: "Guild" });
   const SHOW = 40;
@@ -4100,14 +4107,13 @@ const perHrTxt = (q) => q < 10 ? q.toFixed(1) : fmt(q);
 const hb = (frac, cls = "") => `<div class="hb"><i class="${cls}" style="width:${(Math.max(0, Math.min(1, frac || 0)) * 100).toFixed(1)}%"></i></div>`;
 const kpi = (k, v, sub, barFrac, barCls = "") => `<div class="card kpi"><div class="k">${esc(k)}</div><div class="v">${v}</div>${barFrac != null ? hb(barFrac, barCls) : ""}<div class="n">${sub}</div></div>`;
 const flag = (t, on, title) => `<span class="flag${on ? " on" : ""}" title="${esc(title + (on ? ": on" : ": off"))}">${t}</span>`;
-function actCards(tips) {
-  if (!tips?.length) return "";
+// Farming and Ranching: Do this now beside what you have (plots, lands), each as one card in a two-column row
+const sideBySide = (...cards) => `<div class="sec"><div class="grid2">${cards.filter(Boolean).join("")}</div></div>`;
+function actPanel(tips) {
   const order = { bad: 0, warn: 1, gain: 2, info: 3 };
-  // the order says what's urgent: something to fix now gets its reason in amber, nothing else needs a label
-  const rows = tips.slice().sort((a, b) => order[a.kind] - order[b.kind] || (b.gain ? 1 : 0) - (a.gain ? 1 : 0)).map((t) =>
-    `<div class="lrow">${t.icon ? img(t.icon, "ic") : ""}<div class="grow"><div class="t">${esc(t.title)}</div>${t.sub ? `<div class="d${t.kind === "bad" ? " warn-ink" : ""}">${esc(t.sub)}</div>` : ""}</div><div class="r">${t.gain ? `<b class="xp">${esc(t.gain)}</b>` : t.kind === "bad" ? `<span class="tiny warn-ink">now</span>` : t.kind === "warn" ? `<span class="tiny">soon</span>` : ""}</div></div>`);
-  const half = Math.ceil(rows.length / 2);
-  return `<div class="sec">${doNow(rows.length > 3 ? `<div class="grid2" style="gap:0 24px"><div>${rows.slice(0, half).join("")}</div><div>${rows.slice(half).join("")}</div></div>` : rows.join(""))}</div>`;
+  if (!tips?.length) return doNow(`<div class="sub" style="padding:8px 0">All good right now.</div>`);
+  return doNow(tips.slice().sort((a, b) => order[a.kind] - order[b.kind] || (b.gain ? 1 : 0) - (a.gain ? 1 : 0)).map((t) =>
+    `<div class="lrow">${t.icon ? img(t.icon, "ic") : ""}<div class="grow"><div class="t">${esc(t.title)}</div>${t.sub ? `<div class="d${t.kind === "bad" ? " warn-ink" : ""}">${esc(t.sub)}</div>` : ""}</div><div class="r">${t.gain ? `<b class="xp">${esc(t.gain)}</b>` : t.kind === "bad" ? `<span class="tiny warn-ink">now</span>` : t.kind === "warn" ? `<span class="tiny">soon</span>` : ""}</div></div>`).join(""));
 }
 // horizontal bar rows: [{icon, name, tag, val, valTxt, frac?, cls, note}]
 function barRows(rows, max) {
@@ -4124,27 +4130,28 @@ function viewFarming() {
   if (F.error) return head + `<div class="card pad err">The farming planner hit an error: ${esc(F.error)}</div>`;
   const T = F.totals, k = skillOf("Farming"), L = k ? levelInfo(k) : null;
   const wineH = T.wineHr > 0 ? T.wine / T.wineHr : null;
+  const growing = F.plots.filter((p) => p.owned && p.state !== "empty"), nextH = growing.length ? Math.min(...growing.map((p) => (p.state === "ready" ? 0 : p.hoursLeft || 0))) : null;
+  const nextN = growing.filter((p) => Math.abs((p.state === "ready" ? 0 : p.hoursLeft || 0) - nextH) < 0.05).length;
   head = ph("Farming", `Level ${F.level}${L && L.toNext && T.nowXp ? " · next level in " + fhrs(L.toNext / T.nowXp) : ""}. Plots grow while you do everything else.`,
-    st("XP/hr", fmt(T.nowXp), `best ${fmt(T.bestXpHr)}`) + st("Net GP/hr", gpS(T.nowGp), "after seeds, compost, Wine") + st("Wine", wineH != null && wineH < 12 ? `<span class="warn-ink">${fmt(T.wine)}</span>` : fmt(T.wine), wineH != null ? "lasts " + fhrs(wineH) : "no automation") + st("Plots", `${T.plotsOwned} / ${T.plotsTotal}`, "bought"));
+    st("XP/hr", fmt(T.nowXp), `best ${fmt(T.bestXpHr)}`) + st("Next harvest", nextH === 0 ? "Ready" : nextH != null ? fhrs(nextH) : "–", nextN ? `${nextN} plot${nextN > 1 ? "s" : ""}` : "nothing growing") + st("Wine", wineH != null && wineH < 12 ? `<span class="warn-ink">${fmt(T.wine)}</span>` : fmt(T.wine), wineH != null ? "lasts " + fhrs(wineH) : "no automation") + st("Plots", `${T.plotsOwned} / ${T.plotsTotal}`, "bought"));
   const kpis = "";
 
-  // plots: one row per plot type, a tile per plot (ring = growth), then the next plot to buy
-  const byCat = {}; for (const p of F.plots) (byCat[p.category] = byCat[p.category] || []).push(p);
+  // plots: one row per crop you're growing in each plot type (Corn × 4), with its growth bar and time left
   const catOf = Object.fromEntries(F.categories.map((c) => [c.id, c]));
-  const tileOf = (p) => {
-    if (p.state === "empty") return `<div class="ptile empty" title="${esc(p.name)}: empty"><div class="pring">${ring(0, 52, 4)}<span class="ic big-q">!</span></div><div class="cr">Empty</div><div class="nm">${esc(p.name)}</div></div>`;
-    const frac = p.state === "ready" ? 1 : p.totalH ? 1 - (p.hoursLeft || 0) / p.totalH : 0;
-    const auto = p.autoPlant && p.autoHarvest;
-    return `<div class="ptile${p.state === "ready" ? " ready" : ""}" title="${esc(`${p.name}: ${p.crop || ""}${p.compost ? " · " + p.compost : ""}${p.xpHr ? " · " + Math.round(p.xpHr) + " XP/hr" : ""}`)}"><div class="pring">${ring(frac, 52, 4)}${img(p.icon, "ic")}</div>
-      <div class="cr">${esc(p.crop || p.selected || "empty")}</div><div class="nm">${p.state === "ready" ? "Ready" : fhrs(p.hoursLeft)}</div>
-      <div class="flags">${catOf[p.category]?.canCompost ? flag("C", !!p.compost, "Compost") : ""}${catOf[p.category]?.canWater ? flag("W", p.watered, "Watered") : ""}${flag("A", auto, "Auto plant + harvest")}</div></div>`;
+  const grp = new Map();
+  for (const p of F.plots.filter((x) => x.owned)) {
+    const k = p.category + "|" + (p.state === "empty" ? "" : p.crop), g = grp.get(k) || { p, n: 0, ready: 0, left: Infinity, c: catOf[p.category] };
+    g.n++; if (p.state === "ready") g.ready++; else if (p.state !== "empty") g.left = Math.min(g.left, p.hoursLeft || 0);
+    grp.set(k, g);
+  }
+  const plotRow = ({ p, n, ready, left, c }) => {
+    const cat = c?.name || p.category;
+    if (p.state === "empty") return `<div class="lrow"><div class="grow"><div class="t">${esc(`${n} empty ${cat} plot${n > 1 ? "s" : ""}`)}</div><div class="d warn">Nothing growing</div></div></div>`;
+    const frac = ready ? 1 : p.totalH ? 1 - left / p.totalH : 0;
+    const how = [cat, c?.canCompost ? p.compost || "no compost" : "", c?.canWater ? (p.watered ? "watered" : "not watered") : "", p.autoPlant && p.autoHarvest ? "automated" : "by hand"].filter(Boolean).join(" · ");
+    return `<div class="lrow">${img(p.icon, "ic")}<div class="grow"><div class="t">${esc(`${p.crop || p.selected} × ${n}`)}</div><div class="d">${esc(how)}</div><div class="pbar">${hb(frac, ready ? "cur" : "")}</div></div><div class="r"><span class="tiny">${ready ? (ready < n ? `${ready} ready` : "Ready") : fhrs(left)}</span></div></div>`;
   };
-  const plots = `<div class="sec"><div class="card pad plotrows"><div class="card-h"><h2>Your plots</h2><span class="tiny">ring = growth</span></div>${Object.entries(byCat).map(([cat, l]) => {
-    const own = l.filter((p) => p.owned), next = l.find((p) => !p.owned), c = catOf[cat];
-    if (!own.length && !next) return "";
-    return `<div class="prow"><div class="plab"><b>${esc(c?.name || cat)}</b><div class="tiny">${own.length} / ${l.length}</div></div><div class="tilegrid">${own.map(tileOf).join("")}
-      ${next ? `<div class="ptile locked" title="${esc(next.name)}: ${fmt(next.cost)} GP${next.level > 1 ? ", Farming " + next.level : ""}"><div class="pring"><span class="lock">🔒</span></div><div class="cr">${cpt(next.cost)} GP</div><div class="nm">${next.level > F.level ? "Farming " + next.level : esc(next.name)}</div></div>` : ""}</div></div>`;
-  }).join("")}<div class="tiny legend">Ring = growth · <span class="flag on">C</span> compost <span class="flag on">W</span> watered <span class="flag on">A</span> automated</div></div></div>`;
+  const plotsCard = panel("Your plots", [...grp.values()].map(plotRow).join("") || `<div class="sub">No plots yet.</div>`, { right: `<span class="tiny">${T.plotsOwned} of ${T.plotsTotal}</span>` });
 
   // best crop per plot type: bars of XP/hr
   const cropCards = F.categories.filter((c) => c.owned || c.unlocked).filter((c) => c.id !== "CompostBins" && c.id !== "Flowers").map((c) => {
@@ -4184,10 +4191,15 @@ function viewFarming() {
     mill = `<div class="sec"><h2 class="sh">Grain Mill</h2><div class="card pad">${flow}</div><div class="grid g2" style="margin-top:12px"><div class="card pad"><div class="card-h"><h3>Recipes</h3><span class="tiny">Farming XP/hr</span></div>${recs}</div><div class="card pad">${stor.replace("margin:10px 0 4px", "margin:0 0 8px")}</div></div></div>`;
   }
 
-  const bmax = Math.max(1, ...F.buy.map((b) => b.xpHr || 0));
-  const buy = `<div class="sec"><div class="card pad"><div class="card-h"><h2>Plots to buy</h2><span class="tiny">+XP/hr from one more plot</span></div>${barRows(F.buy.map((b) => ({ name: b.plot, val: b.xpHr, valTxt: b.xpHr > 0.5 ? "+" + fmt(b.xpHr) : gpS(b.gpHr) + " GP", dim: !b.levelOk || !b.catOpen,
-    tag: `<span class="tiny">${cpt(b.cost)} GP</span>` + (!b.catOpen ? '<span class="chip lock">locked</span>' : !b.levelOk ? `<span class="chip lock">L${b.level}</span>` : b.short ? '<span class="chip warn">short</span>' : '<span class="chip good">buy</span>'),
-    title: b.why, cls: !b.levelOk || !b.catOpen ? "lock" : "" })), bmax)}<div class="tiny legend">+XP/hr from one more plot of its best crop</div></div></div>`;
+  // plots to buy: the best first, the rest behind Show more
+  const buyRow = (b) => `<div class="lrow${!b.levelOk || !b.catOpen ? " dim" : ""}" title="${esc(b.why || "")}"><div class="grow"><div class="t">${esc("Buy " + b.plot)}</div><div class="d${b.short ? " warn" : ""}">${esc([`${cpt(b.cost)} GP`, !b.catOpen ? "locked" : !b.levelOk ? `opens at Farming ${b.level}` : b.short ? "short of GP" : ""].filter(Boolean).join(" · "))}</div></div><div class="r">${b.xpHr > 0.5 ? `<b class="xp">+${fmt(b.xpHr)}</b><span class="tiny">XP/hr</span>` : `<b class="gp">${gpS(b.gpHr)}</b><span class="tiny">GP/hr</span>`}</div></div>`;
+  const buyCard = F.buy.length ? panel("Plots to buy", moreList("farm-buy", F.buy.map(buyRow), 2, { what: "plots" }), { right: `<span class="tiny">one more plot of its best crop</span>` }) : "";
+  // grow ahead: crops your Plan wants grown in free plot time for guild tasks later (master.js growAhead)
+  const MPf = S.master?.status === "ok" ? S.master : null, GA = MPf?.growAhead || [];
+  const cropLv = (n) => F.categories.flatMap((c) => c.rows).find((r) => r.name === n)?.level;
+  const gaRow = (a) => { const crop = /^Farming: /.test(a.how || ""), lv = crop ? cropLv(a.item) : null;
+    return `<div class="lrow"><div class="grow"><div class="t">${esc(crop ? `Grow ${fmt(a.qty)} ${a.item}` : `Grow the crops for ${fmt(a.qty)} ${a.item}`)}</div><div class="d">${esc(`For ${a.for} guild tasks${lv > F.level ? ` · from Farming ${lv}` : ""}`)}</div></div></div>`; };
+  const gaCard = GA.length ? panel("Grow ahead for your Plan", moreList("farm-ahead", GA.map(gaRow), 3, { what: "crops" }), { right: `<span class="tiny">when plots are free</span>` }) : "";
 
   // compost: harvest per compost, per plot type
   const comp = F.compostTable.length ? `<div class="sec"><h2 class="sh">Compost</h2><div class="grid g3">${F.compostTable.map((t) => {
@@ -4196,7 +4208,7 @@ function viewFarming() {
       ${w ? `<div class="tiny" style="margin-top:6px">Watering: ${w.dry < 100 ? w.dry.toFixed(1) : fmt(w.dry)} → ${w.wet < 100 ? w.wet.toFixed(1) : fmt(w.wet)} (${upPct(w.gain)})${w.freeWater ? " · free with Sprinklers" : ""}</div>` : ""}</div>`;
   }).join("")}</div></div>` : "";
 
-  return head + kpis + actCards(F.tips) + plots + crops + mill + buy + comp + shopBox("farm-shop", F.upgrades, "Farming shop upgrades") + howBox("farm-how", F.note);
+  return head + sideBySide(actPanel(F.tips), plotsCard) + sideBySide(gaCard, buyCard) + crops + mill + comp + shopBox("farm-shop", F.upgrades, "Farming shop upgrades") + howBox("farm-how", F.note);
 }
 
 function viewRanching() {
@@ -4205,25 +4217,31 @@ function viewRanching() {
   if (!R) return head + `<div class="card pad"><div class="sub">No Ranching in this save yet.</div></div>`;
   if (R.error) return head + `<div class="card pad err">The ranching planner hit an error: ${esc(R.error)}</div>`;
   const T = R.totals, k = skillOf("Ranching"), L = k ? levelInfo(k) : null;
-  const upkeep = T.foodGp + T.rebuyHr + T.treatGp;
   head = ph("Ranching", `Level ${R.level}${L && L.toNext && T.xpHr ? " · next level in " + fhrs(L.toNext / T.xpHr) : ""}. Animals make XP and products every hour while you do everything else.`,
-    st("XP/hr", T.xpHr.toFixed(0), `ideal ${fmt(T.best)}`) + st("GP/hr", `<span class="${upkeep > T.gpHr ? "warn-ink" : ""}">${cpt(T.gpHr)}</span>`, `upkeep ${cpt(upkeep)}`) + st("Animals", `${T.animals} / ${T.capacity}`, `${T.landsOwned} of ${T.landsTotal} lands`) + st("Next products", R.timers.productMin != null ? Math.ceil(R.timers.productMin) + " min" : "–", "all animals at once"));
+    st("XP/hr", T.xpHr.toFixed(0), `ideal ${fmt(T.best)}`) + st("Animals", `${T.animals} / ${T.capacity}`, `${T.landsOwned} of ${T.landsTotal} lands`) + st("Next products", R.timers.productMin != null ? Math.ceil(R.timers.productMin) + " min" : "–", "all animals at once"));
   const kpis = "";
 
-  const landCard = (l) => {
-    if (!l.owned) return `<div class="card pad land locked"><div class="lh"><span class="lock">🔒</span><b>${esc(l.name)}</b></div><div class="tiny">${cpt(l.cost)} GP${l.level > R.level ? " · Ranching " + l.level : ""}</div></div>`;
-    if (!l.enclosure) { const b = R.buy.find((x) => x.kind === "build" && x.what.startsWith(l.name + ":")); return `<div class="card pad land empty"><div class="lh"><b>${esc(l.name)}</b><span class="chip warn">Empty</span></div>${b ? `<div class="tiny">Best: ${esc(b.what.split(": build ")[1])}</div><div class="big good-ink">+${fmt(b.xpHr)} XP/hr</div>` : ""}</div>`; }
-    const dying = l.animals.filter((g) => g.dieH < 12);
-    return `<div class="card pad land"><div class="lh">${img(l.enclosure.icon, "ic")}<div class="grow"><b>${esc(l.name)}</b><div class="tiny">${esc(l.enclosure.name)}</div></div><div class="r"><div class="big">${l.xpHr.toFixed(0)}</div><div class="tiny">XP/hr</div></div></div>
-      <div class="animals">${l.animals.map((g) => `<div class="ani${g.child ? " child" : ""}" title="${esc(`${g.count}× ${g.child ? g.name + " (child, grows up in " + fhrs(g.growH) + ")" : g.variantName.includes(g.name) ? g.variantName : g.variantName === "Adult" ? g.name : g.variantName + " " + g.name} · happiness ${Math.round(g.happy * 100)}% · ${g.xpHr.toFixed(1)} XP/hr · first dies in ${fhrs(g.dieH)}`)}">${img(g.icon, "ic")}<span class="n">×${g.count}</span>${g.child ? '<span class="tag">child</span>' : ""}</div>`).join("")}</div>
-      <div class="mrow"><span class="tiny">Slots</span>${hb(l.count / l.enclosure.limit)}<span class="tiny">${l.count}/${l.enclosure.limit}</span></div>
-      <div class="mrow"><span class="tiny">Upkeep</span>${hb(l.maintenance, l.maintenance < 0.75 ? "warn" : l.to75H != null && l.to75H < 12 ? "warn" : "cur")}<span class="tiny">${Math.round(l.maintenance * 100)}%${l.to75H != null ? " · " + fhrs(l.to75H) : ""}</span></div>
-      <div class="chips">${l.autoBuy.length ? '<span class="chip">auto-buy</span>' : '<span class="chip lock">no auto-buy</span>'}${dying.length ? `<span class="chip warn">dies in ${fhrs(Math.min(...dying.map((g) => g.dieH)))}</span>` : ""}${l.animals.some((g) => g.wantPets) ? '<span class="chip warn">wants pets</span>' : ""}${l.upgrades.map((u) => `<span class="chip">${esc(u.name.replace(" Enclosure", ""))}</span>`).join("")}</div></div>`;
+  // lands: one row each with its animals, XP/hr and upkeep bar; the next land to buy last
+  const landRow = (l) => {
+    if (!l.owned) return `<div class="lrow dim"><div class="grow"><div class="t">${esc("Buy " + l.name)}</div><div class="d">${esc(`${cpt(l.cost)} GP${l.level > R.level ? " · opens at Ranching " + l.level : ""}`)}</div></div></div>`;
+    if (!l.enclosure) return `<div class="lrow"><div class="grow"><div class="t">${esc(l.name)}</div><div class="d warn">Nothing built yet</div></div></div>`;
+    const dying = l.animals.filter((g) => g.dieH < 12), warn = [dying.length ? `dies in ${fhrs(Math.min(...dying.map((g) => g.dieH)))}` : "", l.animals.some((g) => g.wantPets) ? "wants pets" : ""].filter(Boolean);
+    const low = l.maintenance < 0.75, up = low ? "repair now" : l.to75H != null ? "repair in " + fhrs(l.to75H) : "";
+    return `<div class="lrow">${img(l.enclosure.icon, "ic")}<div class="grow"><div class="t">${esc(l.name + " · " + l.enclosure.name)}</div><div class="d">${esc(l.animals.map((g) => `${g.name}${g.child ? " (young)" : ""} ×${g.count}`).join(" · ") + ` · ${l.count}/${l.enclosure.limit}`)}${warn.length ? ` · <span class="warn-ink">${esc(warn.join(" · "))}</span>` : ""}</div>
+      <div class="pbar lbar">${hb(l.maintenance, low || (l.to75H != null && l.to75H < 12) ? "warn" : "")}<span class="tiny${low ? " warn-ink" : ""}">${Math.round(l.maintenance * 100)}%${up ? " · " + up : ""}</span></div></div><div class="r"><b class="xp">${l.xpHr.toFixed(0)}</b><span class="tiny">XP/hr</span></div></div>`;
   };
   const owned = R.lands.filter((l) => l.owned), nextLand = R.lands.find((l) => !l.owned);
-  const lands = `<div class="sec"><h2 class="sh">Your lands</h2><div class="lands">${[...owned, ...(nextLand ? [nextLand] : [])].map(landCard).join("")}</div></div>`;
+  const landsCard = panel("Your lands", moreList("ranch-lands", [...owned, ...(nextLand ? [nextLand] : [])].map(landRow), 4, { what: "lands" }), { right: `<span class="tiny">${T.landsOwned} of ${T.landsTotal}</span>` });
 
   const main = R.buy.filter((b) => !b.upgrade), extras = R.buy.filter((b) => b.upgrade && b.xpHr > 0.05);
+  // build next: the best value first, each with a verb and only what you're short of
+  const verbName = (w) => w.replace(/^Land ([0-9]+): build (.+?), upgraded to (.+)$/, "Build $3 on Land $1").replace(/^Land ([0-9]+): build (.+)$/, "Build $2 on Land $1").replace(/^Land ([0-9]+): .+ → (.+)$/, "Upgrade Land $1 to $2").replace(/^Land ([0-9]+): (.+)$/, "Add $2 to Land $1");
+  const nextRow = (b) => {
+    const miss = b.cost.items.filter((i) => i.have < i.qty), gpShort = Math.max(0, (b.cost.gp || 0) - (R.totals.gold || 0));
+    const d = !b.ok ? b.reqs[0] || "locked" : [miss.length ? "Short: " + miss.map((i) => `${fmt(i.qty - i.have)} ${i.name}`).join(" · ") : "", gpShort ? `${cpt(gpShort)} GP short` : ""].filter(Boolean).join(" · ") || "Ready to build";
+    return `<div class="lrow${b.ok ? "" : " dim"}" title="${esc(b.what + ": " + b.detail)}"><div class="grow"><div class="t">${esc(verbName(b.what))}</div><div class="d${miss.length || gpShort ? " warn" : ""}">${esc(d)}</div></div><div class="r"><b class="xp">+${b.xpHr >= 1 ? fmt(b.xpHr) : b.xpHr.toFixed(1)}</b><span class="tiny">XP/hr</span></div></div>`;
+  };
+  const nextCard = main.length ? panel("Build next", moreList("ranch-next", main.map(nextRow), 2, { what: "options" }), { right: `<span class="tiny">best value first</span>` }) : "";
   const costShort = (b) => b.cost.items.filter((i) => i.have < i.qty).length;
   const shortName = (w) => w.replace(/^Land ([0-9]+): build (.+?), upgraded to (.+)$/, "Land $1 · build $3").replace(/^Land ([0-9]+): build /, "Land $1 · build ").replace(/^Land ([0-9]+): .+ → /, "Land $1 · upgrade to ").replace(/^Land ([0-9]+): /, "Land $1 · ");
   const buildRows = (list) => { const mx = Math.max(1, ...list.map((b) => b.xpHr || 0)); return `<div class="blist">${list.map((b) => {
@@ -4233,7 +4251,7 @@ function viewRanching() {
     const cost = [b.cost.gp ? `<span>${cpt(b.cost.gp)} GP</span>` : "", ...b.cost.items.map((i) => `<span class="who">${img(matIc({ id: i.id }), "ic s")}<span class="${i.have < i.qty ? "warn-ink" : ""}">${fmt(Math.min(i.have, i.qty))}/${fmt(i.qty)} ${esc(i.name)}</span></span>`), b.animalCost ? `<span>${cpt(b.animalCost)} GP for animals</span>` : ""].filter(Boolean).join("");
     return `<div class="brow${b.ok ? "" : " dim"}" title="${esc(b.what + ": " + b.detail)}"><div class="bt"><span class="nm">${esc(shortName(b.what))}</span>${st}</div><div class="bb">${hb((b.xpHr || 0) / mx, b.ok ? "" : "lock")}<span class="val">+${b.xpHr >= 1 ? fmt(b.xpHr) : b.xpHr.toFixed(1)}</span></div><div class="tiny bcost">${cost}</div></div>`;
   }).join("")}</div>`; };
-  const build = `<div class="sec"><h2 class="sh">Build next</h2><div class="grid g2"><div class="card pad"><div class="card-h"><h3>Enclosures & land</h3><span class="tiny">+XP/hr · best value first</span></div>${buildRows(main)}</div>
+  const build = `<div class="sec"><h2 class="sh">Every build option</h2><div class="grid g2"><div class="card pad"><div class="card-h"><h3>Enclosures & land</h3><span class="tiny">+XP/hr · best value first</span></div>${buildRows(main)}</div>
     ${extras.length ? `<div class="card pad"><div class="card-h"><h3>Enclosure upgrades</h3><span class="tiny">+XP/hr</span></div>${buildRows(extras)}</div>` : ""}</div></div>`;
 
   // animals: XP/hr per slot
@@ -4248,12 +4266,12 @@ function viewRanching() {
     <details class="how" data-k="ranch-all" style="margin-top:10px"><summary>All numbers (every animal)</summary><div class="body"><div class="scroll"><table><thead><tr><th class="l">Animal</th><th>Lvl</th><th>XP/hr adult</th><th>Per slot</th><th>All treats</th><th>Products GP/hr</th><th>Net</th><th>Buy</th><th>Lives</th><th class="l">Eats/hr</th><th class="l">Treats</th></tr></thead><tbody>
     ${R.animals.map((a) => `<tr style="${a.unlocked ? "" : "opacity:.75"}"><td class="l"><div class="who">${img(a.icon, "ic s")}<span>${esc(a.name)}</span></div></td><td>${a.level}</td><td>${a.xpAdult.toFixed(1)}</td><td><b>${a.xpSlot.toFixed(1)}</b></td><td>${a.xpSlotAllTreats.toFixed(1)}</td><td>${fmt(a.gpSlot)}</td><td>${gpS(a.netSlot)}</td><td>${cpt(a.buy)}</td><td>${fhrs(a.lifeH)}</td><td class="l tiny">${a.food.map((f) => f.perHr.toFixed(1) + " " + esc(f.name)).join(", ") || "–"}</td><td class="l tiny">${a.treats.map((t) => esc(t.name) + " +" + t.sat).join(", ") || "–"}</td></tr>`).join("")}</tbody></table></div></div></details></div>`;
 
-  const food = R.food.length ? `<div class="card pad"><div class="card-h"><h3>Food</h3><span class="tiny">stock lasts</span></div>${R.food.map((f) => `<div class="mrow" title="${esc(f.eaters.join(", ") + (f.sources[0] ? " · fastest: " + f.sources[0].how + " " + f.sources[0].perHr.toFixed(0) + "/hr" : ""))}">${img(f.icon, "ic s")}<span class="tiny" style="min-width:90px">${esc(f.name)} · have ${cpt(f.have ?? 0)} · eats ${perHrTxt(f.perHr)}/hr</span>${hb(Math.min(1, (f.hours || 0) / 48), f.hours < 24 ? "warn" : "cur")}<span class="tiny">${fhrs(f.hours)}</span></div>`).join("")}<div class="tiny legend">Bar = up to 48 h</div></div>` : "";
+  const foodCard = R.food.length ? panel("Food", R.food.map((f) => `<div class="mrow" title="${esc(f.eaters.join(", ") + (f.sources[0] ? " · fastest: " + f.sources[0].how + " " + f.sources[0].perHr.toFixed(0) + "/hr" : ""))}">${img(f.icon, "ic s")}<span class="tiny" style="min-width:90px">${esc(f.name)} · have ${cpt(f.have ?? 0)} · eats ${perHrTxt(f.perHr)}/hr</span>${hb(Math.min(1, (f.hours || 0) / 48), f.hours < 24 ? "warn" : "cur")}<span class="tiny">${fhrs(f.hours)}</span></div>`).join(""), { right: `<span class="tiny">stock lasts</span>` }) : "";
   const treats = R.treats.length ? `<div class="card pad"><div class="card-h"><h3>Treats</h3><span class="tiny">+XP/hr if kept in bank</span></div><div class="tchips">${R.treats.map((t) => `<div class="tchip ${t.active === t.count ? "on" : ""}" title="${esc(`${t.name} for ${t.animal}: ${t.perDay}/day · have ${fmt(t.have)} · ${t.active}/${t.count} active`)}">${img(t.icon, "ic s")}<span>${esc(t.name)}</span><b>+${t.xpHr.toFixed(0)}</b>${t.active === t.count ? '<span class="tiny">✓</span>' : ""}</div>`).join("")}</div><div class="tiny legend">Green = active now</div></div>` : "";
   const prod = `<div class="card pad"><div class="card-h"><h3>Makes per day</h3><span class="tiny">${cpt(T.gpHr * 24)} GP</span></div><div class="pgrid">${R.products.map((p) => `<div class="pitem" title="${esc(`${p.name}: ${perHrTxt(p.perHr)}/hr · ${fmt(p.perHr * p.gp)} GP/hr · have ${fmt(p.have)}`)}">${img(p.icon, "ic")}<b>${fmt(p.perDay)}</b><span class="tiny">${esc(p.name)}</span></div>`).join("")}</div></div>`;
-  const side = `<div class="sec"><div class="grid g3">${food}${treats}${prod}</div></div>`;
+  const side = `<div class="sec"><h2 class="sh">Treats and products</h2><div class="grid g2">${treats}${prod}</div></div>`;
 
-  return head + kpis + actCards(R.tips) + lands + build + animals + side + shopBox("ranch-shop", R.upgrades, "Ranching shop upgrades") + howBox("ranch-how", R.note);
+  return head + sideBySide(actPanel(R.tips), landsCard) + sideBySide(nextCard, foodCard) + build + animals + side + shopBox("ranch-shop", R.upgrades, "Ranching shop upgrades") + howBox("ranch-how", R.note);
 }
 
 // Overnight: the top 3 are "Do this now", the rest grow under them

@@ -306,7 +306,8 @@ function ranchPlan({ O, components, BON, levelOf, bank = {}, models = [], extra 
   const tips = out.tips, H = (h) => (h < 1 ? Math.round(h * 60) + " min" : h < 48 ? h.toFixed(0) + " h" : (h / 24).toFixed(1) + " days");
   const K = (n) => (n >= 10000 ? Math.round(n / 1000) + "k" : Math.round(n).toLocaleString());
   const icI = (id) => ITEM[short(id)]?.Icon || null;
-  const soon = [];
+  const soon = [], worn = [];
+  const andList = (L) => (L.length > 1 ? L.slice(0, -1).join(", ") + " and " + L[L.length - 1] : L.join(""));
   // nothing can live anywhere yet: the first land comes first
   if (!landList.some((l) => l.owned) && nextLand) { const d = LAND[nextLand.id], gp = costOf(d.Costs).gp; tips.push({ kind: "warn", icon: null, title: `Buy ${d.DisplayName}`, sub: (reqOk(d) ? "" : "needs Ranching " + lvlOf(d) + " · ") + K(gp) + " GP" + (gp > gold ? ", you have " + K(gold) : "") + ", then build an enclosure on it" }); }
   for (const l of out.lands) {
@@ -321,7 +322,7 @@ function ranchPlan({ O, components, BON, levelOf, bank = {}, models = [], extra 
         sub: [miss0.length ? `to build on ${l.name}, which has no enclosure` : `${l.name} has no enclosure`, up ? up + (!miss0.length && missAll.length ? " (short of " + two(missAll) + ")" : "") : ""].filter(Boolean).join(" · "), gain: b ? "+" + Math.round(b.xpHr) + " XP/hr" : "" });
     }
     if (!l.enclosure) continue;
-    if (l.maintenance < 0.75) tips.push({ kind: "bad", icon: l.enclosure.icon, title: l.repairNow.some((c) => c.have < c.qty) ? `Get ${l.repairNow.filter((c) => c.have < c.qty).map((c) => (c.qty - c.have) + " " + c.name).join(" and ")} to repair ${l.name}` : `Repair ${l.name}`, sub: `${l.name} is at ${Math.round(l.maintenance * 100)}% · ${l.repairNow.map((c) => c.qty + " " + c.name + (c.have < c.qty ? ` (have ${c.have})` : "")).join(", ")}` });
+    if (l.maintenance < 0.75) worn.push(l);
     else if (l.to75H != null && l.to75H < 36) soon.push(l);
     if (l.count < l.enclosure.limit) tips.push({ kind: "warn", icon: l.enclosure.icon, title: `Add ${l.enclosure.limit - l.count} animal${l.enclosure.limit - l.count > 1 ? "s" : ""} to ${l.name}`, sub: `${l.enclosure.name} has room` });
     const want = l.animals.reduce((a, g) => a + g.wantPets, 0);
@@ -333,9 +334,19 @@ function ranchPlan({ O, components, BON, levelOf, bank = {}, models = [], extra 
     }
     if (l.breed && !l.breed.can && /stops checking/.test(l.breed.why)) tips.push({ kind: "info", icon: l.enclosure.icon, title: `Check breeding on ${l.name}`, sub: l.breed.why.replace(/ \(.*\)$/, "") + " (game quirk)" });
   }
-  if (soon.length) tips.push({ kind: "warn", icon: null, title: `Repair ${soon.length > 1 ? soon.length + " lands" : soon[0].name} within ${H(Math.min(...soon.map((l) => l.to75H)))}`, sub: soon.map((l) => `${l.name}: ${l.repairAt75.map((c) => c.qty + " " + c.name + (c.have < c.qty ? ` (have ${c.have})` : "")).join(", ")}`).join(" · ") });
+  // every repair in one tip: the lands under 75% now, then those that drop there soon, with what you're short of in all
+  const fix = [...worn.map((l) => ({ l, need: l.repairNow, when: "at " + Math.round(l.maintenance * 100) + "%" })), ...soon.map((l) => ({ l, need: l.repairAt75, when: "in " + H(l.to75H) }))];
+  if (fix.length) {
+    const tot = new Map(); for (const f of fix) for (const c of f.need) { const x = tot.get(c.name) || { qty: 0, have: c.have }; x.qty += c.qty; tot.set(c.name, x); }
+    const short = [...tot].filter(([, x]) => x.have < x.qty).map(([n, x]) => (x.qty - x.have) + " " + n), who = fix.length > 1 ? fix.length + " lands" : fix[0].l.name;
+    tips.push({ kind: worn.length ? "bad" : "warn", icon: fix[0].l.enclosure.icon, title: worn.length ? (short.length ? `Get ${andList(short)} to repair ${who}` : `Repair ${who}`) : `Repair ${who} within ${H(Math.min(...soon.map((l) => l.to75H)))}`,
+      sub: fix.map((f) => `${f.l.name} ${f.when}: ${f.need.map((c) => c.qty + " " + c.name).join(", ")}`).join(" · ") });
+  }
   for (const f of out.food) if (f.hours != null && f.hours < 24) tips.push({ kind: f.hours < 6 ? "bad" : "warn", icon: icI(f.id), title: `Get more ${f.name}`, sub: `runs out in ${H(f.hours)} · ${f.perHr.toFixed(0)}/hr · ${f.eaters.join(", ")}${f.sources[0] ? " · " + (/^Grain Mill/.test(f.sources[0].how) ? "Grain Mill" : f.sources[0].how.replace(/^[^:]+: /, "")) : ""}` });
-  for (const t of out.treats.filter((t) => t.active < t.count && t.xpHr >= 1).slice(0, 3))
+  // treats worth keeping in the bank, as one tip
+  const tr = out.treats.filter((t) => t.active < t.count && t.xpHr >= 1).slice(0, 3);
+  if (tr.length > 1) tips.push({ kind: "info", icon: icI(tr[0].id), title: `${tr.every((t) => t.have >= t.perDay) ? "Give" : "Get"} ${andList(tr.map((t) => t.name))} for your animals`, sub: tr.map((t) => `${t.name} ${t.perDay}/day for ${t.animal}`).join(" · "), gain: "+" + tr.reduce((a, t) => a + t.xpHr, 0).toFixed(0) + " XP/hr" });
+  else for (const t of tr)
     tips.push({ kind: "info", icon: icI(t.id), title: t.have >= t.perDay ? `Give ${t.name} to your ${t.animal}` : `Get ${t.name} for your ${t.animal}`, sub: `${t.perDay}/day · you have ${K(t.have)}`, gain: "+" + t.xpHr.toFixed(0) + " XP/hr" });
   if (out.totals.netHr < 0) tips.push({ kind: "info", icon: null, title: "Check your Ranching costs", sub: "it costs more GP than it makes: " + `${K(out.totals.gpHr)} GP/hr products vs ${K(out.totals.foodGp + rebuyHr + treatGp)} GP/hr upkeep` });
 

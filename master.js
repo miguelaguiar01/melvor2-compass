@@ -26,7 +26,7 @@ const segsOut = (segs) => (segs || []).map((sg) => ({
   ranks: (sg.ranks || []).map((r) => ({ id: r.id, name: r.name })),
   unlocks: (sg.unlocks || []).map((u) => ({ name: u.name, by: u.by, qty: u.qty, item: u.item, hours: u.hours, key: u.key })),
   // a guild task's own materials (the whole amount): the Plan counts your bank against them, like the route page
-  tasks: (sg.tasks || []).map((t) => ({ task: t.task, what: t.what, points: t.points, mode: t.mode, hours: t.hours, how: t.how, note: t.note, mats: t.mats || null, use: t.use?.length ? t.use.map((u) => ({ id: u.id, item: u.item, need: Math.ceil(u.need) })) : undefined, wait: t.wait || null, waitH: t.waitH || 0, risk: t.risk || null, have: t.have, need: t.need, type: t.type, level: t.level })),
+  tasks: (sg.tasks || []).map((t) => ({ task: t.task, what: t.what, points: t.points, mode: t.mode, hours: t.hours, how: t.how, note: t.note, mats: t.mats || null, use: t.use?.length ? t.use.map((u) => ({ id: u.id, item: u.item, need: Math.ceil(u.need) })) : undefined, wait: t.wait || null, waitH: t.waitH || 0, ahead: t.ahead || 0, risk: t.risk || null, have: t.have, need: t.need, type: t.type, level: t.level })),
 }));
 
 function masterPlan({ game, components, guildRanks, xpTable, levelOf, bestGpHr, combat, routes0, agilityHours, agilityHits, agilitySplit, combatUse, plan }) {
@@ -173,13 +173,61 @@ function masterPlan({ game, components, guildRanks, xpTable, levelOf, bestGpHr, 
   const skillOrder = order.filter((s) => !fights.has(s) && s !== "Agility:safe");
   const p2 = skillOrder.filter((s) => !PASSIVE.has(s) && all[s] && !all[s].error).map((s) => ({ skill: s, hours: guildHours(s), points: all[s].finalPoints, total: all[s].totalPoints, start: all[s].startPoints, rank: all[s].finalRank, alone: Math.max(0, (routes0[s].hours || 0) - (routes0[s].hoursTo99 || 0)), outside: all[s].outsidePoints, outsideTasks: all[s].outside }))
     .sort((a, b) => a.hours - b.hours);
+  // Plots grow all the time, not only while a task waits for them: a phase 2 task that waits for herbs or crops can have
+  // them grown ahead, in plot time earlier steps left free. Each kind of plot (herbs, allotments, trees..., and animals)
+  // keeps its own free time; a chain whose plots aren't named ("Cooking: Carrot Cake") counts against every kind, so it
+  // never claims more than the real plots can do. Only from when Farming reaches the crop's level (its route says when).
+  const farmRows = new Map([...(extras || []), ...(models || [])].filter((m) => m.skill === "Farming").flatMap((m) => m.rows || []).map((r) => [r.name, r]));
+  const farmPace = routes0.Farming?.pace || [], farm0 = levelOf(components["MelvorBase:Farming"]?.Experience || 0);
+  const farmAt = (L) => { if (farm0 >= L) return 0; for (const [l, at] of farmPace) if (l >= L) return at; return Infinity; };
+  const cropOf = (how) => farmRows.get(String(how || "").replace(/^Farming: /, "").replace(/ \(grows in your plots\)$/, ""));
+  // the kinds of plot a chain grows in: follow the recipe's inputs back to the crops and animals that make them
+  const allRows = [...(extras || []), ...(models || [])].flatMap((m) => (m.rows || []).map((r) => ({ r, sk: m.skill })));
+  const makerOf = new Map(); for (const x of allRows) for (const id of Object.keys(x.r.items || {})) if (!makerOf.has(id) || x.sk === "Farming" || x.sk === "Ranching") makerOf.set(id, x);
+  const kindsOfItem = (id, d = 0) => { const x = makerOf.get(id); if (!x || d > 4) return ["*"]; if (x.sk === "Farming") return [x.r.category || "*"]; if (x.sk === "Ranching") return ["Ranching"]; const L = (x.r.inputs || []).flatMap((i) => kindsOfItem(i.Item, d + 1)).filter((k) => k !== "none"); return L.length ? L : ["none"]; };
+  const kindsOf = (how) => {
+    const s = String(how || ""), sk = s.split(": ")[0], name = s.split(": ").slice(1).join(": ").replace(/ \(grows in your plots\)$/, "");
+    if (sk === "Ranching") return ["Ranching"]; if (sk === "Farming") return [cropOf(s)?.category || "*"];
+    const x = allRows.find((y) => y.sk === sk && y.r.name === name); if (!x) return ["*"];
+    const L = [...new Set((x.r.inputs || []).flatMap((i) => kindsOfItem(i.Item)).filter((k) => k !== "none"))]; return L.length ? L : ["*"];
+  };
+  const kindOf = (how) => kindsOf(how);
+  const plotUse = []; // {at, h, k}: plot hours of kind k already spoken for, from that clock on ("*" = any kind)
+  for (const st of steps) for (const sg of st.segments || []) {
+    const at = (st.clock || 0) - (st.hours || 0);
+    for (const g of sg.gather || []) if (g.plots && g.h > 0) for (const k of kindOf(g.how)) plotUse.push({ at, h: g.h, k });
+    for (const t of sg.tasks || []) if (t.waitH > 0) for (const k of new Set((t.mats || []).filter((m) => m.plots).flatMap((m) => kindOf(m.how)))) plotUse.push({ at, h: t.hours, k });
+  }
+  const kinds = () => [...new Set(plotUse.map((u) => u.k).filter((k) => k !== "*")), "Ranching", "MelvorBase:Herbs"];
+  const usedSince = (t0, k) => plotUse.reduce((a, u) => a + (u.at >= t0 && (k === "*" || u.k === k || u.k === "*") ? u.h : 0), 0);
+  const freeOf = (now, from, ks) => Math.max(0, Math.min(...ks.flatMap((k) => (k === "*" ? kinds() : [k]).map((kk) => Math.min(now - usedSince(0, kk), now - from - usedSince(from, kk))))));
+  const ahead = new Map(); // item -> {item, qty, for: skill, at}
+  for (const p of p2) {
+    let now = clock, cutAll = 0;
+    for (const sg of all[p.skill].segments || []) for (const t of sg.tasks || []) {
+      const pm = (t.mats || []).filter((m) => m.plots);
+      if (!(t.waitH > 0) || !pm.length) { now += t.hours || 0; continue; }
+      const lv = Math.max(0, ...pm.map((m) => cropOf(m.how)?.level || 0)), ks = [...new Set(pm.flatMap((m) => kindOf(m.how)))];
+      const from = farmAt(lv);
+      const free = Number.isFinite(from) ? freeOf(now, from, ks) : 0;
+      const cut = Math.min(t.waitH, free);
+      for (const k of ks) plotUse.push({ at: Number.isFinite(from) ? from : now, h: t.hours, k });
+      if (cut > 0.01) {
+        t.waitH -= cut; t.hours -= cut; t.ahead = cut; cutAll += cut;
+        if (!(t.waitH > 20 && t.waitH > t.hours - t.waitH)) t.wait = null;
+        for (const m of pm) { const k = m.item, a = ahead.get(k) || { item: m.item, how: m.how, qty: 0, for: p.skill, at: now }; a.qty += m.qty * (cut / (cut + t.waitH)); ahead.set(k, a); }
+      }
+      now += t.hours || 0;
+    }
+    p.hours = Math.max(0, p.hours - cutAll);
+  }
   for (const p of p2) { clock += p.hours; steps.push({ phase: 2, ...p, clock, segments: segsOut(all[p.skill].segments) }); }
   const passive = SKILLS.filter((s) => PASSIVE.has(s) && comps["MelvorBase:" + s] && routes0[s]).map((s) => { const r = routes0[s]?.error ? all[s] : routes0[s]; return r && !r.error ? { skill: s, hours: r.hours, to99: r.hoursTo99 } : { skill: s, error: (r || routes0[s])?.error || "no route" }; });
   const sumAlone99 = skillOrder.reduce((a, s) => a + (s === "Agility" && agilityHours > 0 ? agilityHours : routes0[s]?.hoursTo99 || 0), 0);
   const sumAloneAll = skillOrder.reduce((a, s) => a + (routes0[s]?.hours || 0) - (s === "Agility" && agilityHours > 0 ? (routes0[s]?.hoursTo99 || 0) - agilityHours : 0), 0);
   const to99 = steps.filter((x) => x.phase === 1 && !x.error).reduce((a, x) => a + (x.hours || 0), 0);
   return {
-    steps, passive, to99, total: clock, sumAlone99, sumAloneAll, order: skillOrder, useSig: combatUse ? combatUse.sig : null,
+    steps, passive, to99, total: clock, growAhead: [...ahead.values()].sort((a, b) => a.at - b.at).map((a) => ({ ...a, qty: Math.ceil(a.qty) })), sumAlone99, sumAloneAll, order: skillOrder, useSig: combatUse ? combatUse.sig : null,
     blockers: Object.fromEntries([...hard.entries()].filter(([, v]) => v.size).map(([k, v]) => [k, [...v]])),
     feeds: Object.fromEntries([...soft.entries()].filter(([, v]) => v.size).map(([k, v]) => [k, [...v]])),
   };

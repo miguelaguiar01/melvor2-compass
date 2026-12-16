@@ -1,5 +1,18 @@
 [
   {
+    "version": "0.3.8",
+    "date": "2026-12-16",
+    "title": "A more exact plan",
+    "changes": [
+      "Every skill was checked against the game, and the biggest wrong rates and hours are fixed.",
+      "What you gather for other skills now counts toward guild tasks, and the Plan shows which ones are done by then.",
+      "Upgrades are bought when they save the most time. A locked one names what to buy first.",
+      "Better gear and fights: Magic no longer keeps melee armour, and the food you need is counted as time.",
+      "The Agility page follows your Plan, starting on courses that can't kill you.",
+      "Time left on guild steps goes down as you play."
+    ]
+  },
+  {
     "version": "0.3.7",
     "date": "2026-12-15",
     "title": "Crops grown ahead",

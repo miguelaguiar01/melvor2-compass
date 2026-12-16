@@ -1,7 +1,7 @@
 {
   "name": "melvor-compass",
   "productName": "Melvor Compass",
-  "version": "0.3.7",
+  "version": "0.3.8",
   "description": "Unofficial Melvor Idle 2 companion: reads your save (never writes it) and shows the exact order to reach 100%.",
   "main": "main.js",
   "license": "GPL-3.0-only",

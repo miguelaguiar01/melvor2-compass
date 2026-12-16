@@ -2622,8 +2622,8 @@ function cpSlayer(P) {
       ${(T?.others || []).map((o) => `<div class="stat"><div class="k">Also open, from ${esc(o.masterName)}</div><div class="v">${esc(o.name)}</div><div class="n">${fmt(o.progress)} / ${fmt(o.length)}</div></div>`).join("")}
       ${best ? `<div class="stat"><div class="k">Best master now</div><div class="v">${esc(best.name)}</div><div class="n">${cpt(best.xpHr)} Slayer XP/hr · ${cpt(best.coinsHr)} coins/hr</div></div>` : ""}
     </div>
-    ${best ? `<div class="verdict up">Take tasks from <b>${esc(best.name)}</b>.${best.skip.length ? ` <b>${esc(cap(slSkip(Sl.route[0]?.master === best.id ? Sl.route[0] : best)))}</b> (locked area, too dangerous or too much food).` : ""} Only kills of your task enemy give Slayer XP: each gives max HP ÷ 8 + 4.</div>` : ""}
-    ${Sl.after ? `<div class="verdict">Every Slayer task is too dangerous for you right now. ${slFirst(Sl)} first (see the Melee tab); the route below starts there.</div>` : !Sl.route.length && Sl.stuck ? `<div class="verdict">${esc(cap(Sl.stuck.why))}.</div>` : ""}
+    ${best ? `<div class="verdict up">Take tasks from <b>${esc(best.name)}</b>.${best.skip.length ? ` <b>${esc(cap(slSkip(Sl.today?.route?.[0]?.master === best.id ? Sl.today.route[0] : best)))}</b> (locked area, too dangerous or too much food).` : ""} Only kills of your task enemy give Slayer XP: each gives max HP ÷ 8 + 4.</div>` : ""}
+    ${Sl.after ? `<div class="verdict">Every Slayer task is too dangerous for you right now. ${slFirst(Sl)} first (see the Melee tab).</div>` : !Sl.route.length && Sl.stuck ? `<div class="verdict">${esc(cap(Sl.stuck.why))}.</div>` : ""}
   </div>`;
   const masters = `<div class="sec"><div class="sec-h"><div><h2>Slayer masters</h2><div class="sub">Slayer XP/hr over a random task from each master, with your best setup per enemy, skipping tasks you can't do.</div></div></div>
     <div class="card scroll"><table><thead><tr><th class="l">Master</th><th class="l">Opens at</th><th>Slayer XP/hr</th><th>Coins/hr</th><th>Avg task</th><th class="l">Skip these</th></tr></thead><tbody>
@@ -2639,7 +2639,7 @@ function cpSlayer(P) {
       <td class="l">${!r.safe ? `<span class="chip warn">hits up to ${fmt(r.worstHit)}</span>` : !r.foodLight ? `<span class="chip warn">food-heavy</span>` : r.areaEffect ? `<span class="chip">area effect not counted</span>` : `<span class="chip good">fine</span>`}</td></tr>`).join("")}
     </tbody></table></div></div>` : "";
   let tot = 0;
-  const route = Sl.route.length ? `<div class="sec"><div class="sec-h"><div><h2>Slayer route to 99</h2><div class="sub">Uses the quickest master whose tasks pay for their own rerolls. Your melee levels climb along the way, so harder masters open up.</div></div></div>
+  const route = Sl.route.length ? `<div class="sec"><div class="sec-h"><div><h2>Slayer route to 99</h2><div class="sub">Uses the quickest master whose tasks pay for their own rerolls.${Sl.afterMelee ? " It comes after the Melee route, so it counts on the levels and gear you have by then." : ""}</div></div></div>
     <div class="card rt-steps"><div class="ckitems">${Sl.route.map((r, i) => { tot += r.hours + (r.buy?.hours || 0);
       const notes = [r.buy ? `First: ${r.buy.clears.map((c) => esc(slClear(c)) + " (" + rtH(c.hours) + ")").concat(`buy <b>${esc(andList(r.buy.permits))}</b> (${esc(slPrice(r.buy))})`).join(", ")}` : "", r.skip.length ? esc(cap(slSkip(r))) : "", r.heavy ? "Bring a lot of food" : "", slCoins(r), (() => { const t = makeTxt(MS?.supply?.[i]?.main); return t ? `Make first: ${t}` : ""; })()].filter(Boolean);
       return `<div class="ck train kx sk-Slayer${i === 0 ? " next" : ""}" data-step="${esc(["slayer", r.masterName, r.to].join("|"))}"><div class="rnum">${i + 1}</div><div class="ckb">
@@ -2734,11 +2734,11 @@ function ckSkillItems(skill, segs) {
   for (const sg of segs || []) {
     const first = out.length;
     for (const o of sg.opens || []) out.push(openItem(o));
-    for (const b of sg.buys || []) { const mb = buyMats(b); out.push({ kind: "buy", skill, title: `Buy ${b.name}`, sub: [b.gp ? cpt(b.gp) + " GP" : "", ...(mb ? [] : (b.mats || []).map((m) => `${cpt(m.qty)} ${m.item}`))].filter(Boolean).join(" · "), mbuy: mb, hours: b.hours || 0, icon: ckSkIc(skill) }); }
+    for (const b of sg.buys || []) { const mb = buyMats(b); out.push({ kind: "buy", skill, title: `Buy ${b.name}`, sub: [b.guild ? "for quicker guild tasks" : "", b.gp ? cpt(b.gp) + " GP" : "", ...(mb ? [] : (b.mats || []).map((m) => `${cpt(m.qty)} ${m.item}`))].filter(Boolean).join(" · "), mbuy: mb, hours: b.hours || 0, icon: ckSkIc(skill) }); }
     const un = new Map(); // a lower potion to make so many of before the next one opens
     for (const u of sg.unlocks || []) {
       // a chest's key: got once, then the chest opens without lockpicks
-      if (u.key) { const [title, sub] = keyWords(u); out.push({ kind: "gather", label: "Key", skill, title, sub, hours: u.hours || 0, icon: ckSkIc(skill), match: { skill, action: u.by }, keyIds: u.id ? [u.id, u.keyItem].filter(Boolean) : null, gh: u.gh || 0, ghQty: (u.use || []).reduce((a, x) => a + (x.gather || 0), 0), ...keyMats(u) }); continue; }
+      if (u.key) { const [title, sub] = keyWords(u); out.push({ kind: "gather", label: "Key", skill, title, sub, hours: u.hours || 0, icon: ckSkIc(skill), match: { skill, action: u.by, late: u.along }, keyIds: u.id ? [u.id, u.keyItem].filter(Boolean) : null, gh: u.gh || 0, ghQty: (u.use || []).reduce((a, x) => a + (x.gather || 0), 0), ...keyMats(u) }); continue; }
       const o = un.get(u.by) || { by: u.by, item: u.item, qty: 0, hours: 0, names: [], mats: [] }; o.mats.push(...keyMats(u).mats); o.qty = Math.max(o.qty, u.qty || 0); o.hours += u.hours || 0; o.names.push(u.name); un.set(u.by, o);
     }
     const unItem = (title, sub, us) => ({ kind: "gather", label: "Make", skill, title, sub, hours: us.reduce((a, u) => a + u.hours, 0), icon: ckSkIc(skill), list: us.length > 1 ? us.map((u) => `${cpt(Math.ceil(u.qty))} ${u.item} → opens ${u.names.join(", ")}`) : null, mats: us.flatMap((u) => u.mats), match: { skill, action: us[0].by, also: us.slice(1).map((u) => ({ skill, action: u.by })) } });
@@ -3202,7 +3202,7 @@ function keyMats(u) {
     mneed: u.use?.length ? u.use.map((x) => ({ id: x.id, item: x.item, icon: x.icon, parts: [{ t: {}, need: x.need }], ways: x.how ? [{ item: x.item, how: x.how, qty: x.gather }] : [] })) : undefined,
     mats: (u.use || []).filter((x) => x.gather > 0 && matSrc(x).act && matSrc(x).src !== "Shop").map((x) => ({ item: x.item, skill: matSrc(x).src, action: matSrc(x).act })) };
 }
-const keyWords = (u) => u.by === "your bank" ? [`Use your ${u.item}`, `opens ${u.name}`] : [`Get ${/^[aeiou]/i.test(u.item) ? "an" : "a"} ${u.item}`, `from ${u.by} · for the ${String(u.name).replace(/^the /i, "")}, so you stop using lockpicks`];
+const keyWords = (u) => u.along ? [`Get ${/^[aeiou]/i.test(u.item) ? "an" : "a"} ${u.item}`, `should drop while you get the lockpicks from ${u.by}`] : u.by === "your bank" ? [`Use your ${u.item}`, `opens ${u.name}`] : [`Get ${/^[aeiou]/i.test(u.item) ? "an" : "a"} ${u.item}`, `from ${u.by} · for the ${String(u.name).replace(/^the /i, "")}, so you stop using lockpicks`];
 // the actions a step's text names: "Study Iridan, then unlock its major node" -> Iridan, "Trap Wild Cow, trap Scamp Toad" -> both,
 // "Jump 3 Simple" -> Jump 3. Whole names only: "Hard Oak Tree" is never "Oak Tree", nor "Bandit" "Bandit Leader".
 const VERB_RE = new RegExp(`^(${["Study", "Trap", "Run", "Cut", "Mine", "Burn", "Cook", "Smith", "Craft", "Fletch", "Brew", "Make", "Fish at", "Fish", "Steal from", "Pickpocket", "Open", "Fight"].join("|")})\\s+`, "i");
@@ -3237,11 +3237,13 @@ function ckDoing(CK) {
   const pathOk = (m) => !m.path || !a.path || m.path === a.path;
   const exact = (m) => m && m.skill === a.skill && ckNorm(m.action) === act && pathOk(m), named = (m) => m && m.skill === a.skill && stepNames(m.action).has(act) && pathOk(m);
   for (const is of [exact, named]) {
-    const hit = all.find((x) => x.match && (is(x.match) || x.match.also?.some(is)));
+    const hit = all.find((x) => x.match && !x.match.late && (is(x.match) || x.match.also?.some(is)));
     if (hit) return hit;
     // getting a guild step's materials counts as doing that step
     for (const x of all) { const m = x.mats?.find(is); if (m) { CK.forMat = m.item; return x; } }
   }
+  // a key half that drops along the way is only the step once the lockpicks it comes with are there
+  const late = all.find((x) => x.match?.late && exact(x.match)); if (late) return late;
   // the right course on the other path: say which path the step runs
   CK.near = all.find((x) => x.match?.path && x.match.skill === a.skill && ckNorm(x.match.action) === act) || null;
   return null;
@@ -4530,19 +4532,21 @@ function rtRows(R) {
   const keep = R.passive ? (sk === "Farming" ? "Keep every plot growing" : "Keep your animals in their pens") : "Keep training " + sk;
   const label = (how) => (R.passive ? (sk === "Farming" ? "Grow the best crop in every plot" : keep) : rtDo(sk, how));
   const mats = (list) => list.length ? "Get these first: " + list.map((g) => `${fmt(Math.ceil(g.qty))} ${g.item} (${matSrc(g).src === "Shop" ? `buy for ${cpt(g.gp)} GP` : String(g.how).split(":")[0]}${/grows/.test(g.how) ? ", grows in your plots" : ""})`).join(", ") : "";
+  // Farming: the seeds that take the longest to get while the plots grow
+  const seedsTxt = (list) => { const l = list.filter((g) => g.h >= 0.5).sort((a, b) => b.h - a.h); return l.length ? "Seeds to get meanwhile: " + l.slice(0, 3).map((g) => `${fmt(Math.ceil(g.qty))} ${g.item} (${rtDo(...String(g.how).split(": "))})`).join(", ") + (l.length > 3 ? ` and ${l.length - 3} more kinds` : "") : ""; };
   for (const [i, sg] of R.segments.entries()) {
     const post = sg.from >= R.target, lvTo = sg.to > sg.from && sg.from < R.target ? Math.min(sg.to, R.target) : null;
     const start = steps.length;
     for (const o of sg.opens || []) { const q = openItem(o); steps.push({ seg: i, post, kind: "make", icon: q.icon, what: q.title, sub: q.sub, use: [], hours: q.hours, gain: o.why ? "Opens " + o.why : "", goals: [], along: [] }); }
     for (const b of sg.buys || []) steps.push({ seg: i, post, kind: "buy", icon: b.icon, what: "Buy " + b.name, hours: b.hours || 0,
-      gain: b.unlocks ? "Unlocks " + b.unlocks : b.gain > 1e-4 ? "+" + (b.gain * 100).toFixed(b.gain < 0.1 ? 1 : 0) + "% XP/hr" : "",
+      gain: b.unlocks ? "Unlocks " + b.unlocks : b.guild ? "Quicker guild tasks" : b.gain > 1e-4 ? "+" + (b.gain * 100).toFixed(b.gain < 0.1 ? 1 : 0) + "% XP/hr" : "",
       use: [], sub: [b.gp ? fmt(b.gp) + " GP" + (b.goldShort ? ` (earn ${fmt(b.goldShort)} more first)` : "") : "", ...(b.mats || []).map((m) => `${fmt(m.qty)} ${m.item}${m.gather ? " (gather " + fmt(m.gather.qty) + ")" : ""}`)].filter(Boolean).join(" + "), goals: [], along: [] });
     for (const u of sg.unlocks || []) if (u.key) { const [what, sub] = keyWords(u); steps.push({ seg: i, post, kind: "make", what, sub, use: u.use || [], hours: u.hours || 0, gain: "", goals: [], along: [] }); }
       else steps.push({ seg: i, post, kind: "make", what: `Make ${fmt(u.qty)} ${u.item}`, sub: "with " + u.by, use: u.use || [], hours: u.hours || 0, gain: "Unlocks " + u.name, goals: [], along: [] });
     const along = (sg.tasks || []).filter((x) => x.mode === "along" || x.mode === "now" || (x.mode === "background" && !R.passive)), side = (sg.tasks || []).filter((x) => !along.includes(x));
     let main = null;
     if (sg.action) { main = { seg: i, post, kind: "do", icon: sg.icon || iconFor(sk, sg.action) || R.icon, what: label(sg.action), hours: sg.hours || 0, xpHr: sg.effMin || sg.xpPerHr, level: lvTo, risk: sg.risk, goals: [], along: [...along], use: sg.use || [],
-      sub: sg.use ? "" : mats(sg.gather || []) }; steps.push(main); }
+      sub: R.passive ? seedsTxt(sg.gather || []) : sg.use ? "" : mats(sg.gather || []) }; steps.push(main); }
     for (const x of side) {
       const other = x.mode === "other", fin = x.mode === "finish";
       const sk2 = other ? x.note || x.rowSkill : sk;
@@ -4705,7 +4709,7 @@ function viewRoutes(sel) {
       ${R.passive ? "" : tile("Whole guild done", rtH(R.hours), "active time, from now")}
       ${tile("Guild points", `${fmt(R.startPoints ?? 0)} → ${fmt(R.finalPoints)}`, `of ${fmt(R.totalPoints)}`)}
     </div>
-    ${R.passive ? `<div class="verdict" style="margin-top:12px">${esc(R.skill)} runs in the background, so this route is calendar time, not time at the keyboard. Its guild tasks are listed below; ${rtH(R.breakdown.background)} of plot/pen time in total.</div>` : ""}
+    ${R.passive ? `<div class="verdict" style="margin-top:12px">${esc(R.skill)} runs in the background, so this route is calendar time, not time at the keyboard. Its guild tasks are listed below; ${rtH(R.breakdown.background)} of plot/pen time in total.${R.seedHours > 1 ? ` Getting the seeds takes about ${rtH(R.seedHours)} of your own time at today's levels. Seeds you get during other steps count towards it.` : ""}</div>` : ""}
     ${R.passive ? "" : `<div class="tiny" style="margin-top:10px">${R.level < R.target ? `After ${R.target}: ` : ""}${rtH(Math.max(0, R.hours - (R.level < R.target ? R.hoursTo99 || 0 : 0)))} for the rest of the guild.${R.breakdown.gather > 0.05 ? ` That includes ${rtH(R.breakdown.gather)} getting materials` + (R.breakdown.upgrades > 0.05 ? ` and ${rtH(R.breakdown.upgrades)} earning gold for upgrades.` : ".") : R.breakdown.upgrades > 0.05 ? ` That includes ${rtH(R.breakdown.upgrades)} earning gold for upgrades.` : ""}${R.goldEarned > 0 ? ` Selling what you make along the way brings in about ${cpt(R.goldEarned)} GP.` : ""}</div>`}</div></div>`;
   const act = S.activity?.skill === sel ? S.activity.action : null;
   const T = rtTable(R, FS, act);

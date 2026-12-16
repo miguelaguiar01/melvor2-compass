@@ -186,7 +186,15 @@ function guildModel(O, components, models, combat, skills, levelOf, XP_TABLE, op
   const itemHr = (r, it) => r.perHr * r.items[it] * prioK(r, it);
   const astro = M.astrologyState(O, components);
   const BON = opts.BON || M.bonusEngine(O, components, astro);
-  const missingReqs = (reqs) => M.reqStatus(reqs, components, levelOf, S, O).filter((m) => !(m.shop && BON.ownedShop.has(short(m.shop))));
+  const missingReqs = (reqs) => M.reqStatus(reqs, components, levelOf, S, O).filter((m) => !(m.shop && (BON.ownedShop.has(short(m.shop)) || opts.owned?.has(short(m.shop)))));
+  // your chance of something, with what a route has bought or ranked up to by then (opts.extra)
+  const extraBy = new Map(), keptBy = new Map();
+  const chanceOf = (type, nm, ctx) => {
+    let v = BON.chance(type, nm, ctx);
+    const n = type + "|" + nm; let ex = extraBy.get(n); if (!ex) extraBy.set(n, (ex = (opts.extra || []).filter((b) => b.type === type && b.name === nm)));
+    for (const b of ex) if (BON.applies(b, type, nm, ctx)) v += b.value;
+    return v;
+  };
   if (CG) {
     const asRow = (r, extra = {}) => ({ id: r.enemy, name: enemyNameOf(r.enemy), e: enemies[r.enemy], level: enemyLevel(O, enemies[r.enemy]), style: enemyStyle(O, enemies[r.enemy]),
       pStyle: r.style, stance: r.stance, areaEffect: !!r.areaEffect, area: r.area, stanceName: r.stanceName, fromPlan: r.fromPlan, safe: r.safe, killsPerHr: r.killsHr, dmgPerHr: r.dmgHr,
@@ -210,7 +218,7 @@ function guildModel(O, components, models, combat, skills, levelOf, XP_TABLE, op
   // a chance-based task: events/hr that can trigger it x your current chance; if you have no chance yet,
   // assume the cheapest shop upgrade you can buy now, else say what would unlock it
   function chanceRate(type, nm, ctx, eventsHr, baseHow) {
-    const ch = BON.chance(type, nm, ctx);
+    const ch = chanceOf(type, nm, ctx);
     if (!(eventsHr > 0)) return { why: "no rate for the action that triggers it" };
     if (ch > 0) return { perHr: eventsHr * ch, how: baseHow + " (your " + pctS(ch) + " chance)" };
     const opts = BON.options(type, nm, ctx);
@@ -282,9 +290,10 @@ function guildModel(O, components, models, combat, skills, levelOf, XP_TABLE, op
   function anyRow(skill, val, how) {
     const b = bestRow(skill, () => true, val);
     if (!b) return { why: "nothing unlocked that counts" };
-    const rowFrac = {}; for (const r of bySkill[skill].rows) { const v = r.unlocked ? val(r) : 0; if (v > 0) rowFrac[r.id] = v / b.v; }
-    return { perHr: b.v, how: how(b), row: b.r.id, rowSkill: skill, rowFrac };
+    return { perHr: b.v, how: how(b), row: b.r.id, rowSkill: skill, rowFrac: fracOf(skill, () => true, val, b.v) };
   }
+  // the pace of every action that counts, next to the quickest one
+  function fracOf(skill, pred, val, top) { const f = {}; for (const r of bySkill[skill].rows) { const v = r.unlocked && pred(r) ? val(r) : 0; if (v > 0) f[r.id] = v / top; } return f; }
   // agility techniques
   const TECH = components["MelvorBase:Agility"]?.Techniques || {};
   const COURSE = Object.fromEntries((O.AgilityCourse || []).map((x) => [x.Id, x]));
@@ -321,13 +330,20 @@ function guildModel(O, components, models, combat, skills, levelOf, XP_TABLE, op
   }
   const rowHow = (b) => b.r.name + (b.r.base ? " (base rate: no history yet)" : "") + matNote(b.r);
 
+  // seeds for a day in the bank, or an open action that gives them in at most a quarter of your time (routes.js sown)
+  let gives = null; // item -> the most an hour any open action gives
+  const giveHr = (id) => {
+    if (!gives) { gives = new Map(); for (const m of models) if (!m.error && m.skill !== "Farming") for (const x of m.rows) if (x.unlocked && x.items) for (const i in x.items) { const v = x.perHr * x.items[i]; if (v > (gives.get(i) || 0)) gives.set(i, v); } }
+    return gives.get(id) || 0;
+  };
+  const canSow = (r) => short(r.category) !== "CompostBins" && (r.inputs || []).every((i) => { const hr = r.perHr * i.Quantity; return (stock[i.Item] || 0) >= hr * 24 || giveHr(i.Item) * 0.25 >= hr; });
   function xpRate(skill) {
     const m = bySkill[skill];
     if (m?.passive) {
       // passive skills: everything you own produces at once
-      const per = {}; for (const r of m.rows) if (r.unlocked && r.xpPerHr > 0) { const k = r.category || r.id; if (!per[k] || r.xpPerHr > per[k]) per[k] = r.xpPerHr; }
+      const per = {}; for (const r of m.rows) if (r.unlocked && r.xpPerHr > 0 && (skill !== "Farming" || canSow(r))) { const k = r.category || r.id; if (!per[k] || r.xpPerHr > per[k]) per[k] = r.xpPerHr; }
       const tot = sum(per);
-      if (tot > 0) return { perHr: tot, how: skill === "Ranching" ? "your current animals" : "best crop in every plot you own" };
+      if (tot > 0) return { perHr: tot, how: skill === "Ranching" ? "your current animals" : "best crop you can get seeds for in every plot" };
     } else {
       const b = bestRow(skill, () => true, (r) => r.xpPerHr);
       if (b) return { perHr: b.v, how: rowHow(b), matRow: b.r.id, matSkill: skill };
@@ -442,7 +458,7 @@ function guildModel(O, components, models, combat, skills, levelOf, XP_TABLE, op
         const pick = (skl, pred, val, verb) => {
           const b = bestRow(skl, pred, val);
           if (noMats(b)) return { why: "needs " + b.r.inputs.map((i) => itemName(i.Item)).join(" + ") + " (none in your bank)" };
-          return b ? { perHr: b.v, how: rowHow(b), row: b.r.id, rowSkill: skl } : { why: bySkill[skl] ? lockedWhy(skl, pred) || "nothing unlocked that counts" : "no model for " + skl };
+          return b ? { perHr: b.v, how: rowHow(b), row: b.r.id, rowSkill: skl, rowFrac: fracOf(skl, pred, val, b.v) } : { why: bySkill[skl] ? lockedWhy(skl, pred) || "nothing unlocked that counts" : "no model for " + skl };
         };
         if (type === "WoodcuttingCutTree" || type === "MiningMineRock" || type === "FishingFishRecipe") {
           const s2 = { WoodcuttingCutTree: "Woodcutting", MiningMineRock: "Mining", FishingFishRecipe: "Fishing" }[type];
@@ -475,7 +491,8 @@ function guildModel(O, components, models, combat, skills, levelOf, XP_TABLE, op
           rate = pick(sk, recipeFilter(D), units);
         } else if (type === "ArtisanCreateRecipeGoalCategory") {
           what = "Make " + short(D.GoalCategory).replace(sk, "").replace(/([a-z])([A-Z])/g, "$1 $2");
-          rate = pick(sk, (r) => (r.goalCategories || []).includes(D.GoalCategory), (r) => r.perHr);
+          // every item made counts, not every craft: one craft can give 3 runes (ActiveCreateRecipeGoalCategoryGoal.GetProgress)
+          rate = pick(sk, (r) => (r.goalCategories || []).includes(D.GoalCategory), (r) => r.perHr * (sum(r.items) || 1));
         } else if (type === "HerbloreBrewPotionGroup" || type === "HerbloreBrewPotionCategory") {
           what = "Brew " + short(D.PotionGroup || D.Category).replace(/([a-z])([A-Z])/g, "$1 $2") + " (" + short(D.Potency) + ")";
           rate = pick("Herblore", (r) => (!D.Potency || r.potency === D.Potency) && (!D.PotionGroup || r.potionGroup === D.PotionGroup) && (!D.Category || r.category === D.Category), (r) => r.perHr * (sum(r.items) || 1));
@@ -564,7 +581,8 @@ function guildModel(O, components, models, combat, skills, levelOf, XP_TABLE, op
           const uses = (r) => (r.inputs || []).filter((i) => !D.Item || i.Item === D.Item).reduce((a, i) => a + i.Quantity, 0);
           const usesHr = (r) => (r.perHr / (r.successRate || 1)) * uses(r);
           // some upgrades only keep items of one recipe category (Preparation I, II, IV, V): each recipe has its own chance
-          const keepOf = (r) => BON.chance(st, "PreservationChance", { skill: s2, Item: D.Item, Recipe: r.id, Category: r.category, Subcategory: r.subcategory });
+          const kk = s2 + "|" + D.Item, mem = keptBy.get(kk) || keptBy.set(kk, new Map()).get(kk); // every tier of the task asks the same
+          const keepOf = (r) => { let v = mem.get(r); if (v === undefined) mem.set(r, (v = chanceOf(st, "PreservationChance", { skill: s2, Item: D.Item, Recipe: r.id, Category: r.category, Subcategory: r.subcategory }))); return v; };
           const kept = bestRow(s2, (r) => uses(r) > 0, (r) => usesHr(r) * keepOf(r));
           const b = kept ? { r: kept.r, v: usesHr(kept.r) } : bestRow(s2, (r) => uses(r) > 0, usesHr);
           rate = !b ? { why: bySkill[s2] ? "nothing unlocked uses it" : "no model for " + s2 } : noMats(b) ? { why: "needs " + b.r.inputs.map((i) => itemName(i.Item)).join(" + ") + " (none in your bank)" } : chanceRate(st, "PreservationChance", { skill: s2, Item: D.Item, Recipe: b.r.id, Category: b.r.category, Subcategory: b.r.subcategory }, b.v, "make " + rowHow(b));

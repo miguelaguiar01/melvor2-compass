@@ -14,7 +14,7 @@ const { combatModel } = require("./combat");
 const { guildModel, decodeGuild, liveDone } = require("./guild");
 const { extraModels, bankItems, stockItems } = require("./skills2");
 const { autoEatShare, eatHeal, killRisk, safeHpLevel } = require("./danger");
-const { combatUse, makingHours } = require("./supply");
+const { combatUse, slayerFor, makingHours } = require("./supply");
 const { questModel } = require("./quests");
 const { track: trackSession, gained, watch, goldCheck, dropSpread, expectedRate } = require("./session");
 
@@ -459,6 +459,7 @@ function kickCombatPlan(c, BON, rows, again) {
     w.on("message", (m) => {
       if (w !== cpWorker) return; // stopped meanwhile: its answer is about another character or older data
       combatPlanS = m.ok ? { status: "ok", key: m.key, at: Date.now(), ...decorateCombatPlan(m.r) } : keepOk(combatPlanS, m.error, m.key);
+      if (m.ok) combatPlanS.slayer = slayerFor(combatPlanS.slayer, SET.skipped(settings)); // the page and the whole-game plan use the same Slayer route
       if (m.ok) combatPlanS.useSig = useOf(combatPlanS).sig; // which numbers a whole-game plan must be made with to match it
       state.combatPlan = combatPlanS;
       if (m.ok) kickMaster();
@@ -878,7 +879,7 @@ function setSettings(patch) {
   if (now.char !== old.char) lastMtime = null; // read the picked save now
   if (SET.planSig(now) !== SET.planSig(old)) { routes = { ...routes, key: null }; lastMtime = null; } // re-plan with them
   const sk = (s) => [...SET.skipped(s)].sort().join();
-  if (sk(now) !== sk(old) && combatPlanS.status === "ok") { combatPlanS.useSig = useOf(combatPlanS).sig; state.combatPlan = combatPlanS; kickMaster(); }
+  if (sk(now) !== sk(old) && combatPlanS.status === "ok") { combatPlanS.slayer = slayerFor(combatPlanS.slayer, SET.skipped(now)); combatPlanS.useSig = useOf(combatPlanS).sig; state.combatPlan = combatPlanS; kickMaster(); }
   if (now.app.lessCpu !== old.app.lessCpu) { applyCpu(); restartWorkers(); }
   try { hooks.onSettings?.(now, old); } catch (e) { noteErr("settings", e); }
   return now;

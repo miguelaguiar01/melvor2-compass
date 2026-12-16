@@ -167,6 +167,10 @@ function makingHours(O, models, extras) {
   for (const id of ids) { const h = unit(id, []); if (isFinite(h)) out[id] = h; }
   return out;
 }
+// the Slayer route that fits your settings: after the Melee route, or with today's levels when Melee is left out
+function slayerFor(sl, skip) {
+  return sl?.today && skip?.has("Melee") && sl.afterMelee ? { ...sl, ...sl.today, after: null, afterMelee: false, full: { route: sl.route, stuck: sl.stuck, after: sl.after } } : sl?.full && !skip?.has("Melee") ? { ...sl, ...sl.full, afterMelee: true, full: undefined } : sl;
+}
 // what master.js needs from a combat plan: per style its fight hours, what each step and guild stop uses, and the
 // combat XP the route gives. `sig` tells whether a whole-game plan was made with this combat plan's numbers.
 // skip: styles you left out of the plan (Settings); they and anything waiting on them are dropped
@@ -179,10 +183,11 @@ function combatUse(cp, skip) {
   }
   // Slayer (its tasks, with the gear the plan has by then) and Prayer, which counts on the prayers the other fights keep on
   const route = (style, steps, after) => { if (steps?.length) styles.push({ style, skills: [style], to: Math.max(...steps.map((s) => s.to)), hours: steps.reduce((a, s) => a + s.hours + (s.buy?.hours || 0), 0), hpXp: 0, after, steps: steps.map((s) => ({ uses: s.uses || [], stops: [] })) }); };
-  route("Slayer", cp?.slayer?.route, cp?.slayer?.after ? styles.filter((s) => s.style === "Melee").map((s) => s.style) : []); // after: no task is safe until some melee levels are in
+  const SL = slayerFor(cp?.slayer, skip); // planned with the levels and gear the Melee route ends on, so it comes after it
+  route("Slayer", SL?.route, SL?.afterMelee ? styles.filter((s) => s.style === "Melee").map((s) => s.style) : []);
   route("Prayer", cp?.prayer?.route?.steps, cp?.prayer?.along?.gained > 0 ? styles.filter((s) => s.style !== "Slayer").map((s) => s.style) : []);
   if (skip?.size) { styles = styles.filter((s) => !skip.has(s.style)); for (const s of styles) if (s.after) s.after = s.after.filter((x) => !skip.has(x)); }
   const sig = styles.map((s) => [s.style, s.hours.toFixed(3), s.steps.length, Math.round(s.steps.reduce((a, q) => a + [...q.uses, ...q.stops.flat()].reduce((b, u) => b + u.qty, 0), 0))].join(":")).join("|");
   return { sig, styles };
 }
-module.exports = { supplyPlanner, combatUse, makingHours };
+module.exports = { supplyPlanner, combatUse, slayerFor, makingHours };

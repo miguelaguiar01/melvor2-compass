@@ -1293,10 +1293,13 @@ function slayerPlan1(ctx, styles) {
     taskOut = { master: task.master, masterName: m?.name || task.master, enemy: task.enemy, name: enemyName(ctx, task.enemy), killsLeft: task.killsLeft, length: task.length, progress: task.progress, row: r ? { ...r, areaObj: undefined } : null, hoursLeft: r?.killsHr ? task.killsLeft / r.killsHr : null,
       others: (ctx.St.slayer?.tasks || []).filter((t) => t !== task).map((t) => ({ masterName: masters.find((x) => x.id === t.master)?.name || t.master, name: enemyName(ctx, t.enemy), progress: t.progress, length: t.length })) };
   }
-  // Slayer to 99: always on the best master open at that Slayer level (permits bought when a master needs one),
-  // with your combat levels and gear rising along the melee route at the same time
+  // Slayer to 99: always on the best master open at that Slayer level (permits bought when a master needs one). The
+  // whole-game plan puts it after the Melee route (combatUse), so its tasks are fought with the levels and gear that route
+  // ends on. `today` is the same walk with what you have now, for when Melee is left out of the plan (Settings)
   const mSteps = styles.Melee?.route?.steps || [];
-  const atT = (T) => { let st = null; for (const q of mSteps) if (q._T <= T) st = q; return st; };
+  const endM = mSteps.length ? (() => { const q = mSteps[mSteps.length - 1], lv = { ...q._L }; for (const s of mSteps) if (s.to > (lv[s.skill] || 1)) lv[s.skill] = s.to; if (q.hpTo > (lv.Hitpoints || 1)) lv.Hitpoints = q.hpTo; return { _L: lv, _setup: q._setup }; })() : null;
+  let melee = endM;
+  const atT = () => melee;
   const projRows = (mm, T) => {
     const st = atT(T); if (!st) return mm.rows;
     return mm.rows.map((r) => {
@@ -1304,39 +1307,48 @@ function slayerPlan1(ctx, styles) {
       return { ...r, killsHr: f.killsHr, safe: f.safe, foodLight: f.foodLight, makeHr: f.makeHr || 0, usesKill: f.killsHr > 0 ? usesFor(ctx, st._setup, f, 1 / f.killsHr) : [] };
     });
   };
-  const route = [];
-  let lvl = L.Slayer || 1, x = ctx.xp.Slayer || 0, T = 0;
-  const purse = { coins: ctx.wallet.slayerCoins || 0, blocked: {}, tasks: {}, permits: new Set() };
-  const marks = [...new Set([...masters.map((m) => m.level), ...areaList(ctx).flatMap((a) => (a.unlock || []).filter((r) => r.type === "Level" && r.skill === "Slayer").map((r) => r.level))])].sort((a, b) => a - b);
-  let after = null; // too weak for any task today: the melee step that has to be done first
-  while (lvl < 99 && route.length < 16) {
-    const to = Math.min(99, marks.find((l) => l > lvl) || 99);
-    const list = [];
-    for (const mm of masters) {
-      if (mm.level > lvl || !(mm.m.unlock || []).every((r) => r.type === "Level" && r.skill === "Slayer")) continue;
-      list.push(...ways({ ...mm, rows: projRows(mm, T) }, lvl, XP[to] - x, purse, T, XP[99] - x));
+  const walk = () => {
+    const route = [], slow = new Map(); // each master's enemies at the levels of this walk
+    const rowsOf = (mm) => { if (!slow.has(mm.id)) slow.set(mm.id, projRows(mm, 0)); return slow.get(mm.id); };
+    let lvl = L.Slayer || 1, x = ctx.xp.Slayer || 0, T = 0;
+    const purse = { coins: ctx.wallet.slayerCoins || 0, blocked: {}, tasks: {}, permits: new Set() };
+    const marks = [...new Set([...masters.map((m) => m.level), ...areaList(ctx).flatMap((a) => (a.unlock || []).filter((r) => r.type === "Level" && r.skill === "Slayer").map((r) => r.level))])].sort((a, b) => a - b);
+    while (lvl < 99 && route.length < 16) {
+      const to = Math.min(99, marks.find((l) => l > lvl) || 99);
+      const list = [];
+      for (const mm of masters) {
+        if (mm.level > lvl || !(mm.m.unlock || []).every((r) => r.type === "Level" && r.skill === "Slayer")) continue;
+        list.push(...ways({ ...mm, rows: rowsOf(mm) }, lvl, XP[to] - x, purse, T, XP[99] - x));
+      }
+      const best = bestWay(list, purse.coins);
+      if (!best) break; // no task you can do at these levels
+      const h = best.h, short1 = Math.max(0, -(purse.coins + best.coins));
+      purse.coins = Math.max(0, purse.coins + best.coins); purse.blocked[best.mm.id] = best.blocks; purse.tasks[best.mm.id] = (purse.tasks[best.mm.id] || 0) + best.tasks;
+      // what to clear and buy before this step, and what it costs
+      const buy = best.buy?.ids.length ? { gp: best.buy.gp, coins: best.buy.coins, hours: best.buy.hours, clears: best.buy.clears, permits: best.buy.ids.map(nice) } : null;
+      for (const id of best.buy?.ids || []) purse.permits.add(id);
+      best.r.permits = best.r.permits.map(nice);
+      const st = atT(T);
+      const last = route[route.length - 1];
+      if (last && !buy && last.master === best.mm.id && Math.abs(last.xpHr - best.r.xpHr) < 1 && last.permits.join() === best.r.permits.join() && last.blocks === best.blocks) { last.to = to; last.hours += h; last.coins += best.coins; last.short += short1; last.uses = addUses(last.uses, best.r.uses.map((u) => ({ id: u.id, qty: u.qty * h }))); }
+      else route.push({ from: lvl, to, uses: best.r.uses.map((u) => ({ id: u.id, qty: u.qty * h })), master: best.mm.id, masterName: best.mm.name, xpHr: best.r.xpHr, coinsHr: best.r.coinsHr, coins: best.coins, rerolls: best.rerolls, reroll: best.mm.reroll, blocks: best.blocks, heavy: best.heavy, short: short1, hours: h, buy, permits: best.r.permits, skip: best.mm.rows.filter((q) => !best.r.ok.some((o) => o.enemy === q.enemy)).map((q) => q.name), melee: st ? { Attack: st._L.Attack, Strength: st._L.Strength, Defence: st._L.Defence } : null });
+      lvl = to; x = XP[to]; T += h + (buy?.hours || 0);
     }
-    const best = bestWay(list, purse.coins);
-    if (!best) { // no task you can do yet: look again once the next melee step is done
-      const next = mSteps.find((q) => q._T > T && q.hours > 0); if (!next) break;
-      T = next._T; if (!route.length) after = { skill: next.skill, level: next.from, levels: { Attack: next._L.Attack, Strength: next._L.Strength, Defence: next._L.Defence } };
-      continue;
-    }
-    const h = best.h, short1 = Math.max(0, -(purse.coins + best.coins));
-    purse.coins = Math.max(0, purse.coins + best.coins); purse.blocked[best.mm.id] = best.blocks; purse.tasks[best.mm.id] = (purse.tasks[best.mm.id] || 0) + best.tasks;
-    // what to clear and buy before this step, and what it costs
-    const buy = best.buy?.ids.length ? { gp: best.buy.gp, coins: best.buy.coins, hours: best.buy.hours, clears: best.buy.clears, permits: best.buy.ids.map(nice) } : null;
-    for (const id of best.buy?.ids || []) purse.permits.add(id);
-    best.r.permits = best.r.permits.map(nice);
-    const st = atT(T);
-    const last = route[route.length - 1];
-    if (last && !buy && last.master === best.mm.id && Math.abs(last.xpHr - best.r.xpHr) < 1 && last.permits.join() === best.r.permits.join() && last.blocks === best.blocks) { last.to = to; last.hours += h; last.coins += best.coins; last.short += short1; last.uses = addUses(last.uses, best.r.uses.map((u) => ({ id: u.id, qty: u.qty * h }))); }
-    else route.push({ from: lvl, to, uses: best.r.uses.map((u) => ({ id: u.id, qty: u.qty * h })), master: best.mm.id, masterName: best.mm.name, xpHr: best.r.xpHr, coinsHr: best.r.coinsHr, coins: best.coins, rerolls: best.rerolls, reroll: best.mm.reroll, blocks: best.blocks, heavy: best.heavy, short: short1, hours: h, buy, permits: best.r.permits, skip: best.mm.rows.filter((q) => !best.r.ok.some((o) => o.enemy === q.enemy)).map((q) => q.name), melee: st ? { Attack: st._L.Attack, Strength: st._L.Strength, Defence: st._L.Defence } : null });
-    lvl = to; x = XP[to]; T += h + (buy?.hours || 0);
+    return { route, stuck: lvl >= 99 ? null : { level: lvl, why: route.length ? "no Slayer task above this level is safe with the gear you can make" : "every Slayer task hits too hard or eats too much food for now: train Attack, Strength and Defence first" } };
+  };
+  const main = walk(); melee = null;
+  const today = endM ? walk() : main;
+  // too weak for any task today: the melee step that has to be done first
+  let after = null;
+  if (endM && !today.route.length && main.route.length) for (const q of mSteps) {
+    if (!(q._T > 0) || !(q.hours > 0)) continue;
+    melee = q; const lv = L.Slayer || 1;
+    after = { skill: q.skill, level: q.from, levels: { Attack: q._L.Attack, Strength: q._L.Strength, Defence: q._L.Defence } };
+    if (masters.some((mm) => mm.level <= lv && rateAt({ ...mm, rows: projRows(mm, 0) }, lv, false, true).netHr > 0)) break;
   }
   for (const mm of masters) { delete mm.m; for (const r of mm.rows) { delete r.areaObj; delete r.usesKill; } }
-  const stuck = lvl >= 99 ? null : { level: lvl, why: route.length ? "no Slayer task above this level is safe with the gear you can make" : "every Slayer task hits too hard or eats too much food for now: train Attack, Strength and Defence first" };
-  return { task: taskOut, after: route.length ? after : null, stuck, masters, best: masters.find((m) => m.unlocked && m.id === route[0]?.master)?.id || usable[0]?.id || null, route, level: L.Slayer || 1, coins: ctx.wallet.slayerCoins };
+  const now1 = today.route[0] || main.route[0];
+  return { task: taskOut, after, stuck: main.stuck, afterMelee: !!endM, today, masters, best: masters.find((m) => m.unlocked && m.id === now1?.master)?.id || usable[0]?.id || null, route: main.route, level: L.Slayer || 1, coins: ctx.wallet.slayerCoins };
 }
 
 // ---- prayer ----
@@ -1805,7 +1817,7 @@ function guildFights(ctx, styles, prayer, slayer) {
     for (const p of Object.values(st.perSkill || {})) { const h = p?.fight?.xpHr?.Hitpoints || 0; if (h > 0 && (!xp.Hitpoints || h > xp.Hitpoints.xpHr)) xp.Hitpoints = { xpHr: h, how: "fight " + p.enemyName + " with " + style }; }
   }
   for (const [style, b] of Object.entries(prayer?.byStyle || {})) for (const r of b.rows || []) if (r.unlocked && r.prayerXpHr > 0 && (!xp.Prayer || r.prayerXpHr > xp.Prayer.xpHr)) xp.Prayer = { xpHr: r.prayerXpHr, how: "fight " + b.enemyName + " with " + style + " and " + r.name + " on" };
-  const sr = (slayer?.route || [])[0];
+  const sr = (slayer?.today?.route || slayer?.route || [])[0]; // the Guild page is about today, the route about after Melee
   if (sr?.xpHr > 0) xp.Slayer = { xpHr: sr.xpHr, how: "Slayer tasks from " + sr.masterName };
   const spawn = CM.spawnInterval(0, 0) / 1000;
   return { rows, dungeons, drops, xp, spawnSec: spawn, questRows };

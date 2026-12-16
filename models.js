@@ -44,7 +44,7 @@ function stats(comp) {
 // ranks), plus optional extra bonuses you don't own yet (used to value upgrades).
 function statsFor(BON, skill, ctx, extra = []) {
   const c = { skill, ...ctx };
-  return (type, name) => BON.chance(type, name, c) + extra.filter((b) => b.type === type && b.name === name && BON.applies(b, type, name, c)).reduce((a, b) => a + b.value, 0);
+  return (type, name) => { let x = 0; for (let i = 0; i < extra.length; i++) { const b = extra[i]; if (b.name === name && b.type === type && BON.applies(b, type, name, c)) x += b.value; } return BON.chance(type, name, c) + x; };
 }
 
 // Unlocked = level met and, when other requirements exist (quests, agility courses, tools), you've done it before.

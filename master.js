@@ -10,7 +10,7 @@ const { supplyPlanner } = require("./supply");
 const { stockItems } = require("./skills2");
 const { wallet } = require("./upgrades");
 const { combatState, quiver } = require("./combatstate");
-const { autoEatShare, safeHpLevel } = require("./danger");
+const { autoEatShare, eatHeal, safeHpLevel } = require("./danger");
 
 const SKILLS = ["Woodcutting", "Fishing", "Mining", "Astrology", "Smithing", "Crafting", "Fletching", "Runecrafting", "Beastcrafting", "Cooking", "Herblore", "Firemaking", "Thieving", "Agility", "Hunting", "Farming", "Ranching"];
 const PASSIVE = new Set(["Farming", "Ranching"]);
@@ -22,11 +22,11 @@ const segsOut = (segs) => (segs || []).map((sg) => ({
   gather: (sg.gather || []).map((g) => ({ id: g.id, item: g.item, how: g.how, qty: g.qty, h: g.h, plots: !!g.plots, risk: g.risk || null, gp: g.gp || 0 })),
   // what the step uses up in all, so the page can count your bank against it
   use: (sg.use || []).map((u) => ({ id: u.id, need: Math.ceil(u.need) })),
-  buys: (sg.buys || []).map((b) => ({ id: b.id, name: b.name, gp: b.gp, hours: b.hours, mats: (b.mats || []).map((m) => ({ item: m.item, qty: m.qty })) })),
+  buys: (sg.buys || []).map((b) => ({ id: b.id, name: b.name, gp: b.gp, hours: b.hours, guild: b.guild, mats: (b.mats || []).map((m) => ({ item: m.item, qty: m.qty })) })),
   ranks: (sg.ranks || []).map((r) => ({ id: r.id, name: r.name })),
   unlocks: (sg.unlocks || []).map((u) => ({ name: u.name, by: u.by, qty: u.qty, item: u.item, hours: u.hours, key: u.key,
     // what it uses up (a chest key's lockpicks), and for a key how to tell from your bank that you have it
-    use: u.use?.length ? u.use.map((x) => ({ id: x.id, item: x.item, need: Math.ceil(x.need), gather: x.gather || 0, how: x.how })) : undefined, id: u.id, keyItem: u.keyItem, gh: u.gh || undefined })),
+    use: u.use?.length ? u.use.map((x) => ({ id: x.id, item: x.item, need: Math.ceil(x.need), gather: x.gather || 0, how: x.how })) : undefined, id: u.id, keyItem: u.keyItem, gh: u.gh || undefined, along: u.along })),
   // a guild task's own materials (the whole amount): the Plan counts your bank against them, like the route page
   tasks: (sg.tasks || []).map((t) => ({ task: t.task, what: t.what, points: t.points, mode: t.mode, hours: t.hours, how: t.how, note: t.note, mats: t.mats || null, use: t.use?.length ? t.use.map((u) => ({ id: u.id, item: u.item, need: Math.ceil(u.need) })) : undefined, wait: t.wait || null, waitH: t.waitH || 0, ahead: t.ahead || 0, risk: t.risk || null, have: t.have, need: t.need, type: t.type, level: t.level })),
 }));
@@ -44,9 +44,11 @@ function masterPlan({ game, components, guildRanks, xpTable, levelOf, bestGpHr, 
   // one bank and one wallet for the whole plan: what a step uses is gone for the steps after it
   const bag = { pool: stockItems(components), coins: wallet(components), produced: {} };
   const keepLeft = (left) => { if (!left) return; for (const k of Object.keys(bag.pool)) delete bag.pool[k]; Object.assign(bag.pool, left.pool); bag.coins = left.coins; bag.produced = left.produced; };
+  // how hard a hit you can take today (routes.js deadlyNow)
+  const BON0 = build().BON, now = { maxHp: 10 * levelOf(xpOf("Hitpoints")), share: autoEatShare(O, BON0), heal: eatHeal(O, BON0, components, "Thieving") };
   const runOne = (sk) => {
     const { BON, models, extras } = build();
-    const r = routePlan({ O, components: comps, BON, models, extras, levelOf, XP_TABLE: xpTable, bestGpHr, combat, skills: skillsList(), only: sk, noFast: true, to99First: true, doneTasks, preProgress, bag, plan });
+    const r = routePlan({ now, O, components: comps, BON, models, extras, levelOf, XP_TABLE: xpTable, bestGpHr, combat, skills: skillsList(), only: sk, noFast: true, to99First: true, doneTasks, preProgress, bag, plan });
     return r.routes[sk];
   };
   // Farming and Ranching train in the background: by now they've reached this level (their own route says when)

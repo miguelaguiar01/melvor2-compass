@@ -927,3 +927,78 @@ test("guild tasks that ask for a different fight are never shown as tiers of one
     if (seen.has(k)) assert.equal(w, seen.get(k), t.what); else seen.set(k, w);
   }
 });
+
+// ---- routes: what the game counts, and what's worth buying (0.3.8) ----
+test("making runes counts every rune, and any item of the group moves its task", async () => {
+  const { env } = await atLevels({ Runecrafting: 70 }), { guildModel } = require(path.join(ROOT, "guild")), O = env.O;
+  const ms = [...env.models, ...env.extras], rc = ms.find((m) => m.skill === "Runecrafting");
+  const t = O.MasteryGuildTask.find((x) => x.Goal?.Data?.GoalCategory === "MelvorBase:RunecraftingRunes");
+  const sum = (o) => Object.values(o || {}).reduce((a, b) => a + b, 0), runes = rc.rows.filter((r) => r.unlocked && (r.goalCategories || []).includes("MelvorBase:RunecraftingRunes"));
+  // three runes a craft instead of one
+  for (const r of runes) for (const k of Object.keys(r.items)) r.items[k] = 3;
+  const g = guildModel(O, env.components, ms, null, env.skills, env.levelOf, env.XP_TABLE, { only: "Runecrafting", ignoreMats: true, BON: env.BON }).rows.find((x) => x.task === t.Id);
+  assert.ok(g, "the task is live on the fixture");
+  assert.ok(Math.abs(g.rateHr - Math.max(...runes.map((r) => r.perHr * sum(r.items)))) < 1e-6, "runes an hour, not crafts an hour: " + g.rateHr);
+  assert.ok(Object.keys(g.rowFrac || {}).length === runes.length, "every rune counts for it");
+});
+
+test("after 99 a route buys a better instant-cut chance when the hours it saves are worth it", async () => {
+  const all = {}; for (const k of ["Woodcutting", "Crafting", "Hunting", "Mining", "Smithing", "Farming", "Ranching", "Firemaking", "Thieving", "Fletching"]) all[k] = 99;
+  const { env } = await atLevels(all), { routePlan } = require(path.join(ROOT, "routes"));
+  const R = routePlan({ ...env, bestGpHr: 100000, only: "Woodcutting", noFast: true }).routes.Woodcutting;
+  const buys = R.segments.flatMap((s) => s.buys).map((b) => b.id), cut = R.segments.flatMap((s) => s.tasks).filter((x) => /^Instantly cut/.test(x.what));
+  if (cut.some((x) => x.hours > 1)) assert.ok(buys.includes("ReinforcedAxeBinding"), "the purchase the tasks count on is a step of its own: " + buys.join(", "));
+  assert.ok(buys.includes("BolsteredAxeBinding"), "and the next one too: it halves the rest: " + buys.join(", "));
+  const none = routePlan({ ...env, bestGpHr: null, only: "Woodcutting", noFast: true }).routes.Woodcutting;
+  if (!none.segments.flatMap((s) => s.buys).some((b) => b.id === "ReinforcedAxeBinding")) assert.ok(none.outside.some((x) => /^needs .* from the shop/.test(x.why)), "without the gold it says what's missing");
+});
+
+test("Herblore unlocks a better potion when it's quicker with its herbs counted", async () => {
+  const { env } = await atLevels({ Herblore: 60, Thieving: 80, Farming: 80 }), { routePlan } = require(path.join(ROOT, "routes"));
+  const R = routePlan({ ...env, bestGpHr: 50000, only: "Herblore", noFast: true }).routes.Herblore;
+  assert.ok(R.segments.filter((s) => s.from < 99).flatMap((s) => s.unlocks).length > 0, "something is unlocked by making before 99");
+});
+
+test("Slayer is planned after Melee, or with today's levels when Melee is left out", () => {
+  const { combatUse, slayerFor } = require(path.join(ROOT, "supply"));
+  const step = (to, hours) => ({ from: 1, to, hours, uses: [] });
+  const sl = { route: [step(99, 100)], stuck: null, after: null, afterMelee: true, today: { route: [step(99, 300)], stuck: null } };
+  const cp = { styles: { Melee: { skills: ["Attack"], route: { totalHours: 50, steps: [{ hours: 50 }] } } }, slayer: sl };
+  const a = combatUse(cp).styles.find((x) => x.style === "Slayer"), b = combatUse(cp, new Set(["Melee"])).styles.find((x) => x.style === "Slayer");
+  assert.deepEqual([a.hours, a.after], [100, ["Melee"]]); assert.deepEqual([b.hours, b.after], [300, []]);
+  const off = slayerFor(sl, new Set(["Melee"])), on = slayerFor(off, new Set());
+  assert.equal(off.route[0].hours, 300); assert.equal(on.route[0].hours, 100); assert.equal(on.afterMelee, true);
+});
+
+test("Farming only counts crops whose seeds you have or can get", async () => {
+  const { env } = await atLevels({ Farming: 48 }), { routePlan } = require(path.join(ROOT, "routes")), { guildModel } = require(path.join(ROOT, "guild"));
+  const F = env.extras.find((m) => m.skill === "Farming") || env.models.find((m) => m.skill === "Farming"), per = {};
+  for (const r of F.rows) if (r.unlocked && r.xpPerHr > (per[r.category] || 0)) per[r.category] = r.xpPerHr;
+  const top = Object.values(per).reduce((a, b) => a + b, 0), reed = F.rows.find((r) => r.id === "Nightreed");
+  assert.ok(reed?.unlocked && per[reed.category] === reed.xpPerHr, "Nightreed is the best allotment crop at 48");
+  const R = routePlan({ ...env, bestGpHr: 50000, only: "Farming", noFast: true }).routes.Farming;
+  assert.ok(!R.error, R.error); assert.ok(R.segments[0].effMin < top - 1, `no seeds for it, so the rate is lower: ${R.segments[0].effMin} of ${top}`);
+  assert.ok(R.seedHours > 0 && !R.segments.some((s) => s.gather.some((g) => /Nightreed/.test(g.item))), "the seeds it does need are listed with their hours");
+});
+
+test("lockpicks come from the target that also trains you, and its key half drops on the way", async () => {
+  const { env } = await atLevels({ Thieving: 58 }), { routePlan } = require(path.join(ROOT, "routes"));
+  const rows = rowsOf(env, "Thieving"), at = (n) => rows.find((r) => r.name === n), lp = (r) => r.perHr * r.items["MelvorBase:Lockpick"];
+  assert.ok(lp(at("Thug")) > lp(at("Thug Chief")) && at("Thug Chief").xpPerHr > 1.2 * at("Thug").xpPerHr, "the Thug is a little quicker for lockpicks, the Chief far better for XP");
+  const R = routePlan({ ...env, bestGpHr: null, only: "Thieving", noFast: true }).routes.Thieving;
+  const u = R.segments.flatMap((s) => s.unlocks).filter((x) => x.keyItem === "MelvorBase:ThugChestKey"), b = u.find((x) => /HalfB/.test(x.id)), a = u.find((x) => /HalfA/.test(x.id));
+  assert.ok(a && b, "both halves are planned");
+  assert.equal(b.use[0].how, "Thieving: Thug Chief");
+  assert.ok(a.along && a.hours === 0, "the Chief drops the other half meanwhile");
+});
+
+test("the whole-game plan never picks a target just for its XP when it can kill you today", async () => {
+  // levels the plan has by the time it gets to Thieving, where every target is safe
+  const { env } = await atLevels({ Thieving: 59, Hitpoints: 99, Agility: 99, Astrology: 99 }), { routePlan } = require(path.join(ROOT, "routes"));
+  const { autoEatShare, eatHeal, killRisk } = require(path.join(ROOT, "danger")), rows = rowsOf(env, "Thieving"), bl = rows.find((r) => r.name === "Bandit Leader");
+  const now = { maxHp: 510, share: 0.25, heal: null };
+  assert.ok(killRisk({ maxHit: bl.maxHit, hitsHr: bl.hitsHr, ...now }), "the Bandit Leader can kill you at 510 HP");
+  const from = (o) => routePlan({ ...env, bestGpHr: null, only: "Thieving", noFast: true, plan: { shop: false, careful: true, keepGold: 0 }, ...o }).routes.Thieving.segments.filter((s) => s.from < 99).flatMap((s) => s.unlocks).flatMap((u) => u.use || []).map((x) => x.how);
+  const hows = from({ now });
+  assert.ok(hows.length && !hows.includes("Thieving: Bandit Leader"), hows.join(", "));
+});

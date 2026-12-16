@@ -1055,6 +1055,13 @@ test("routes: an upgrade that only opens the next tier is bought with it, in ord
   for (const b of R.segments.flatMap((s) => s.buys)) { for (const q of O.ShopPurchase.find((x) => x.Id === b.id).Requirements || []) if (id(q.Type) === "ShopPurchase" && own.has(id(q.Data.ShopPurchase))) assert.ok(seen.includes(id(q.Data.ShopPurchase)), b.name + " before its earlier tier"); seen.push(b.id); }
 });
 
+test("upgrades: a locked one lists the tiers to buy first, in order", async () => {
+  const { O, c, env } = await ctxOf(), { upgradePlan } = require(path.join(ROOT, "upgrades"));
+  const U = upgradePlan({ O, components: c, BON: env.BON, models: env.models, extras: env.extras, levelOf: env.levelOf, gpBoard: [], bestGpHr: 50000 });
+  const list = Object.values(U.bySkill).flat().filter((u) => u?.chain?.length > 1); assert.ok(list.length, "an upgrade with an earlier tier");
+  for (const u of list) { assert.deepEqual(u.tiers.map((t) => t.name), u.chain); assert.equal(typeof u.firstReady, "boolean"); }
+});
+
 test("combat: losing a little more health never makes a fight look many times worse", async () => {
   const { score } = require(path.join(ROOT, "combatplan")), f = (load) => ({ xpHr: { Strength: 30000 }, dmgHr: load * 12 * 600, maxHp: 600, safe: true });
   const at = (x) => score(f(x), "Strength"); assert.ok(at(0.99) / at(1.01) < 1.02); assert.ok(at(0.5) > at(1) && at(1) > at(3));

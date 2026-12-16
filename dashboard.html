@@ -1805,8 +1805,7 @@ function ovParts() {
       <div class="grow"><div class="t">${esc(x.name)} ${i === 0 ? '<span class="chip good">Best GP/hr</span>' : ""}</div><div class="d">${esc(x.skill)}${x.cost ? " · uses " + cpt(x.cost) + " GP/hr of materials" : ""}${x.supplyHr != null ? " · bank lasts " + (x.supplyHr >= 24 ? "24h+" : dur(x.supplyHr * 3600e3)) : ""}${x.combat ? " · needs food for " + cpt(x.hpHr) + " HP/hr" : ""}</div></div>
       <div class="r"><div class="big">${cpt(x.net)}</div><div class="tiny">GP/hr</div></div></a>`).join("") || '<div class="sub">No GP rates yet.</div>'}</div>
     ${top && !overnight(top) ? `<div class="verdict" style="margin-top:8px">If you stock up first: <b>${esc(top.name)}</b> (${esc(top.skill)}) would make <b>${cpt(top.net)} GP/hr</b> after materials. It needs ${esc(andList(top.needs || []))}. Your bank has ${top.supplyHr > 0 ? "enough for " + dur(top.supplyHr * 3600e3) : "none"}.</div>` : ""}</div>`;
-  const AG = S.agility, agKey = AG && AG.scenarios ? (agiOpts().swift ? "swift" : "light") + "-" + agiOpts().goal + (agiOpts().stew ? "-stew" : "") : null;
-  const agSc = agKey && (AG.scenarios.find((s) => s.key === agKey) || AG.scenarios[0]);
+  const AG = S.agility, agSc = AG?.scenarios ? agiScen() : null;
   const agRows = agSc ? agiGroup(agSc.steps) : [];
   const agFirst = agRows.find((r) => !r.buy);
   const agCard = `<div class="card pad"><div class="card-h"><h2>Agility route</h2><a class="more" href="#/routes/Agility">Full route</a></div>
@@ -1819,7 +1818,7 @@ function ovParts() {
     <div class="sub" style="margin:-6px 0 8px">Speed gained per hour it takes to afford, from your gold, bank and gear right now.</div>
     <div class="list">${upList.map(({ free, e, u }) => free
       ? `<a class="li" href="#/upgrades">${img(e.icon || e.skillIcon)}<div class="grow"><div class="t">Equip ${esc(e.name)} <span class="chip good">Free</span></div><div class="d">${esc(e.skill)} · it's in your bank</div></div><div class="r"><div class="big">${upPct(e.xpGain || e.gpGain)}</div><div class="tiny">${e.xpGain > 1e-4 ? "XP/hr" : "GP/hr"}</div></div></a>`
-      : `<a class="li" href="#/upgrades">${img(u.skillIcon)}<div class="grow"><div class="t">${esc(u.name)} ${u.ready ? '<span class="chip good">Buy now</span>' : ""}</div><div class="d">${esc(u.skill)} · ${u.ready ? "you can afford it" : "about " + dur(u.hours * 3600e3) + " to afford"}</div></div><div class="r"><div class="big">${upBig(u)}</div><div class="tiny">${u.xpGain > 1e-4 ? "XP/hr" : "GP/hr"}</div></div></a>`).join("") || `<div class="sub">${S.upgrades?.error ? "Planner error" : "Nothing worth buying right now."}</div>`}</div></div>`;
+      : `<a class="li" href="#/upgrades">${img(u.skillIcon)}<div class="grow"><div class="t">${esc(upName(u))} ${u.ready ? '<span class="chip good">Buy now</span>' : ""}</div><div class="d">${esc(u.skill)} · ${u.ready ? "you can afford it" : "about " + dur(u.hours * 3600e3) + " to afford"}</div></div><div class="r"><div class="big">${upBig(u)}</div><div class="tiny">${u.xpGain > 1e-4 ? "XP/hr" : "GP/hr"}</div></div></a>`).join("") || `<div class="sub">${S.upgrades?.error ? "Planner error" : "Nothing worth buying right now."}</div>`}</div></div>`;
   const total = S.skills.reduce((a, k) => a + Math.min(k.level, 99), 0);
   const gp = g ?g.summary.reduce((a, x) => a + x.earned, 0) : null, gt = g ? g.summary.reduce((a, x) => a + x.total, 0) : null;
   const tiles = `<div class="grid tiles">
@@ -1937,7 +1936,7 @@ function skHead(name) {
   const L = levelInfo(k), g = rankOf(name), R = S.routes?.routes?.[name], routed = R && !R.error && R.hoursTo99 != null;
   const b = bestFor(name), rate = b && !b.passive ? b.xpPerHr : L.rate;
   // Agility: the course planner's time (exact obstacle simulation), the one its page shows
-  const AGs = name === "Agility" ? S.agility?.scenarios?.find((x) => x.key === (agiOpts().swift ? "swift" : "light") + "-" + agiOpts().goal + (agiOpts().stew ? "-stew" : "")) || S.agility?.scenarios?.[0] : null;
+  const AGs = name === "Agility" ? agiScen() || S.agility?.scenarios?.[0] : null;
   const to99 = k.level >= 99 ? "Done" : AGs?.hours ? rtH(AGs.hours) : routed ? rtH(R.hoursTo99) : rate ? rtH(((S.xpTable[99] || 0) - k.xp) / rate) : "–";
   return `<div class="ph sk-ph"><div class="sk-id">${img(k.icon, "ic xl")}<div class="grow"><h1>${esc(name)} <span class="sk-lv">level ${L.lv}</span>${S.activity?.skill === name ? ` <span class="tag doing">Training now</span>` : ""}</h1>
     <div class="sk-bar"><div class="bar"><i style="width:${pct(L.frac)}"></i></div><span class="tiny num">${L.lv >= 120 ? "Max level" : `${cpt(L.toNext)} XP to ${L.lv + 1}`}</span></div></div></div>
@@ -4165,7 +4164,7 @@ function barRows(rows, max) {
   return `<div class="hbars">${rows.map((r) => `<div class="row${r.dim ? " dim" : ""}" ${r.title ? `title="${esc(r.title)}"` : ""}><div class="lab">${r.icon !== undefined ? img(r.icon, "ic s") : ""}<span class="nm">${esc(r.name)}</span>${r.tag || ""}</div>${hb((r.val || 0) / max, r.cls || "")}<div class="val">${r.valTxt ?? fmt(r.val)}</div>${r.note ? `<div class="note">${r.note}</div>` : ""}</div>`).join("")}</div>`;
 }
 const howBox = (k, text) => `<details class="fold" data-k="${k}" style="margin-top:24px"><summary>How this is worked out</summary><div class="fold-b sub">${esc(text)}</div></details>`;
-const shopBox = (k, list, title) => (list || []).length ? `<details class="fold" data-k="${k}" style="margin-top:24px"><summary>${esc(title)}<span class="tiny">${list.length}</span></summary><div class="fold-b"><div class="list">${list.map((u) => `<div class="li"><div class="grow"><div class="t">${esc(u.name)} ${upStatus(u)}</div><div class="d">${esc([u.effects.map(effLabel).join(", "), u.what].filter(Boolean).join(" · "))}</div>${u.gp || u.mats?.length || u.otherCur?.length ? `<div class="d upcost">Cost: ${upCost(u)}</div>` : ""}</div><div class="r"><div class="big">${u.valued ? upBig(u) : "–"}</div><div class="tiny">${u.valued ? upUnit(u) : "not rated"}</div></div></div>`).join("")}</div></div></details>` : "";
+const shopBox = (k, list, title) => (list || []).length ? `<details class="fold" data-k="${k}" style="margin-top:24px"><summary>${esc(title)}<span class="tiny">${list.length}</span></summary><div class="fold-b"><div class="list">${list.map((u) => `<div class="li"><div class="grow"><div class="t">${esc(upName(u))} ${upStatus(u)}</div><div class="d">${esc([u.effects.map(effLabel).join(", "), u.what].filter(Boolean).join(" · "))}</div>${u.gp || u.mats?.length || u.otherCur?.length ? `<div class="d upcost">Cost: ${upCost(u)}</div>` : ""}</div><div class="r"><div class="big">${u.valued ? upBig(u) : "–"}</div><div class="tiny">${u.valued ? upUnit(u) : "not rated"}</div></div></div>`).join("")}</div></div></details>` : "";
 
 function viewFarming() {
   const F = S.farm;
@@ -4690,7 +4689,7 @@ function viewRoutes(sel) {
   if (RT.status === "error") return title + `<div class="card pad err">The route planner hit an error: ${esc(RT.error)}</div>`;
   const all = Object.values(RT.routes);
   if (!sel || !RT.routes[sel]) {
-    const AGs = S.agility?.scenarios?.find((x) => x.key === (agiOpts().swift ? "swift" : "light") + "-" + agiOpts().goal + (agiOpts().stew ? "-stew" : "")) || S.agility?.scenarios?.[0];
+    const AGs = agiScen() || S.agility?.scenarios?.[0];
     if (AGs && RT.routes.Agility && !RT.routes.Agility.error) RT.routes.Agility = { ...RT.routes.Agility, hoursTo99: AGs.hours, agiNote: "99 + techniques 40" };
     const ok = all.map((r) => RT.routes[r.skill] || r).filter((r) => !r.error).sort((a, b) => (a.level >= 99) - (b.level >= 99) || (a.hoursTo99 ?? 1e12) - (b.hoursTo99 ?? 1e12));
     return title + `<div class="grid g4">${ok.map((r) => `<a class="card skill" href="#/routes/${encodeURIComponent(r.skill)}">
@@ -4759,9 +4758,11 @@ const STAT_NAMES = {
 function effLabel(e) {
   if (e.stat === "DisableAreaEffect") return "turns off the area's effect";
   const nm = STAT_NAMES[e.stat] || e.stat.replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase();
-  const v = /Interval$/.test(e.stat) && /^Flat/.test(e.stat) ? (e.value > 0 ? "+" : "−") + Math.abs(e.value / 1000) + "s" : /^(Percent|.*Chance$)/.test(e.stat) || e.stat === "FlatFishChance" ? (e.value > 0 ? "+" : "−") + Math.abs(e.value * 100).toFixed(Math.abs(e.value) < 0.01 ? 2 : 0) + "%" : (e.value > 0 ? "+" : "") + e.value;
+  const v = /Interval$/.test(e.stat) && /^Flat/.test(e.stat) ? (e.value > 0 ? "+" : "−") + Math.abs(e.value / 1000) + "s" : /^(Percent|.*Chance$)/.test(e.stat) || e.stat === "FlatFishChance" ? (e.value > 0 ? "+" : "−") + +Math.abs(e.value * 100).toFixed(2) + "%" : (e.value > 0 ? "+" : "") + e.value;
   return v + " " + nm + (e.where ? " (" + e.where.replace(/([a-z])([A-Z])/g, "$1 $2") + ")" : "");
 }
+// a purchase that stays locked until you own the one before it is named in buying order
+const upName = (u) => (u.tiers?.length > 1 ? u.chain.join(", then ") : u.name);
 function upCost(u) {
   const parts = [];
   if (u.gp) parts.push(`<span class="${u.gpShort ? "warn-ink" : ""}">${cpt(u.gp)} GP</span>`);
@@ -4772,15 +4773,19 @@ function upCost(u) {
 function upFarm(u) {
   const lines = [];
   if (u.gpShort) lines.push(u.gpHours == null ? `<li>Make <b>${cpt(u.gpShort)} GP</b> more: nothing you can do yet earns GP, so this can't be timed.</li>` : `<li>Make <b>${cpt(u.gpShort)} GP</b> more: about ${dur(u.gpHours * 3600e3)} at your best overnight GP/hr (${cpt(S.upgrades.bestGpHr)}).</li>`);
-  for (const m of u.mats) if (m.missing) {
+  const got = (m) => m.steps.map((s) => { const [sk, act] = String(s.how || "").split(": "); return `<li>${img(s.icon, "ic s")} ${s.how ? `${esc(sk)}: <b>${fmt(s.qty)} ${esc(s.name)}</b>${act && act !== s.name ? ` (${esc(act)})` : ""} · ${dur((s.hours || 0) * 3600e3)}` : `<b>${fmt(s.qty)} ${esc(s.name)}</b>: no way to get it yet`}</li>`; });
+  // tiers: what each one needs, then buying it, because the next stays locked until you own it
+  if (u.tiers?.length > 1) for (const t of u.tiers) { for (const m of t.mats) if (m.have < m.need) lines.push(...got(m)); lines.push(`<li>${img(u.skillIcon, "ic s")} Buy <b>${esc(t.name)}</b>${t.gp ? ` · ${cpt(t.gp)} GP` : ""}</li>`); }
+  else for (const m of u.mats) if (m.missing) {
     if (m.hours == null) { lines.push(`<li>${esc(m.name)}: you're short ${fmt(m.missing)} and can't make it yet.</li>`); continue; }
-    lines.push(...m.steps.map((s) => { const [sk, act] = String(s.how || "").split(": "); return `<li>${img(s.icon, "ic s")} ${s.how ? `${esc(sk)}: <b>${fmt(s.qty)} ${esc(s.name)}</b>${act && act !== s.name ? ` (${esc(act)})` : ""} · ${dur((s.hours || 0) * 3600e3)}` : `<b>${fmt(s.qty)} ${esc(s.name)}</b>: no way to get it yet`}</li>`; }));
+    lines.push(...got(m));
   }
   return lines.length ? `<ol class="farm">${lines.join("")}</ol>` : `<div class="sub">You have everything: buy it in the shop.</div>`;
 }
 function upStatus(u) {
   if (u.blockers.length) return `<span class="chip">Needs ${esc(u.blockers.join(", "))}</span>`;
   if (u.ready) return `<span class="chip good">Buy now</span>`;
+  if (u.firstReady) return `<span class="chip good">Buy ${esc(u.chain[0])} now</span>`;
   if (u.cantMake?.length) return `<span class="chip lock">Can't get ${esc(u.cantMake.join(", "))} yet</span>`;
   if (u.hours == null) return `<span class="chip lock">Can't afford yet</span>`;
   return `<span class="chip warn">${dur(Math.max(60e3, u.hours * 3600e3))} to afford</span>`;
@@ -4794,10 +4799,10 @@ function viewUpgrades() {
     st("Your gold", cpt(U.gold), "from your save") + st("Best overnight", U.bestGpHr > 0 ? cpt(U.bestGpHr) : "–", U.bestGpHr > 0 ? "GP/hr, prices gold you're short of" : "nothing earns GP yet") + Object.entries(U.wallet).filter(([k]) => k !== "Gold Pieces").map(([k, v]) => st(k, fmt(v), "in your wallet")).join(""));
   const top = U.best[0];
   const hero = top ? doNow(`<div class="nc-body" style="padding:14px 0 6px">
-      <div class="nc-main">${img(top.skillIcon, "ic")}<div class="grow"><div class="nc-title">Buy ${esc(top.name)}</div><div class="sub">${esc(top.skill)} · ${esc(top.effects.map(effLabel).join(", "))}${top.chain.length > 1 ? " · buys " + esc(top.chain.join(" then ")) : ""}</div></div><div class="nc-time">${upStatus(top)}</div></div>
+      <div class="nc-main">${img(top.skillIcon, "ic")}<div class="grow"><div class="nc-title">Buy ${esc(upName(top))}</div><div class="sub">${esc(top.skill)} · ${esc(top.effects.map(effLabel).join(", "))}</div></div><div class="nc-time">${upStatus(top)}</div></div>
       <div class="nc-stats">${st(top.skill + " XP/hr", upPct(top.xpGain), `${cpt(top.xpBefore)} → ${cpt(top.xpAfter)}${top.bestAfter ? " on " + top.bestAfter : ""}`)}${top.gpGain > 0.0005 && top.gpAfter > 0 ? st("Best GP/hr", upPct(top.gpGain), `${cpt(top.gpBefore)} → ${cpt(top.gpAfter)}`) : ""}</div>
       <div class="sub">Cost: ${upCost(top)}</div>
-      ${top.ready ? "" : `<div><div class="nc-h4">How to get it</div>${upFarm(top)}</div>`}</div>`, { right: `<span class="tiny">best next upgrade</span>` })
+      ${top.ready && !top.tiers ? "" : `<div><div class="nc-h4">${top.tiers ? "In this order" : "How to get it"}</div>${upFarm(top)}</div>`}</div>`, { right: `<span class="tiny">best next upgrade</span>` })
     : note("info", "No upgrade would speed up anything you do right now.");
     const free = U.equipFree.length ? `<div class="sec"><div class="sec-h"><div><h2>Free: gear in your bank you could equip</h2><div class="sub">Already yours. Equipping swaps out what's in that slot now.</div></div></div>
     <div class="card scroll"><table><thead><tr><th class="l">Item</th><th class="l">Skill</th><th class="l">Replaces</th><th>XP/hr</th><th>GP/hr</th><th class="l">Effect</th></tr></thead><tbody>
@@ -4833,8 +4838,8 @@ function viewUpgrades() {
     </tbody></table></div></div>` : "";
   const gainOf = (u) => u.xpGain > 1e-4 ? [upPct(u.xpGain) + (u.approx ? " ≈" : ""), "XP/hr", ""] : u.gpGain > 1e-4 ? [upPct(u.gpGain), "GP/hr", "gp"] : u.gpSaved > 0.5 ? ["+" + cpt(u.gpSaved), "GP/hr saved", "gp"] : ["–", "", ""];
   const row = (u, i) => {
-    const [g, unit, cls] = gainOf(u), canFarm = !u.ready && !u.blockers.length && (u.gpShort || u.mats.some((m) => m.missing));
-    const inner = `<div class="urow${i === 0 ? " first" : ""}">${img(u.skillIcon, "ic")}<div><div class="t">${esc(u.name)}${i === 0 ? ' <span class="tag">Best</span>' : ""} ${upStatus(u)}</div><div class="d">${esc(u.skill)} · ${esc([u.effects.map(effLabel).join(", "), u.what].filter(Boolean).join(" · "))}</div></div>
+    const [g, unit, cls] = gainOf(u), canFarm = !u.blockers.length && (u.tiers || (!u.ready && (u.gpShort || u.mats.some((m) => m.missing))));
+    const inner = `<div class="urow${i === 0 ? " first" : ""}">${img(u.skillIcon, "ic")}<div><div class="t">${esc(upName(u))}${i === 0 ? ' <span class="tag">Best</span>' : ""} ${upStatus(u)}</div><div class="d">${esc(u.skill)} · ${esc([u.effects.map(effLabel).join(", "), u.what].filter(Boolean).join(" · "))}</div></div>
       <div class="r"><b class="${cls}">${g}</b><span class="tiny">${unit}</span></div><div class="x d">Cost: ${upCost(u)}</div></div>`;
     return canFarm ? `<details class="urd" data-k="up-${esc(u.id)}"><summary>${inner}</summary><div class="body">${upFarm(u)}</div></details>` : inner;
   };
@@ -4842,7 +4847,7 @@ function viewUpgrades() {
   // per skill: the order to buy in, including tiers still locked by level
   // every group, including the ones whose upgrades only unlock or automate things; rated ones first
   const skills = Object.entries(U.bySkill).sort((a, b) => (b[1][0]?.score || 0) - (a[1][0]?.score || 0) || (b[1].some((u) => u.valued) - a[1].some((u) => u.valued)) || a[0].localeCompare(b[0]));
-  const upLi = (u) => `<div class="li"><div class="grow"><div class="t">${esc(u.name)} ${upStatus(u)}</div><div class="d">${esc([u.effects.map(effLabel).join(", "), u.what].filter(Boolean).join(" · "))}</div>${u.gp || u.otherCur?.length || u.mats.length ? `<div class="d upcost">Cost: ${upCost(u)}</div>` : ""}</div>
+  const upLi = (u) => `<div class="li"><div class="grow"><div class="t">${esc(upName(u))} ${upStatus(u)}</div><div class="d">${esc([u.effects.map(effLabel).join(", "), u.what].filter(Boolean).join(" · "))}</div>${u.gp || u.otherCur?.length || u.mats.length ? `<div class="d upcost">Cost: ${upCost(u)}</div>` : ""}</div>
         <div class="r"><div class="big">${u.valued ? upBig(u) : "–"}</div><div class="tiny">${u.valued ? upUnit(u) : "not rated"}</div></div></div>`;
   const paths = `<div class="sec"><div class="sec-h"><div><h2>Every upgrade, by skill</h2><div class="sub">Shop upgrades you don't have yet, by skill: what to buy next, what opens up as you level and what unlocks or automates things.</div></div></div>
     <div class="grid g2">${skills.map(([sk, l]) => `<div class="card pad"><div class="card-h"><h2 class="who">${img(l[0].skillIcon, "ic s")} ${esc(sk)} <span class="tiny">${l.length}</span></h2></div>
@@ -4873,8 +4878,19 @@ function viewUpgrades() {
 }
 
 // ---------- agility route ----------
-function agiOpts() { return Object.assign({ swift: false, goal: "fast", stew: false }, ui.agi || {}); }
-function setAgi(k, v) { ui.agi = Object.assign(agiOpts(), { [k]: v }); store.set("melvorAgi", ui.agi); render(); }
+// while the Plan starts on courses that can't kill you (agiSplit), its own route is the one shown until you pick another:
+// the page and the Plan must never tell you to run different courses
+function agiOpts() {
+  const o = Object.assign({ swift: false, goal: "fast", stew: false }, ui.agi || {}), can = agiSplit() && (S.agility?.scenarios || []).some((s) => s.key === "light-safe");
+  if (can && !o.picked) return { ...o, goal: "safe", swift: false, stew: false };
+  return !can && o.goal === "safe" ? { ...o, goal: "fast" } : o;
+}
+function setAgi(k, v) {
+  const o = { ...agiOpts(), [k]: v, picked: true };
+  if (k === "goal" && v === "safe") Object.assign(o, { swift: false, stew: false }); else if (o.goal === "safe") o.goal = "fast"; // the Plan's route is made for the light set
+  ui.agi = o; store.set("melvorAgi", o); render();
+}
+const agiScen = () => { const o = agiOpts(), L = S.agility?.scenarios || [], key = (o.swift ? "swift" : "light") + "-" + o.goal + (o.stew ? "-stew" : ""); return L.find((s) => s.key === key) || L[0]; };
 function agiGroup(steps) {
   const out = [];
   for (const s of steps) {
@@ -4903,8 +4919,7 @@ function viewAgility() {
     return title + `<div class="card pad"><div class="sub">Working out your route… the first run takes a minute or two.</div></div>`;
   }
   const o = agiOpts(), N = A.now;
-  const key = (o.swift ? "swift" : "light") + "-" + o.goal + (o.stew ? "-stew" : "");
-  const sc = A.scenarios.find((s) => s.key === key) || A.scenarios[0];
+  const sc = agiScen(), own = o.goal === "safe"; // own: the Plan's own route
   const rows = agiGroup(sc.steps);
   const first = rows.find((r) => !r.buy), buys = rows.filter((r, i) => r.buy && i < rows.indexOf(first));
   const act = S.activity?.skill === "Agility" ? S.activity.action + (S.activity.path ? " " + S.activity.path : "") : null;
@@ -4913,7 +4928,7 @@ function viewAgility() {
   const seg = (k, opts) => `<div class="seg">${opts.map(([v, l]) => `<button class="${o[k] === v ? "on" : ""}" onclick="setAgi(${esc(JSON.stringify(k))}, ${esc(JSON.stringify(v))})">${l}</button>`).join("")}</div>`;
   const controls = `<div class="controls" style="margin:4px 0 12px">
     ${seg("swift", [[false, "Light set only"], [true, "Buy the Swift set"]])}
-    ${seg("goal", [["fast", "Fastest"], ["marks", "Fastest + marks"]])}
+    ${seg("goal", [...(agiSplit() ? [["safe", "Your Plan"]] : []), ["fast", "Fastest"], ["marks", "Fastest + marks"]])}
     <label class="check"><input type="checkbox" ${o.stew ? "checked" : ""} onchange="setAgi('stew', this.checked)"> Mullet Stew in the food slot</label>
     ${A.computing ? `<span class="tiny">Updating…</span>` : ""}</div>`;
 
@@ -4938,13 +4953,15 @@ function viewAgility() {
     ${g ? tile("vs the usual route", (sc.hours - g.hours <= 0 ? "−" : "+") + dur(Math.abs(sc.hours - g.hours) * 3600e3), `${fmt(g.hours)} h · ${cpt(g.marks)} marks from here`) : ""}
   </div>`;
 
+  // on the Plan's route: the first course that waits for Hitpoints (agSt: the Plan's step for them)
+  const agSt = S.master?.status === "ok" ? S.master.steps?.find((x) => x.skill === "Agility" && x.phase === 1 && x.part !== "safe") : null, wait = agiWait(agSt), later = own && wait ? rows.find((r) => !r.buy && !r.safeNow) : null;
   let tot = 0;
   const table = `<div class="sec"><div class="sec-h"><div><h2>Steps</h2><div class="sub">Run each course until the target, then move to the next. "Max hit" is the biggest single hit a failed obstacle can deal there: keep auto-eat above it.</div></div></div>
     <div class="card rt-steps"><div class="ckitems">${rows.map((r, i) => { tot += r.hours || 0;
       const title = r.buy ? "Buy " + r.name.replace(" pieces", " set") : "Run " + r.name;
       const sub = r.buy ? r.until : [`until ${r.until}`, `${fmt(r.marks)} marks`, `${fmt(r.hp)} HP lost`].join(" · ");
       return `<div class="ck ${r.buy ? "buy" : "train"}${r === first ? " next" : ""}" data-step="${esc(["agility", title, r.until].join("|"))}"><div class="rnum">${i + 1}</div><div class="ckb">
-        <div class="ckh"><div class="who">${img(skillIcon("Agility"), "ic s")}<div><span class="kind">${r.buy ? "Buy" : "Train"}</span><b>${esc(title)}</b><div class="tiny">${esc(sub)}</div>${!r.buy && r.maxHit ? `<div class="tiny">Max hit ${fmt(r.maxHit)}${riskChip(r.risk, "Agility")}</div>` : ""}</div></div>
+        <div class="ckh"><div class="who">${img(skillIcon("Agility"), "ic s")}<div><span class="kind">${r.buy ? "Buy" : "Train"}</span><b>${esc(title)}</b><div class="tiny">${esc(sub)}</div>${!r.buy && r.maxHit ? `<div class="tiny">Max hit ${fmt(r.maxHit)}${riskChip(r.risk, "Agility")}</div>` : ""}${r === later ? `<div class="ckwarn">${esc(`Wait for Hitpoints ${agSt.waitHp}: the fights in your Plan come first`)}</div>` : ""}</div></div>
         <span class="ckhr rt-hr">${r.buy ? "–" : dur(r.hours * 3600e3)}${r.buy ? "" : `<span class="tiny">${fmt(tot)} h total</span>`}</span></div>
         ${(r.ranks || []).map((k) => `<div class="rankup">${img(skillIcon("Agility"), "ic s")} Rank up: <b>${esc(k)}</b></div>`).join("")}</div></div>`; }).join("")}</div></div></div>`;
 
@@ -4970,8 +4987,9 @@ function viewAgility() {
     <div>The search starts from a well-known community route and tries other courses and switch points, keeping anything quicker.${sc.swift ? ` The Swift set is bought at Agility ${sc.swiftAt} with Arena tokens.` : ""}</div></div></details>`;
 
   // the Plan holds Agility back until the fights before it raise Hitpoints: the marks here are for today's
-  const agSt = S.master?.status === "ok" ? S.master.steps?.find((x) => x.skill === "Agility" && x.phase === 1 && x.part !== "safe") : null, wait = agiWait(agSt);
-  const plan = wait ? note("info", `${agiSplit() ? `Your Plan starts on courses that can't kill you now (to level ${S.master.steps.find((x) => x.part === "safe").to}), then does the rest` : "Your Plan does Agility"} once the fights before it take Hitpoints to ${agSt.waitHp}. The "can kill you" marks here are for your Hitpoints now.`) : "";
+  const safeTo = agiSplit() ? S.master.steps.find((x) => x.part === "safe").to : 0;
+  const plan = wait && own ? note("info", `This is your Plan's route: courses that can't kill you now (to level ${safeTo}), then the rest once the fights in your Plan take Hitpoints to ${agSt.waitHp}.`)
+    : wait ? note("info", `${agiSplit() ? `Your Plan starts on courses that can't kill you now (to level ${safeTo}), then does the rest` : "Your Plan does Agility"} once the fights before it take Hitpoints to ${agSt.waitHp}. The "can kill you" marks here are for your Hitpoints now.`) : "";
   return title + controls + hero + plan + tiles + table + courses + farm + how;
 }
 

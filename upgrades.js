@@ -287,6 +287,14 @@ function upgradePlan({ O, components, BON, models, extras, levelOf, gpBoard, bes
       return { id, name: itemName(id), need: q, have, missing, hours: isFinite(f.hours) ? f.hours : null,
         steps: f.steps.map((x) => ({ ...x, qty: Math.ceil(x.qty) })) };
     });
+    // a locked purchase opens once you own the one before it: each tier in buying order, with what it still needs after the ones before
+    const left = { ...bank }, purse = { ...left };
+    const tiers = chain.length < 2 ? undefined : chain.map((x) => {
+      const need = (x.Costs?.Items || []).map((i) => { const have = Math.min(purse[i.Item] || 0, i.Quantity); purse[i.Item] = (purse[i.Item] || 0) - have; return { id: i.Item, name: itemName(i.Item), need: i.Quantity, have, steps: farm(i.Item, i.Quantity, left).steps.map((s) => ({ ...s, qty: Math.ceil(s.qty) })) }; });
+      return { id: x.Id, name: x.DisplayName, gp: (x.Costs?.Currencies || []).find((c) => c.Currency === GP)?.Quantity || 0, mats: need, other: (x.Costs?.Currencies || []).filter((c) => c.Currency !== GP).map((c) => ({ name: curName(c.Currency), need: c.Quantity, have: W[c.Currency] ?? null })) };
+    });
+    // the first one may be in reach already, even when the whole chain isn't
+    const firstReady = !!tiers && !blockers.length && gold >= tiers[0].gp && tiers[0].mats.every((m) => m.have >= m.need) && tiers[0].other.every((c) => c.have == null || c.have >= c.need);
     const matHours = matRows.reduce((a, m) => a + (m.hours ?? Infinity), 0);
     const gpHours = gpShort <= 0 ? 0 : bestGpHr > 0 ? gpShort / bestGpHr : null;
     const cantMake = matRows.filter((m) => m.hours == null).map((m) => m.name);
@@ -300,7 +308,7 @@ function upgradePlan({ O, components, BON, models, extras, levelOf, gpBoard, bes
     const gpSaved = v.gpBefore <= 0 && v.gpAfter > v.gpBefore ? v.gpAfter - v.gpBefore : 0;
     const ready = !blockers.length && gpShort === 0 && matRows.every((m) => !m.missing) && otherCur.every((c) => c.have == null || c.have >= c.need);
     out.push({
-      id: sp.Id, name: bankName(sp), skill, category: sub.replace(/([a-z])([A-Z])/g, "$1 $2"), chain: chain.map((x) => x.DisplayName),
+      id: sp.Id, name: bankName(sp), skill, category: sub.replace(/([a-z])([A-Z])/g, "$1 $2"), chain: chain.map((x) => x.DisplayName), tiers, firstReady,
       effects: effectsOf(chain.map((x) => [...BON.bonusesOf(x.Provides?.Bonuses), ...distBon(x)])), what: [globalText(chain), whatOf(sp)].filter(Boolean).join(". "),
       gp: cur[GP] || 0, gpShort, otherCur, mats: matRows, blockers, ready,
       hours: blockers.length ? null : hours, cantMake, gpHours, matHours,

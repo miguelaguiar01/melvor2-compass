@@ -796,7 +796,7 @@ async function refresh() {
   try {
     upgrades = upgradePlan({ O: game.Objects, components: c, BON, models, extras, levelOf, gpBoard: gp, bestGpHr: goldHr });
     const ic = (id) => toUrl(ITEM_ICON.get(short(id)) || ICON_OF.get(short(id)));
-    for (const u of Object.values(upgrades.bySkill).flat()) { u.skillIcon = u.skill === "Bank" ? toUrl("res://Assets/Icons/Bank_64.png") : u.skill === "General" ? toUrl("res://Assets/Icons/Shop.png") : skillIcon(u.skill); for (const m of u.mats) { m.icon = ic(m.id); for (const s2 of m.steps) s2.icon = ic(s2.item); } }
+    for (const u of Object.values(upgrades.bySkill).flat()) { u.skillIcon = u.skill === "Bank" ? toUrl("res://Assets/Icons/Bank_64.png") : u.skill === "General" ? toUrl("res://Assets/Icons/Shop.png") : skillIcon(u.skill); for (const m of [...u.mats, ...(u.tiers || []).flatMap((t) => t.mats)]) { m.icon = ic(m.id); for (const s2 of m.steps) s2.icon = ic(s2.item); } }
     for (const e of [...upgrades.equipFree, ...(upgrades.equipLocked || [])]) { e.icon = ic(e.id); e.skillIcon = skillIcon(e.skill); }
     for (const b of upgrades.brew || []) { b.icon = ic(b.id); b.skillIcon = skillIcon(b.skill); }
   } catch (e) { upgrades = { error: String((e && e.stack) || e) }; }

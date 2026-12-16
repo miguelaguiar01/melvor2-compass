@@ -130,7 +130,8 @@ function miningStats(BON, r, extra = []) {
   const intervalMs = Math.max(100, Math.floor((r.BaseInterval + g("FlatInterval")) * (1 + g("PercentInterval"))));
   const qty = r.Product.Quantity + g("FlatProductQuantity") + Math.min(1, g("AdditionalProductQuantityChance"));
   const shatter = Math.min(1, g("ShatterChance")), dbl = Math.min(1, g("DoublingChance"));
-  const itemsPerBreak = qty * (shatter * 3 + (1 - shatter) * (1 + dbl));
+  // doubled first, then a shatter triples what's there: two rolls of their own (side items only double)
+  const itemsPerBreak = qty * (1 + dbl) * (1 + 2 * shatter);
   const xpMult = 1 + get("Experience", "PercentXPGained");
   const xpPerBreak = r.BaseExperience * xpMult * (1 + shatter);
   const swings = swingsPerSuccess(c, minP);
@@ -179,21 +180,22 @@ function mining(O, comp, level, BON) {
     return done > 0 && !shared(r);
   };
   const gpPerBreak = (m, r) => m.itemsPerBreak * price(O, r.Product.Item) + Object.entries(m.found).reduce((a, [id, n]) => a + n * price(O, id), 0);
-  const rows = rocks.map((r) => {
+  const rowOf = (r, extra) => {
     const req = levelReq(r, "Mining"), others = otherReqs(r);
     const done = gained[r.Product.Item] || 0;
-    const m = miningStats(BON, r), side = Object.fromEntries(Object.entries(m.found).map(([k, v]) => [k, v / m.itemsPerBreak]));
+    const m = miningStats(BON, r, extra), side = Object.fromEntries(Object.entries(m.found).map(([k, v]) => [k, v / m.itemsPerBreak]));
     const log = sightingsLog(O, r), use = log ? beltUse(BON, "Mining", log) : null;
     return {
       inputs: use ? [{ ...use, Quantity: (use.Quantity * m.swings) / m.itemsPerBreak }] : undefined, // per item, like perHr
       name: r.DisplayName, level: req, otherReqs: others, unlocked: isUnlocked(req, others, level, evidence(r, done)),
-      xpPerHr: m.breaksPerHr * m.xpPerBreak, perHr: m.breaksPerHr * m.itemsPerBreak, perHrLabel: "Items/hr",
+      xpPerHr: m.breaksPerHr * m.xpPerBreak, perHr: m.breaksPerHr * m.itemsPerBreak, perHrLabel: "Items/hr", perEvent: m.itemsPerBreak, // items per rock broken: the guild counts rocks
       extra: m.swings.toFixed(1), lifetime: done, breakChance: m.c,
       // a swing that rolls the break chance breaks the rock early; only a full bar doesn't count (MiningActionComponent.ActionTimerFiredHandler: WasEarly)
       earlyHr: (3600e3 / m.intervalMs) * m.c,
       id: r.Id, items: { ...side, [r.Product.Item]: 1 + (side[r.Product.Item] || 0) }, gpPerHr: m.breaksPerHr * gpPerBreak(m, r),
     };
-  });
+  };
+  const rows = rocks.map((r) => rowOf(r, []));
   // check: rocks whose stored progress is a whole number of misses at today's break chance
   const checks = rocks.filter((r) => prog[r.Id] > 1e-6).map((r) => { const m = miningStats(BON, r); const k = (prog[r.Id] - m.minP) / m.c; return { r, k, ok: Math.abs(k - Math.round(k)) < 0.02 }; });
   const ok = checks.filter((x) => x.ok);
@@ -208,7 +210,7 @@ function mining(O, comp, level, BON) {
     note: "Each swing breaks the rock with a fixed chance, and every miss fills its bar by that chance until a full bar breaks it. Rates use what you own and wear right now.",
     rows: rows.sort((a, b) => b.xpPerHr - a.xpPerHr),
     // same rates with extra bonuses added (for valuing upgrades)
-    rerate: (extra) => rocks.map((r) => { const m = miningStats(BON, r, extra); const row = rows.find((x) => x.id === r.Id); return { id: r.Id, name: r.DisplayName, unlocked: row.unlocked, xpPerHr: m.breaksPerHr * m.xpPerBreak, gpPerHr: m.breaksPerHr * gpPerBreak(m, r), costHr: 0 }; }),
+    rerate: (extra) => rocks.map((r) => ({ ...rowOf(r, extra), costHr: 0, full: true })),
   };
 }
 

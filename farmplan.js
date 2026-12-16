@@ -47,6 +47,39 @@ function parsePlots(hex) {
   }
   return { tick, plots };
 }
+// how you grow each plot type: your plots grouped by the compost they get and whether they're watered, [{n, compost, watered}].
+// A compost only counts while you can keep it up (a month of plantings in the bank, or your bins and animals make it as
+// fast); else the best one you use that you can, else none. A plot that's empty is treated like most of the others
+function plotCare(O, comp, { income = {}, bank = {} } = {}) {
+  const { plots } = parsePlots(comp?.Passive?._raw), catOf = Object.fromEntries(O.FarmingPlot.map((x) => [x.Id, x.Category]));
+  const cats = Object.fromEntries(O.FarmingCategory.map((c) => ["MelvorBase:" + c.Id, c])), recipes = Object.fromEntries(O.FarmingRecipe.map((r) => [r.Id, r]));
+  const mine = plots.filter((x) => x.owned && catOf[x.id]), use = {}, make = { ...income };
+  const set = (x) => (x.autoCompost ? x.selCompost || x.curCompost : x.curCompost) || null;
+  for (const x of mine) {
+    const r = recipes[x.planted]; if (!r) continue;
+    const cycle = (r.BaseInterval || 3600e3) + (r.Regrows || 0) * (r.RegrowInterval || r.BaseInterval || 0);
+    if (short(r.Category) === "CompostBins") { const id = short(r.Product?.Item); make[id] = (make[id] || 0) + ((r.Product?.Quantity || 0) * 3600e3) / cycle; }
+    else if (set(x)) use[set(x)] = (use[set(x)] || 0) + 3600e3 / cycle;
+  }
+  const lasts = (id) => (make[id] || 0) >= use[id] || (bank["MelvorBase:" + id] || 0) >= use[id] * 24 * 30;
+  const gives = (id) => (O.Item.find((i) => i.Id === id)?.Capabilities?.["MelvorBase:Compost"]?.CompostModifierTemplate || []).filter((b) => b.Stat?.Name === "PercentProductQuantity").reduce((a, b) => a + b.Value, 0);
+  const ok = Object.keys(use).filter(lasts).sort((a, b) => gives(b) - gives(a)), fall = ok[0] || null;
+  const most = (list) => { const n = {}; for (const v of list) n[v] = (n[v] || 0) + 1; return Object.keys(n).sort((a, b) => n[b] - n[a])[0]; };
+  const tended = mine.filter((x) => x.planted && cats[catOf[x.id]]?.CanCompost), habit = tended.length ? { c: most(tended.map((x) => (set(x) ? "y" : "n"))) === "y", w: most(tended.map((x) => (x.watered || x.autoWater ? "y" : "n"))) === "y" } : { c: false, w: false };
+  const out = {};
+  for (const x of mine) {
+    const c = cats[catOf[x.id]] || {}, id = x.planted ? set(x) : habit.c ? fall : null;
+    const g = { n: 1, compost: c.CanCompost && id ? (ok.includes(id) ? id : fall) : null, watered: !!c.CanWater && (x.planted ? x.watered || x.autoWater : habit.w) };
+    const L = (out[catOf[x.id]] = out[catOf[x.id]] || []), same = L.find((y) => y.compost === g.compost && y.watered === g.watered);
+    if (same) same.n++; else L.push(g);
+  }
+  return out;
+}
+// what that care adds to a plot, as bonuses
+function careBonuses(O, BON, category, { compost, watered }) {
+  const local = (list) => BON.bonusesOf({ Component: list || [], Global: [], CombatEffect: [] }).map((b) => ({ ...b, ctx: { ...b.ctx, Plot: null, Category: null, Recipe: null, Item: null } }));
+  return [...(compost ? local(O.Item.find((i) => i.Id === compost)?.Capabilities?.["MelvorBase:Compost"]?.CompostModifierTemplate) : []), ...(watered ? local(O.FarmingCategory.find((c) => c.Id === short(category))?.WateringModifierTemplate) : [])];
+}
 // plots you've bought, per plot type
 function ownedPlotsIn(O, comp) {
   const { plots } = parsePlots(comp?.Passive?._raw);
@@ -389,4 +422,4 @@ function farmPlan({ O, components, BON, levelOf, bank, models = [] }) {
   };
 }
 
-module.exports = { farmPlan, parsePlots, ownedPlotsIn };
+module.exports = { farmPlan, parsePlots, ownedPlotsIn, plotCare, careBonuses };

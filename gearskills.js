@@ -16,6 +16,8 @@ const lockState = (q, BON) => {
   if (ty === "ToolbeltItemEquipped" && BON.toolbelt) return !!BON.toolbelt[short(D.Component?.Entity)]?.has(short(D.Item));
   if (ty === "Level" && BON.levelOf) return BON.levelOf(D.Component?.Entity) >= D.Level;
   if (ty === "ItemStatistic" && BON.statOf) return BON.statOf(D.Statistic, D.Item) >= (D.Value || 1); // "brew 1,000 of the potion before it"
+  if (ty === "HuntingAnimalStatistic" && BON.statOf) return BON.statOf(D.Statistic, D.Animal) >= (D.Value || 1);
+  if (ty === "AgilityTechniqueLevel" && BON.components) { const M = require("./mechanics"), xp = BON.components["MelvorBase:Agility"]?.Techniques?.[D.Technique]; return M.levelFrom(M.techniqueXp, typeof xp === "number" ? xp : 0, 40) >= D.Level; }
   if (ty === "AgilityCourseStatistic" && BON.components) return (stats(BON.components["MelvorBase:Agility"])[D.Statistic]?.[D.Course] || 0) >= (D.Value || 1);
   return null;
 };
@@ -37,7 +39,7 @@ function build(skill, O, recipes, rowOf, rate, opts = {}) {
   const m = {
     skill, rows: [...rows].sort((a, b) => b.xpPerHr - a.xpPerHr), level: opts.level, needsMaterials: !!opts.needsMaterials,
     calibration: opts.calibration, note: opts.note, gearDriven: true,
-    rerate: (extra) => rows.map((s, i) => { const x = rate(recipes[i], extra); return { id: s.id, name: s.name, unlocked: s.unlocked, xpPerHr: x.xpPerHr, gpPerHr: x.gpPerHr, costHr: costHr(x) }; }),
+    rerate: (extra) => rows.map((s, i) => { const x = rate(recipes[i], extra); return { ...x, id: s.id, name: s.name, unlocked: s.unlocked, costHr: costHr(x), full: true }; }), // full: every number of the row, not just XP and GP
   };
   // sanity check: lifetime time at today's speed vs the time the save says you spent
   if (opts.timeMs && opts.countOf) {
@@ -347,7 +349,7 @@ function astrology(O, comp, level, BON) {
   return m;
 }
 
-module.exports = { artisan, cooking, herblore, firemaking, woodcutting, fishing, astrology, build, xpOf, clamp, others, unlockedFor, valueOf };
+module.exports = { artisan, cooking, herblore, firemaking, woodcutting, fishing, astrology, build, xpOf, clamp, others, unlockedFor, valueOf, skipTicks };
 
 // ---- Thieving ----
 // attempt every floor((B + flat) × (1 + %)); success = min(1, (100 + stealth) / (100 + perception)) with
@@ -362,7 +364,7 @@ function thieving(O, comp, level, BON, components) {
   const reqOk = (reqs) => (reqs || []).every((q) => { const t = short(q.Type), D = q.Data || {};
     if (t === "ShopPurchase") return BON.ownedShop.has(short(D.ShopPurchase)) || xShop.has(short(D.ShopPurchase));
     if (t === "Level") return lvlOf(D.Component?.Entity) >= D.Level;
-    return false; });
+    return lockState(q, BON) === true; }); // an item found, a technique level, animals trapped...
   const strip = (list) => list.map((b) => ({ ...b, ctx: { Component: b.ctx?.Component } }));
   const locs = Object.fromEntries((O.ThievingLocation || []).map((l) => [l.Id, l]));
   const dist = Object.fromEntries((O.ThievingDistraction || []).map((d) => [d.Id, d]));
@@ -534,33 +536,52 @@ function hunting(O, comp, level, BON, all) {
 
 // ---- Farming ----
 // growth floor((B + flat) × (1 + %)), then (1 + regrows) harvests; yield max(1, trunc((Q + flat) × (1 + %) × pest
-// adjustment)) ×2 on doubling; XP per harvest. Assumes no compost and no watering (they add yield on top).
+// adjustment)) ×2 on doubling; XP per harvest. Each plot type counts the compost and water you give it (farmplan.js plotCare).
+const careMemo = new WeakMap(); // the plots as one save has them -> their care
+function careOf(O, comp, BON) {
+  const key = comp?.Passive; if (!key || typeof key !== "object" || !BON.components) return {};
+  if (!careMemo.has(key)) {
+    const C = BON.components, income = {};
+    // fertiliser and the like from your animals: half of what happy ones make, to be on the safe side
+    try { for (const l of require("./ranchplan").parseRanch(C["MelvorBase:Ranching"]?.Passive?._raw).lands) for (const a of l.animals || []) for (const p of O.RanchingAnimal.find((x) => x.Id === a.animal)?.Products || []) income[short(p.Item)] = (income[short(p.Item)] || 0) + p.Quantity / 2; } catch { /* no ranch yet */ }
+    careMemo.set(key, require("./farmplan").plotCare(O, comp, { income, bank: require("./skills2").bankItems(C) }));
+  }
+  return careMemo.get(key);
+}
 function farming(O, comp, level, BON, plotsIn) {
+  const care = careOf(O, comp, BON), { careBonuses } = require("./farmplan"), bonOf = new Map();
+  const careBon = (cat, s) => { const k = cat + "|" + s.compost + "|" + s.watered; if (!bonOf.has(k)) bonOf.set(k, careBonuses(O, BON, cat, s)); return bonOf.get(k); };
   const st = stats(comp), harvested = st["MelvorBase:FarmingRecipeHarvested"] || {};
   const cats = Object.fromEntries(O.FarmingCategory.map((c) => [c.Id, c]));
-  const rate = (r, extra) => {
+  const plotRate = (r, extra) => { // one plot
     const g = statsFor(BON, "Farming", { Category: r.Category, Recipe: r.Id, Item: r.Product?.Item }, extra), F = (n) => g("FarmingAction", n);
     const grow = Math.max(1, Math.floor(((r.BaseInterval || 0) + F("FlatInterval")) * (1 + F("PercentInterval"))));
     const regrows = Math.max(0, Math.trunc((r.Regrows || 0) + F("FlatRegrows")));
     const regrow = Math.max(1, Math.floor(((r.RegrowInterval || r.BaseInterval || 0) + F("FlatInterval")) * (1 + F("PercentInterval"))));
     const c = cats[short(r.Category)] || {};
-    const pest = c.AttractsPests ? (r.PestValueAdjuster || 0) + (c.PestValueAdjuster || 0) : 0, dis = c.AttractsPests ? (r.DiseaseValueAdjuster || 0) + (c.DiseaseValueAdjuster || 0) : 0;
+    const pest = c.AttractsPests ? (r.PestValueAdjuster || 0) + (c.PestValueAdjuster || 0) : 0, dis = c.AttractsDisease ? (r.DiseaseValueAdjuster || 0) + (c.DiseaseValueAdjuster || 0) : 0;
     const adj = 1 - (Math.max(0, pest - F("FlatPestProtection")) + Math.max(0, dis - F("FlatDiseaseProtection"))) / 100;
     const q = r.Product ? Math.max(1, Math.trunc((r.Product.Quantity + F("FlatProductQuantity")) * (1 + F("PercentProductQuantity")) * adj)) * (1 + clamp(F("DoublingChance"))) : 0;
-    const n = plotsIn[r.Category] || 0;
     // a flower is never harvested: it blooms, then the plot is empty again (no XP)
-    const harvestsHr = r.BonusesWhenGrown ? 0 : n * (1 + regrows) * 3600e3 / (grow + regrows * regrow);
-    const items = r.Product ? { [r.Product.Item]: q } : {};
-    const pres = clamp(F("PreservationChance"));
-    const inputs = (r.Ingredients?.Items || []).map((i) => ({ Item: i.Item, Quantity: i.Quantity * (1 - pres) / (1 + regrows), keep: pres }));
-    return { msPer: grow, perHr: harvestsHr, xpPerHr: harvestsHr * xpOf(g, r.BaseExperience), items, inputs, gpPerHr: harvestsHr * valueOf(O, items), plots: n, yieldAdj: adj };
+    const perHr = r.BonusesWhenGrown ? 0 : (1 + regrows) * 3600e3 / (grow + regrows * regrow);
+    return { grow, regrows, adj, q, perHr, xp: xpOf(g, r.BaseExperience), pres: clamp(F("PreservationChance")) };
+  };
+  // every plot of its kind grows it, each with the compost and water it gets from you
+  const rate = (r, extra) => {
+    const n = plotsIn[r.Category] || 0, sets = care[r.Category] || [{ n: 1, compost: null, watered: false }], N = sets.reduce((a, s) => a + s.n, 0);
+    const parts = sets.map((s) => { const b = careBon(r.Category, s); return { w: (n * s.n) / N, share: s.n / N, ...plotRate(r, b.length ? [...extra, ...b] : extra) }; });
+    const top = parts.reduce((a, p) => (p.share > a.share ? p : a)), sum = (f) => parts.reduce((a, p) => a + f(p), 0);
+    const harvestsHr = sum((p) => p.w * p.perHr), each = sum((p) => p.share * p.perHr);
+    const items = r.Product ? { [r.Product.Item]: each > 0 ? sum((p) => p.share * p.perHr * p.q) / each : top.q } : {};
+    const inputs = (r.Ingredients?.Items || []).map((i) => ({ Item: i.Item, Quantity: i.Quantity * (1 - top.pres) / (1 + top.regrows), keep: top.pres }));
+    return { msPer: top.grow, perHr: harvestsHr, xpPerHr: sum((p) => p.w * p.perHr * p.xp), items, inputs, gpPerHr: harvestsHr * valueOf(O, items), plots: n, yieldAdj: top.adj };
   };
   const m = build("Farming", O, O.FarmingRecipe, (r) => ({ id: r.Id, name: r.DisplayName, level: levelReq(r, "Farming"), otherReqs: others(r, "Farming"), category: r.Category,
     unlocked: unlockedFor(r, "Farming", level, (harvested["MelvorBase:" + r.Id] || 0) > 0, BON) }), rate, { level });
   m.passive = true;
   const b = BON.bag("Farming");
   m.calibration = `using all your plots in each category; +${b.FlatPestProtection || 0} pest protection, ${pc(b.DoublingChance)} double harvest, ×${(1 + (b.PercentXPGained || 0)).toFixed(2)} XP from your gear`;
-  m.note = "Yield is reduced by pests and disease unless protected (game rule). This assumes no compost or watering; compost adds +40% and watering adds disease protection when the crop finishes.";
+  m.note = "Yield is reduced by pests and disease unless protected (game rule). The compost and water you give your plots are counted, as long as you can keep the compost coming.";
   return m;
 }
 

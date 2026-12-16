@@ -8,7 +8,8 @@ const nice = (s) => short(s).replace(/([a-z])([A-Z0-9])/g, "$1 $2");
 
 // build(): { BON, models, extras } at the plan's levels right now (master.js). comps: the plan's components (XP is
 // credited there). pool: what's left of your bank, shared by every combat step.
-function supplyPlanner({ O, comps, levelOf, XP_TABLE, bestGpHr, build, pool }) {
+function supplyPlanner({ O, comps, levelOf, XP_TABLE, bestGpHr, build, pool, did = () => {} }) {
+  // did: told how much of each action the making took ({"Mining|Coal": rocks}), for that skill's guild tasks
   const lv = (sk) => levelOf(comps["MelvorBase:" + sk]?.Experience || 0);
   const itemName = (id) => { const it = O.Item.find((x) => "MelvorBase:" + x.Id === id); return it?.DisplayName?.Singular || it?.DisplayName || nice(id); };
   let E = null, at = "";
@@ -40,7 +41,7 @@ function supplyPlanner({ O, comps, levelOf, XP_TABLE, bestGpHr, build, pool }) {
       const made = r.perHr * per, acts = (r.perHr / (r.successRate || 1)) / made, own = 1 / made;
       let h = own, ok = true;
       for (const i of r.inputs || []) { const u = unit(i.Item, s2); if (!u) { ok = false; break; } h += acts * i.Quantity * u.h; }
-      if (ok && (!best || h < best.h)) best = { h, own, xp: (r.xpPerHr || 0) / made, skill, action: r.name, from: (r.inputs || []).map((i) => ({ id: i.Item, per: acts * i.Quantity })) };
+      if (ok && (!best || h < best.h)) best = { h, own, xp: (r.xpPerHr || 0) / made, key: skill + "|" + (r.pathId || r.id), n: r.perHr / made, skill, action: r.name, from: (r.inputs || []).map((i) => ({ id: i.Item, per: acts * i.Quantity })) };
     }
     const b = shopUnit(item);
     if (b && (!best || b.h < best.h)) best = b;
@@ -90,7 +91,7 @@ function supplyPlanner({ O, comps, levelOf, XP_TABLE, bestGpHr, build, pool }) {
     const row = last || { key: k, kind: plan.skill === "Shop" ? "buy" : "make", id: short(item), item: itemName(item), qty: 0, hours: 0, xp: 0, skill: plan.skill, action: plan.action, from: plan.from.map((i) => ({ id: short(i.id), per: i.per })) };
     row.qty += miss; row.hours += miss * plan.own; row.xp += miss * plan.xp; if (plan.gp) row.gp = (row.gp || 0) + miss * plan.gp;
     if (!last) out.push(row);
-    credit(plan.skill, miss * plan.xp);
+    credit(plan.skill, miss * plan.xp); if (plan.key) did({ [plan.key]: miss * plan.n });
     return have;
   }
   // a level the recipe asks for: the action that gets there soonest, materials included
@@ -107,7 +108,7 @@ function supplyPlanner({ O, comps, levelOf, XP_TABLE, bestGpHr, build, pool }) {
     const from = lv(sk), { r, acts } = best;
     for (const i of r.inputs || []) make(i.Item, need * acts * i.Quantity, out);
     const left = XP_TABLE[to] - comps["MelvorBase:" + sk].Experience; // its materials may have trained it too
-    if (left > 0) { out.push({ key: "train|" + sk + "|" + to, kind: "train", skill: sk, action: r.name, from, to, hours: left / r.xpPerHr, xp: left, xpPerHr: r.xpPerHr, mats: (r.inputs || []).map((i) => ({ id: short(i.Item), per: acts * i.Quantity })) }); credit(sk, left); }
+    if (left > 0) { out.push({ key: "train|" + sk + "|" + to, kind: "train", skill: sk, action: r.name, from, to, hours: left / r.xpPerHr, xp: left, xpPerHr: r.xpPerHr, mats: (r.inputs || []).map((i) => ({ id: short(i.Item), per: acts * i.Quantity })) }); credit(sk, left); did({ [sk + "|" + (r.pathId || r.id)]: (left / r.xpPerHr) * r.perHr }); }
     return true;
   }
   const levelOfItem = (item) => Math.min(...(env().by.get(item) || []).filter((x) => !x.pas).map((x) => x.r.level || 1), 999);

@@ -67,6 +67,15 @@ function parseRanch(hex) {
   return o;
 }
 
+// the whole items an hour gives on average: q is each animal's average, doubling included (so every hour's total differs a
+// little when something can double: 400 even draws of it)
+function wholeOf(list) {
+  if (!list.some((x) => x.dbl > 0 && x.dbl < 1)) return Math.floor(list.reduce((a, x) => a + x.q, 0) + 1e-9);
+  let seed = 1, sum = 0; const roll = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+  for (let k = 0; k < 400; k++) sum += Math.floor(list.reduce((a, x) => a + (x.q / (1 + x.dbl)) * (roll() < x.dbl ? 2 : 1), 0) + 1e-9);
+  return sum / 400;
+}
+
 function ranchPlan({ O, components, BON, levelOf, bank = {}, models = [], extra = [], extraSources = {} }) {
   const comp = components["MelvorBase:Ranching"];
   if (!comp) return null;
@@ -209,6 +218,14 @@ function ranchPlan({ O, components, BON, levelOf, bank = {}, models = [], extra 
     } else row.empty = L.owned;
     out.lands.push(row);
   }
+
+  // every hour the game adds up what all your animals make of an item, then drops the part below one
+  // (RanchingPassiveComponent's product timer): 5.93 Honey an hour is 5
+  const makes = {}; for (const r of all) for (const [i, q] of Object.entries(r.items)) if (q > 0) (makes[i] = makes[i] || []).push({ q, dbl: r.dbl });
+  const kept = {}; for (const [i, list] of Object.entries(makes)) { const t = list.reduce((a, x) => a + x.q, 0); kept[i] = wholeOf(list) / t; }
+  const whole = (o) => { let gp = 0; for (const i of Object.keys(o.items)) { o.items[i] *= kept[i] ?? 1; gp += o.items[i] * P(i); } o.gpHr = gp; };
+  for (const r of all) whole(r);
+  for (const l of out.lands) if (l.animals) { for (const g of l.animals) whole(g); l.gpHr = l.animals.reduce((a, g) => a + g.gpHr, 0); }
 
   // ---- every animal ----
   for (const an of O.RanchingAnimal) {
@@ -379,4 +396,4 @@ function ranchModel(O, comp, level, BON, components, levelOf, bank) {
     rerate: (extra) => { const q = rowsOf(run(extra)); return rows.map((r) => q.find((x) => x.id === r.id)); } };
 }
 
-module.exports = { ranchPlan, ranchModel, parseRanch };
+module.exports = { ranchPlan, ranchModel, parseRanch, wholeOf };

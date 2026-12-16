@@ -2699,7 +2699,8 @@ const rtPts = (n) => `${fmt(n)} pt${n === 1 ? "" : "s"}`;
 const ckSkIc = (sk) => skillOf(sk)?.icon || S.combatPlan?.skillIcons?.[sk] || null;
 const ckNorm = (x) => String(x || "").toLowerCase().replace(/[^a-z0-9]/g, "");
 // a task's live state from the save: progress (goal tasks) and done
-function ckTask(t) {
+function ckTask(t) { const r = ckTask1(t); if (t.note === "gathering") r.note = t.note; return r; } // keeps what gathering for other skills does
+function ckTask1(t) {
   const L = S.guildLive?.[t.task || t.id];
   const have = t.lvSkill ? (skillOf(t.lvSkill)?.level || 0) : L && L[0] != null ? Math.max(L[0], t.have ?? t.from ?? 0) : (t.have ?? t.from ?? null);
   // hours and start: what the plan gave the task and where it stood then, so the time left can shrink (taskLeft)
@@ -3258,7 +3259,9 @@ function ckItemCard(it, opts = {}) {
     return `<div class="ckt${done ? " fin" : ""}">${img(ckSkIc(last.skill), "ic s")}<span>${esc(rtWhat(g.goal.what))} <span class="tiny">${esc(g.tiers)}${done ? " · ✓" : last.need != null && g.ts.some((t) => t.have != null) ? ` · ${cpt(Math.floor(g.have))} / ${cpt(last.need)}` : ""}</span></span>${pts ? `<b class="pts">${pts}</b>` : ""}</div>`;
   });
   const tasks = it.tasks.length ? `<div class="ckts">${tlg(it.tasks).join("")}</div>` : "";
-  const along = it.along?.length ? `<div class="tiny ck-al">Also finishes on the way <span class="pts">${it.along.reduce((a, t) => a + (t.points || 0), 0)}</span></div><div class="ckts">${moreList("al-" + (it.block?.key || "") + "-" + it.title, tlg(it.along), 2, { small: true })}</div>` : "";
+  // tasks this step finishes, and the ones gathering for other skills has finished by then
+  const alongBox = (L, head, k) => L.length ? `<div class="tiny ck-al">${head} <span class="pts">${L.reduce((a, t) => a + (t.points || 0), 0)}</span></div><div class="ckts">${moreList(k + "-" + (it.block?.key || "") + "-" + it.title, tlg(L), 2, { small: true })}</div>` : "";
+  const byThen = (it.along || []).filter((t) => t.note === "gathering"), along = alongBox((it.along || []).filter((t) => !byThen.includes(t)), "Also finishes on the way", "al") + alongBox(byThen, "Done by then, from gathering for other skills", "ag");
   const ranks = (it.ranks || []).map((r) => `<div class="rankup">${img(ckSkIc(r.skill || it.block?.skill), "ic s")} Rank up: <b>${esc(r.name)}</b><span class="tiny">${esc(rankGivesTxt(r))}</span></div>`).join("");
   const sk = it.skill || it.block?.skill, Kshow = /^(Train|Gather|Make|Buy|Guild tasks)$/.test(K) ? "" : K;
   return `<div class="ck ${it.kind}${kc(sk)}${it.done ? " done" : ""}${opts.me ? " me" : ""}${opts.next ? " next" : ""}" data-step="${esc([it.block?.key, it.kind, it.skill, it.title, it.to ?? it.at ?? ""].join("|"))}"><div class="rnum">${it.done ? "✓" : it.n}</div><div class="ckb">

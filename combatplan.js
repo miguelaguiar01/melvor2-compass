@@ -20,6 +20,7 @@ const levelOfXp = (x) => { let l = 1; while (l < 120 && XP[l + 1] <= x) l++; ret
 const STYLE_SKILLS = { Melee: ["Attack", "Strength", "Defence"], Ranged: ["Ranged"], Magic: ["Magic"] };
 const COMBAT = ["Attack", "Strength", "Defence", "Ranged", "Magic", "Hitpoints"];
 // auto-eat keeps you above 25% HP (ctx.eatShare: more with Auto Eat 2 and 3): a hit bigger than that can kill
+const FOOD_HR = 0.18; // hours to catch and cook the food for an hour at that limit (12 bars, about 45 Salmon)
 const FOOD_BARS = 12; // "food-light": you lose at most 12 full health bars an hour
 const SLOTS = ["Weapon", "Offhand", "Ammo", "Helmet", "Torso", "Legs", "Gloves", "Boots", "Cape", "Amulet", "RingSlot1"];
 const STAT_KEYS = {
@@ -580,7 +581,7 @@ function score(f, skill) {
   const xp = skill === "any" ? f.styleXpHr : f.xpHr[skill] || 0;
   const load = f.dmgHr / (FOOD_BARS * f.maxHp); // share of the food budget this fight uses
   // routes also count the time to make the runes or arrows (f.makeHr: hours of making per hour of fighting)
-  return (xp / (1 + (f.makeHr || 0))) * (f.safe ? 1 : 0.05) * (load <= 1 ? 1 - 0.15 * load : 0.08 / load);
+  return (xp / (1 + (f.makeHr || 0) + FOOD_HR * load)) * (f.safe ? 1 : 0.05); // catching and cooking the food is time too: a steady cost, not a wall
 }
 
 // ---- choosing gear ----
@@ -1040,6 +1041,8 @@ function styleRoute1(ctx, style, mode) {
     totalH += h;
     X[s] = Math.max(X[s] || 0, XP[to]); L[s] = Math.max(L[s], to); // never lower a level the stops already reached
     X.Hitpoints = (X.Hitpoints || 0) + hpXp; L.Hitpoints = levelOfXp(X.Hitpoints);
+    // a stance that splits its XP (Slash: Attack and Strength) trains the other skill too
+    for (const [k, v] of Object.entries(tr.f.xpHr)) if (k !== s && k !== "Hitpoints" && COMBAT.includes(k) && v > 0 && h > 0) { X[k] = (X[k] || 0) + v * h; L[k] = Math.max(L[k], Math.min(99, levelOfXp(X[k]))); }
     steps[steps.length - 1].hpTo = L.Hitpoints;
     { const stp = steps[steps.length - 1], rows = levelUps(L, L0); credit(stp, rows); stp.ranks.push(...reach(rows)); } // levels this step reached: their tasks, ranks on from the next step
     had.push(tr.setup);
@@ -1548,12 +1551,14 @@ function prayerRoute1(ctx, styles, pointsNow, xpStart = ctx.xp.Prayer || 0) {
   // what counts is Prayer XP per hour with the making of the runes or ammo the fight uses
   ctx.countMaking = ctx.making ? 1 : 0;
   for (const [style, st] of Object.entries(styles)) {
-    const su = st.now?.setup; if (!su || st.now.fromPlan) continue;
-    for (const { e, area } of enemyPool(ctx, L)) {
+    if (!st.now?.setup || st.now.fromPlan) continue;
+    // every setup you own that's best for something: the one for the most XP isn't always the one for Prayer
+    const sets = new Map(); for (const su of [st.now.setup, ...Object.values(st.perSkill || {}).map((p) => p?._setup)]) if (su) { const k = su.stance + "|" + Object.entries(su.items || {}).filter(([, v]) => v).map(([a, b]) => a + ":" + b).sort().join(",") + "|" + (su.spell || ""); if (!sets.has(k)) sets.set(k, su); }
+    for (const [k, su] of sets) for (const { e, area } of enemyPool(ctx, L)) {
       const f = evalFight(ctx, L, { ...su, prayers: [cheapest.id] }, e, area, true);
       if (!(f.killsHr > 0) || !f.safe) continue;
       const bk = boneKill(e, setupItems(su));
-      fights.push({ style, su, e, area, xp1: (f.xpHr.Prayer || 0) / (1 + (f.makeHr || 0)), boneHr: bk.pts * f.killsHr, bone: bk.name });
+      fights.push({ style, su, key: e.Id + "|" + style + "|" + k, e, area, xp1: (f.xpHr.Prayer || 0) / (1 + (f.makeHr || 0)), boneHr: bk.pts * f.killsHr, bone: bk.name });
     }
   }
   if (!fights.length) return { steps: [], totalHours: 0, stuck: "no safe fight" };
@@ -1562,7 +1567,7 @@ function prayerRoute1(ctx, styles, pointsNow, xpStart = ctx.xp.Prayer || 0) {
   // one (fight, prayer set) -> Prayer XP/hr, points spent/hr, bone points/hr
   const memo = new Map();
   const rate = (fx, ids) => {
-    const k = fx.e.Id + "|" + fx.style + "|" + ids.join("+");
+    const k = fx.key + "|" + ids.join("+");
     if (memo.has(k)) return memo.get(k);
     const f = evalFight(ctx, L, { ...fx.su, prayers: ids }, fx.e, fx.area, true);
     const pts = ptsHrOf(f, ids, setupItems(fx.su));
@@ -1591,8 +1596,8 @@ function prayerRoute1(ctx, styles, pointsNow, xpStart = ctx.xp.Prayer || 0) {
     if (!best) { stuck = { level: lvl, points: Math.max(0, P) }; break; }
     // stay on the fight you're on unless the new one is clearly faster (no flip-flopping every few levels)
     const prev = steps[steps.length - 1];
-    if (prev && !(prev.enemy === best.fx.e.Id && prev.prayers.join() === best.ids.join())) {
-      const fx = short_.find((q) => q.e.Id === prev.enemy && q.style === prev.style), r = fx && rate(fx, prev.prayers);
+    if (prev && !(prev._key === best.fx.key && prev.prayers.join() === best.ids.join())) {
+      const fx = short_.find((q) => q.key === prev._key), r = fx && rate(fx, prev.prayers);
       // switching must save at least an hour and 10% of the step
       if (r && r.xpHr > 0 && prev.prayers.every((id) => (pById.get(id)?.level || 1) <= lvl)) { const h = (XP[to] - x) / r.xpHr; if (P + (r.boneHr - r.ptsHr) * h >= 0 && h * r.mk - best.h * best.r.mk < Math.max(1, 0.1 * h * r.mk)) best = { fx, ids: prev.prayers, r, h }; }
     }
@@ -1601,14 +1606,15 @@ function prayerRoute1(ctx, styles, pointsNow, xpStart = ctx.xp.Prayer || 0) {
     const xpHr = f.xpHr.Prayer > 0 ? f.xpHr.Prayer : best.r.xpHr;
     const h = (XP[to] - x) / xpHr, ptsHr = best.r.ptsHr * (f.killsHr / Math.max(1e-9, best.r.killsHr)), boneHr = boneKill(best.fx.e, setupItems(best.fx.su)).pts * f.killsHr;
     const last = steps[steps.length - 1], uses = usesFor(ctx, best.fx.su, f, h);
-    if (last && last.enemy === best.fx.e.Id && last.style === best.fx.style && last.prayers.join() === best.ids.join()) { last.to = to; last.hours += h; last.uses = addUses(last.uses, uses); last.pointsAfter = P + (boneHr - ptsHr) * h; }
+    if (last && last._key === best.fx.key && last.prayers.join() === best.ids.join()) { last.to = to; last.hours += h; last.uses = addUses(last.uses, uses); last.pointsAfter = P + (boneHr - ptsHr) * h; }
     else steps.push({
-      from: lvl, to, hours: h, uses, xpHr, style: best.fx.style, enemy: best.fx.e.Id, enemyName: enemyName(ctx, best.fx.e.Id), area: best.fx.area.id, areaName: best.fx.area.name,
+      _key: best.fx.key, from: lvl, to, hours: h, uses, xpHr, style: best.fx.style, enemy: best.fx.e.Id, enemyName: enemyName(ctx, best.fx.e.Id), area: best.fx.area.id, areaName: best.fx.area.name,
       stance: best.fx.su.stance, weapon: setupOut(ctx, best.fx.su).items?.Weapon?.name || null, prayers: best.ids, prayerNames: best.ids.map((id) => pById.get(id)?.name || nice(id)),
       ptsHr, boneHr, bone: boneKill(best.fx.e, setupItems(best.fx.su)).name, pointsAfter: P + (boneHr - ptsHr) * h,
     });
     P += (boneHr - ptsHr) * h; T += h; x = XP[to]; lvl = to;
   }
+  for (const q of steps) delete q._key;
   return { steps, totalHours: T, pointsNow, stuck };
 }
 
@@ -1864,4 +1870,4 @@ function enemyInfo(ctx, out) {
   for (const id of ids) { const e = ctx.enemy.get(id); if (e && ((e.Attacks || []).length || (e.Passives || []).length)) info[id] = SIM.describeEnemy(ctx.O, e); }
   return info;
 }
-module.exports = { usePerAttack, usesFor, ammoFits, planCtx, styleRoutePair, combatPlan, makeCtx, evalFight, bestSetup, bestTraining, enemyPool, XP, prayPay, buryPts, taskCoins };
+module.exports = { score, usePerAttack, usesFor, ammoFits, planCtx, styleRoutePair, combatPlan, makeCtx, evalFight, bestSetup, bestTraining, enemyPool, XP, prayPay, buryPts, taskCoins };

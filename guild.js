@@ -3,6 +3,7 @@
 const { stats, short } = require("./models");
 const { enemyLevel, enemyStyle } = require("./combat");
 const M = require("./mechanics");
+const { skipTicks } = require("./gearskills");
 
 // ---- lookups by id (guildModel runs once per level in every route) ----
 const IDX = new WeakMap();
@@ -217,8 +218,9 @@ function guildModel(O, components, models, combat, skills, levelOf, XP_TABLE, op
   const maxFought = Math.max(0, ...fought.map((r) => r.level));
   // a chance-based task: events/hr that can trigger it x your current chance; if you have no chance yet,
   // assume the cheapest shop upgrade you can buy now, else say what would unlock it
-  function chanceRate(type, nm, ctx, eventsHr, baseHow) {
-    const ch = chanceOf(type, nm, ctx);
+  // eventsHr can be a function of the chance (skipping steps leaves fewer steps to roll on)
+  function chanceRate(type, nm, ctx, events, baseHow) {
+    const ch = chanceOf(type, nm, ctx), evAt = (c) => (typeof events === "function" ? events(c) : events), eventsHr = evAt(ch);
     if (!(eventsHr > 0)) return { why: "no rate for the action that triggers it" };
     if (ch > 0) return { perHr: eventsHr * ch, how: baseHow + " (your " + pctS(ch) + " chance)" };
     const opts = BON.options(type, nm, ctx);
@@ -237,7 +239,7 @@ function guildModel(O, components, models, combat, skills, levelOf, XP_TABLE, op
       const g = c.reduce((a, sp) => a + ((sp.Costs?.Currencies || []).find((x) => x.Currency === "MelvorBase:GoldPieces")?.Quantity || 0), 0);
       const matsMap = {}; for (const sp of c) for (const i of sp.Costs?.Items || []) matsMap[i.Item] = (matsMap[i.Item] || 0) + i.Quantity;
       const mats = Object.entries(matsMap).map(([k, q]) => q + " " + itemName(k)).join(", ");
-      return { perHr: eventsHr * o.value, how: "buy " + c.map((sp) => sp.DisplayName).join(" then ") + " in the shop (" + gp(g) + " GP" + (mats ? " + " + mats : "") + ") for a " + pctS(o.value) + " chance, then " + baseHow, needsBuy: c.map((sp) => sp.Id) };
+      return { perHr: evAt(o.value) * o.value, how: "buy " + c.map((sp) => sp.DisplayName).join(" then ") + " in the shop (" + gp(g) + " GP" + (mats ? " + " + mats : "") + ") for a " + pctS(o.value) + " chance, then " + baseHow, needsBuy: c.map((sp) => sp.Id) };
     }
     return { why: "needs a bonus you don't have" + (opts.length ? ": e.g. " + opts.slice(0, 2).map((o) => o.name + (o.kind === "node" ? " (astrology node)" : o.kind === "shop" ? " (shop, " + missingReqs(o.obj.Requirements).map((m) => m.text).join(", ") + ")" : "")).join(" or ") : "") };
   }
@@ -572,20 +574,30 @@ function guildModel(O, components, models, combat, skills, levelOf, XP_TABLE, op
           rate = anyRow("Mining", (r) => r.earlyHr, (b) => b.r.name + " (" + pctS(b.r.breakChance) + " of swings break it early)");
         } else if (type === "ArtisanSkipStep") {
           what = "Skip " + sk + " steps";
-          const b = bestRow(sk, () => true, (r) => r.perHr * (r.steps || 1));
-          rate = !b ? { why: "nothing unlocked that counts" } : noMats(b) ? { why: "needs " + b.r.inputs.map((i) => itemName(i.Item)).join(" + ") + " (none in your bank)" } : chanceRate("ArtisanAction", "SkipStepChance", { skill: sk }, b.v, "make " + rowHow(b));
+          // a skip is only rolled while more than one step is left (ActiveArtisanRecipe): skips per item = its steps less the
+          // ticks it really takes. Each recipe has its own chance, and its crafts an hour already count the skips it has now
+          const ctxOf = (r) => ({ skill: sk, Recipe: r.id, Category: r.category, Subcategory: r.subcategory, Item: Object.keys(r.items || {})[0] }), chOf = (r) => Math.min(1, chanceOf("ArtisanAction", "SkipStepChance", ctxOf(r)));
+          const skipsHr = (r, c, now = c) => { const n = r.steps || 1, took = skipTicks(n, c); return (r.perHr * skipTicks(n, now) / took) * (n - took); };
+          const got = bestRow(sk, (r) => r.steps > 1, (r) => skipsHr(r, chOf(r))), b = got || bestRow(sk, (r) => r.steps > 1, (r) => r.perHr * r.steps);
+          rate = !b ? { why: "nothing unlocked that counts" } : noMats(b) ? { why: "needs " + b.r.inputs.map((i) => itemName(i.Item)).join(" + ") + " (none in your bank)" }
+            : got ? { perHr: got.v, how: "make " + rowHow(b) + " (your " + pctS(chOf(b.r)) + " chance)" } : chanceRate("ArtisanAction", "SkipStepChance", ctxOf(b.r), (c) => (c > 0 ? skipsHr(b.r, Math.min(1, c), 0) / c : b.v), "make " + rowHow(b));
+          if (rate.perHr && got) rate = { ...rate, row: b.r.id, rowSkill: sk, rowFrac: fracOf(sk, (r) => r.steps > 1, (r) => skipsHr(r, chOf(r)), b.v) };
         } else if (type === "ArtisanPreserveItem" || type === "PreserveCookingItem" || type === "PreserveHerbloreItem") {
           const s2 = type === "PreserveCookingItem" ? "Cooking" : type === "PreserveHerbloreItem" ? "Herblore" : sk;
           const st = { PreserveCookingItem: "CookingAction", PreserveHerbloreItem: "HerbloreAction" }[type] || "ArtisanAction";
           what = "Preserve " + (D.Item ? itemName(D.Item) : s2 + " ingredients");
-          const uses = (r) => (r.inputs || []).filter((i) => !D.Item || i.Item === D.Item).reduce((a, i) => a + i.Quantity, 0);
+          // what one craft asks for before anything is kept (the recipe's own amounts)
+          const uses = (r) => (r.inputsRaw || []).filter((i) => !D.Item || i.Item === D.Item).reduce((a, i) => a + i.Quantity, 0);
           const usesHr = (r) => (r.perHr / (r.successRate || 1)) * uses(r);
           // some upgrades only keep items of one recipe category (Preparation I, II, IV, V): each recipe has its own chance
           const kk = s2 + "|" + D.Item, mem = keptBy.get(kk) || keptBy.set(kk, new Map()).get(kk); // every tier of the task asks the same
-          const keepOf = (r) => { let v = mem.get(r); if (v === undefined) mem.set(r, (v = chanceOf(st, "PreservationChance", { skill: s2, Item: D.Item, Recipe: r.id, Category: r.category, Subcategory: r.subcategory }))); return v; };
+          const keepOf = (r) => { let v = mem.get(r); if (v === undefined) {
+            const c = { skill: s2, Item: D.Item, Recipe: r.id, Category: r.category, Subcategory: r.subcategory }; v = Math.min(1, chanceOf(st, "PreservationChance", c));
+            if (s2 === "Cooking") v += (1 - v) * (1 - (r.successRate ?? 1)) * Math.min(1, chanceOf(st, "PreservationChanceOnFail", c)); // a burnt cook rolls once more
+            mem.set(r, v); } return v; };
           const kept = bestRow(s2, (r) => uses(r) > 0, (r) => usesHr(r) * keepOf(r));
           const b = kept ? { r: kept.r, v: usesHr(kept.r) } : bestRow(s2, (r) => uses(r) > 0, usesHr);
-          rate = !b ? { why: bySkill[s2] ? "nothing unlocked uses it" : "no model for " + s2 } : noMats(b) ? { why: "needs " + b.r.inputs.map((i) => itemName(i.Item)).join(" + ") + " (none in your bank)" } : chanceRate(st, "PreservationChance", { skill: s2, Item: D.Item, Recipe: b.r.id, Category: b.r.category, Subcategory: b.r.subcategory }, b.v, "make " + rowHow(b));
+          rate = !b ? { why: bySkill[s2] ? "nothing unlocked uses it" : "no model for " + s2 } : noMats(b) ? { why: "needs " + b.r.inputs.map((i) => itemName(i.Item)).join(" + ") + " (none in your bank)" } : kept ? { perHr: kept.v, how: "make " + rowHow(b) + " (your " + pctS(keepOf(b.r)) + " chance)" } : chanceRate(st, "PreservationChance", { skill: s2, Item: D.Item, Recipe: b.r.id, Category: b.r.category, Subcategory: b.r.subcategory }, b.v, "make " + rowHow(b));
           // a named item is only kept by recipes that use it
           if (D.Item && rate?.perHr) { const rel = {}, k0 = kept ? keepOf(b.r) : 0; for (const r of bySkill[s2]?.rows || []) { if (!r.unlocked) continue; const v = usesHr(r) * (k0 ? keepOf(r) / k0 : 1); if (v > 0) rel[r.id] = v / b.v; } rate = { ...rate, row: b.r.id, rowSkill: s2, rowFrac: rel }; }
         } else if (type === "CombatStealHitpoints") {

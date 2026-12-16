@@ -669,7 +669,7 @@ test("hunting: every trap is read whole, whatever its name's length", async () =
 });
 
 test("quests: the last action still needs its whole recipe in the bank", () => {
-  const src = fs.readFileSync(path.join(ROOT, "quests.js"), "utf8"), useOf = new Function("return " + src.match(/const useOf = (.*);\n/)[1])();
+  const src = fs.readFileSync(path.join(ROOT, "quests.js"), "utf8"), useOf = new Function("return " + src.match(/const useOf = (.*);\r?\n/)[1])();
   assert.equal(useOf({ Quantity: 2, keep: 0 }, 5), 10); // nothing kept: n recipes
   assert.equal(useOf({ Quantity: 1, keep: 0.5 }, 0.5), 2); // half kept: one recipe is 2
   assert.ok(Math.abs(useOf({ Quantity: 1, keep: 0.2 }, 10 * 0.8 + 0.2) - (7.2 + 1.25)) < 1e-9); assert.equal(useOf({ Quantity: 3 }, 0), 0);
@@ -1001,4 +1001,61 @@ test("the whole-game plan never picks a target just for its XP when it can kill 
   const from = (o) => routePlan({ ...env, bestGpHr: null, only: "Thieving", noFast: true, plan: { shop: false, careful: true, keepGold: 0 }, ...o }).routes.Thieving.segments.filter((s) => s.from < 99).flatMap((s) => s.unlocks).flatMap((u) => u.use || []).map((x) => x.how);
   const hows = from({ now });
   assert.ok(hows.length && !hows.includes("Thieving: Bandit Leader"), hows.join(", "));
+});
+
+// ---- rate fixes (REVIEW-2026-12-15-skills.md, section 4) ----
+
+test("mining: a rock can give more than one item, so guild tasks for rocks are slower than items", async () => {
+  const { O, c, env } = await ctxOf(), { guildModel } = require(path.join(ROOT, "guild"));
+  const G = guildModel(O, c, [...env.models, ...env.extras], null, env.skills, env.levelOf, XPT, { BON: env.BON, only: "Mining", ignoreMats: true });
+  const rows = rowsOf(env, "Mining"), t = G.rows.find((x) => x.type === "MiningMineRock" && x.rateHr > 0 && rows.find((r) => r.id === x.row)?.perEvent > 1.01);
+  assert.ok(t, "a rock task on a rock that gives more than one item");
+  const r = rows.find((x) => x.id === t.row);
+  assert.ok(Math.abs(t.rateHr - r.perHr / r.perEvent) < 1e-6 * r.perHr, `${t.what}: ${t.rateHr}, the rock breaks ${r.perHr / r.perEvent} times an hour`);
+});
+
+test("artisan: skipped steps are the steps less the ticks a craft takes", () => {
+  const { skipTicks } = require(path.join(ROOT, "gearskills"));
+  assert.equal(skipTicks(4, 0), 4); assert.equal(skipTicks(1, 0.5), 1); assert.equal(skipTicks(2, 1), 1);
+  // a craft of n steps with chance p, played out
+  let seed = 7; const roll = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+  for (const [n, p] of [[3, 0.2], [6, 0.35]]) { let sum = 0; const N = 60000; for (let i = 0; i < N; i++) { let k = n; while (k > 0) { k -= k > 1 && roll() < p ? 2 : 1; sum++; } } assert.ok(Math.abs(sum / N - skipTicks(n, p)) < 0.02, `${n} steps at ${p}`); }
+});
+
+test("ranching: a land gives whole items only, rounded down each hour", () => {
+  const { wholeOf } = require(path.join(ROOT, "ranchplan"));
+  assert.equal(wholeOf([{ q: 5.93, dbl: 0 }]), 5); assert.equal(wholeOf([{ q: 1.4, dbl: 0 }, { q: 1.6, dbl: 0 }]), 3);
+  const v = wholeOf([{ q: 1.5 * 1.2, dbl: 0.2 }]); // 1.5 rounds to 1, doubled 3: 1.4 on average
+  assert.ok(Math.abs(v - 1.4) < 0.08, String(v)); assert.equal(wholeOf([{ q: 1.8, dbl: 0.2 }]), v, "the same answer every time");
+});
+
+test("farming: compost and water count while you can keep them up", async () => {
+  const { O, c } = await ctxOf(), { plotCare } = require(path.join(ROOT, "farmplan")), F = c["MelvorBase:Farming"];
+  const none = plotCare(O, F), rich = plotCare(O, F, { bank: Object.fromEntries(O.Item.filter((i) => i.Capabilities?.["MelvorBase:Compost"]).map((i) => ["MelvorBase:" + i.Id, 1e9])) });
+  const n = (x) => Object.values(x).flat().reduce((a, g) => a + g.n, 0), fed = (x) => Object.values(x).flat().reduce((a, g) => a + (g.compost ? g.n : 0), 0);
+  assert.ok(n(none) > 0); assert.equal(n(none), n(rich)); assert.ok(fed(rich) >= fed(none));
+  assert.deepEqual(plotCare(O, {}), {}, "no plots read: nothing to count");
+});
+
+test("gathering for another skill counts toward this skill's guild tasks", async () => {
+  const { env } = await atLevels({ Runecrafting: 80 }), { routePlan } = require(path.join(ROOT, "routes"));
+  const run = (o) => routePlan({ ...env, bestGpHr: null, only: "Runecrafting", noFast: true, ...o }).routes.Runecrafting;
+  const a = run({}), b = run({ preActs: { Runecrafting: { AirRune: 3e6 } } }), all = (R) => R.segments.flatMap((s) => s.tasks);
+  const key = rowsOf(env, "Runecrafting").find((r) => r.name === "Air Rune").id; assert.equal(key, "AirRune");
+  const t = all(b).filter((x) => x.note === "gathering"); assert.ok(t.some((x) => /Air Rune/.test(x.what)), t.map((x) => x.what).join(", "));
+  assert.ok(t.every((x) => x.hours === 0)); assert.equal(all(a).filter((x) => x.note === "gathering").length, 0); assert.ok(b.hours < a.hours);
+  assert.ok(Object.keys(a.acts).length && !Object.keys(a.acts).some((k) => k.startsWith("Runecrafting|")), "and what it gathers itself is passed on");
+});
+
+test("routes: an upgrade that only opens the next tier is bought with it, in order", async () => {
+  const { O, env } = await atLevels({ Herblore: 70 }), { routePlan } = require(path.join(ROOT, "routes"));
+  const R = routePlan({ ...env, bestGpHr: 1e6, only: "Herblore", noFast: true }).routes.Herblore, seen = [];
+  const id = (v) => String(v).split(":").pop(), own = new Set(R.segments.flatMap((s) => s.buys.map((b) => b.id)));
+  assert.ok(own.size > 0, "it buys something");
+  for (const b of R.segments.flatMap((s) => s.buys)) { for (const q of O.ShopPurchase.find((x) => x.Id === b.id).Requirements || []) if (id(q.Type) === "ShopPurchase" && own.has(id(q.Data.ShopPurchase))) assert.ok(seen.includes(id(q.Data.ShopPurchase)), b.name + " before its earlier tier"); seen.push(b.id); }
+});
+
+test("combat: losing a little more health never makes a fight look many times worse", async () => {
+  const { score } = require(path.join(ROOT, "combatplan")), f = (load) => ({ xpHr: { Strength: 30000 }, dmgHr: load * 12 * 600, maxHp: 600, safe: true });
+  const at = (x) => score(f(x), "Strength"); assert.ok(at(0.99) / at(1.01) < 1.02); assert.ok(at(0.5) > at(1) && at(1) > at(3));
 });

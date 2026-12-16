@@ -311,7 +311,9 @@ function questModel(opts) {
     if (r && ty === "FarmingPlantRecipe") return { skill: S2, r, unitsHr: Infinity }; // planting is one click: the level is what takes time
     if (!r || !(r.perHr > 0)) return null;
     const out = Object.values(r.items || {}).reduce((q, x) => q + x, 0) || 1;
-    return { skill: S2, r, unitsHr: ty === "ArtisanCreateRecipe" && D.UseOutputQuantity ? r.perHr * out : r.perHr };
+    // trees cut, rocks broken and catches are counted one by one, not per item
+    const per = /^(MiningMineRock|WoodcuttingCutTree|FishingFishRecipe)$/.test(ty) ? r.perEvent || 1 : 1;
+    return { skill: S2, r, unitsHr: ty === "ArtisanCreateRecipe" && D.UseOutputQuantity ? r.perHr * out : r.perHr / per };
   };
   // quest loot from an enemy that hits too hard: say so, with the drop chance and fight time
   const riskyLoot = (itemId) => {

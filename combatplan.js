@@ -635,12 +635,20 @@ function bestSetup(ctx, L, style, skill, enemyRef, pool, seed) {
     if (start.items[sl] || !cand[sl]?.length) continue;
     start.items[sl] = cand[sl].slice().sort((a, b) => protOf(ctx, b.id, style) - protOf(ctx, a.id, style))[0].id;
   }
-  // weapon first (with the rest as is), keep the best 3, then tune every other slot around each
+  // the same without armour: a set made for another style can hold this one at no accuracy at all (melee armour on a mage),
+  // and then taking off any one piece changes nothing, so the slot-by-slot tuning below would never leave it
+  const bare = { ...start.items };
+  for (const sl of ["Helmet", "Torso", "Legs", "Gloves", "Boots", "Offhand"]) bare[sl] = null;
+  // weapon first (with the rest as is, or bare when that does better), keep the best 3, then tune every other slot around each
   const wScores = [];
   for (const w of weapons) for (const sp of spellsOf(w)) {
-    const s = fix({ items: { ...start.items, Weapon: w }, prayers: [], spell: sp });
-    if (!ammoFits(ctx, w, s.items.Ammo)) continue;
-    wScores.push([ev(s), s]);
+    let top = null;
+    for (const items of [start.items, bare]) {
+      const s = fix({ items: { ...items, Weapon: w }, prayers: [], spell: sp });
+      if (!ammoFits(ctx, w, s.items.Ammo)) continue;
+      const v = ev(s); if (!top || v > top[0]) top = [v, s];
+    }
+    if (top) wScores.push(top);
   }
   wScores.sort((a, b) => b[0] - a[0]);
   let best = null, bestV = -1;
@@ -814,7 +822,7 @@ function guildMatch(ctx, g, style, stance, e) {
   if (g.enemy && g.enemy !== e.Id) return false;
   if (g.pStyle && g.pStyle !== style) return false;
   if (g.stance && stance !== "*" && g.stance !== stance) return false;
-  const lv = enemyLevel(e);
+  const lv = enemyLevel(ctx.O, e);
   if (lv < g.min || lv > g.max) return false;
   if (g.eStyle && enemyStyle(ctx.O, e) !== g.eStyle) return false;
   if (g.armour && !(eStat(e, "Armour") >= g.armour[0] && eStat(e, "Armour") <= g.armour[1])) return false;
@@ -1200,21 +1208,67 @@ function slayerPlan1(ctx, styles) {
     const fits = (c) => (!c.Master || short(c.Master) === short(mm.id)) && (!c.Currency || short(c.Currency) === "SlayerCoins");
     return Math.max(0, Math.trunc((mm.m[what]?.qty || 0) * (1 + modSum(prayMods(ctx, []), "SlayerTasks", name, fits))));
   };
-  const permitCost = (ids, owned) => { let sum = 0; const add = (id) => { if (owned.has(short(id)) || ctx.baseBON.ownedShop?.has(short(id))) return; owned.add(short(id)); const sp = (ctx.O.ShopPurchase || []).find((x) => x.Id === short(id)); for (const q of sp?.Requirements || []) if (short(q.Type) === "ShopPurchase") add(q.Data?.ShopPurchase); sum += (sp?.Costs?.Currencies || []).filter((c) => short(c.Currency) === "SlayerCoins").reduce((a, c) => a + c.Quantity, 0); }; for (const id of ids) add(id); return sum; };
+  // what buying permits takes, at fight time T: their price, and what the shop asks for first (dungeon clears, kills that open
+  // the dungeon, tasks done for a master, the permit before it). null = something this route can't do yet. `done` = the purse:
+  // tasks and permits the route already has; the fights use the gear and levels you have by then
+  const permitPlan = (ids, done, T) => {
+    const out = { gp: 0, coins: 0, hours: 0, clears: [], ids: [] }, seen = new Set(done.permits), st = atT(T);
+    const lv = st?._L || L, su = st?._setup || styles.Melee?.now?.setup;
+    const fightH = (id, area, runs) => { // hours for `runs` kills, null when it isn't safe
+      const e = ctx.enemy.get(short(id)); if (!e || !su || (e.Stats?.Stats || []).some((q) => short(q.Stat) === "MaximumWard" && q.Value > 0)) return null;
+      const f = evalFight(ctx, lv, su, e, area || 0, true); return f.killsHr > 0 && f.safe ? runs / f.killsHr : null; // a few clears: the food they eat doesn't matter
+    };
+    const statOf = (s, k) => (ctx.S[s] || {})[k] || 0;
+    const clear = (D) => {
+      const dg = (ctx.O.Dungeon || []).find((x) => x.Id === short(D.Dungeon)), runs = D.Value - statOf(D.Statistic, D.Dungeon); if (!dg) return false; if (runs <= 0) return true;
+      for (const q of dg.UnlockRequirements || []) {
+        const X = q.Data || {}, ty = short(q.Type);
+        if (ty === "EnemyStatistic") {
+          const n = X.Value - statOf(X.Statistic, X.Enemy); if (n <= 0) continue;
+          const x = enemyPool(ctx, lv, { allowEffects: true }).find((y) => y.e.Id === short(X.Enemy)), h = x ? fightH(X.Enemy, x.area, n) : null; if (h == null) return false;
+          out.hours += h; out.clears.push({ kind: "kill", id: short(X.Enemy), name: enemyName(ctx, short(X.Enemy)), n, hours: h });
+        } else if (ty === "Level") { const sk = short(X.Component?.Entity); if ((lv[sk] ?? ctx.lv[sk] ?? 1) < X.Level) return false; }
+        else if (ty === "AgilityTechniqueLevel") { if ((ctx.techLevels[short(X.Technique)] || 1) < X.Level) return false; }
+        else return false;
+      }
+      let h = 0;
+      for (const wv of dg.Enemies || []) {
+        const tw = (wv.Enemies || []).reduce((a, x) => a + (x.Weight || 1), 0) || 1;
+        for (const x of wv.Enemies || []) { const k = fightH(x.Enemy, dg.Darkness || 0, runs * (wv.Count || 1) * ((x.Weight || 1) / tw)); if (k == null) return false; h += k; }
+      }
+      out.hours += h; out.clears.push({ kind: "dungeon", id: dg.Id, name: dg.DisplayName, n: runs, hours: h });
+      return true;
+    };
+    const add = (id) => {
+      id = short(id); if (seen.has(id) || ctx.baseBON.ownedShop?.has(id)) return true; seen.add(id);
+      const sp = (ctx.O.ShopPurchase || []).find((x) => x.Id === id); if (!sp) return false;
+      for (const q of sp.Requirements || []) {
+        const D = q.Data || {}, ty = short(q.Type);
+        if (ty === "ShopPurchase") { if (!add(D.ShopPurchase)) return false; }
+        else if (ty === "DungeonStatistic") { if (!clear(D)) return false; }
+        else if (ty === "SlayerMasterStatistic") { if (((slayerStats[D.Statistic] || {})[D.Master] || 0) + (done.tasks[short(D.Master)] || 0) < D.Value) return false; }
+        else return false;
+      }
+      for (const c of sp.Costs?.Currencies || []) { if (short(c.Currency) === "SlayerCoins") out.coins += c.Quantity; else if (short(c.Currency) === "GoldPieces") out.gp += c.Quantity; }
+      out.ids.push(id); return true;
+    };
+    return ids.every(add) ? out : null;
+  };
   // the ways to work a master: which tasks you accept and how many of the others you block, with what it does to your coins
   const slayerStats = statsOf(ctx.c["MelvorBase:Slayer"]);
-  const ways = (mm, lvl, xpNeed, purse) => {
+  const ways = (mm, lvl, xpNeed, purse, T, xpLeft) => {
     const out = [], N = (mm.m.perKill || []).length, kills = (2 * mm.m.baseTaskLength + 3 * lvl) / 2;
     for (const permits of [false, true]) for (const heavy of [false, true]) {
       const r = rateAt(mm, lvl, permits, heavy), n = r.ok.length; if (!(r.netHr > 0)) continue;
       if (heavy && r.ok.every((x) => x.foodLight)) continue;
       const h = xpNeed / r.xpHr, tasks = (h * n) / (kills * r.t), bad = Math.max(0, N - n), paid = purse.blocked[mm.id] || 0;
-      const permit = permitCost(r.permits, new Set(purse.permits));
+      const pp = r.permits.length ? permitPlan(r.permits, purse, T) : null; if (r.permits.length && !pp) continue;
+      const permit = pp?.coins || 0, rate = xpLeft / (xpLeft / r.netHr + (pp?.hours || 0)); // a permit is got once: its hours count over all the XP still to come
       // a block slot opens after a few tasks for that master (counted on if half of this stretch gets there) or at a guild rank
       const slots = (mm.m.blockSlots || []).filter((b) => (b.unlock || []).every((q) => reqOk(ctx, q, L) === true || (q.type === "MasteryGuildRank" && ctx.baseBON.ranks?.has(short(q.rank))) || (q.type === "SlayerMasterStatistic" && q.value - ((slayerStats["MelvorBase:" + q.statistic] || {})[full(q.master)] || 0) <= tasks / 2))).length;
       for (let b = paid; b <= Math.max(paid, Math.min(bad, slots)); b++) {
         const rerolls = Math.max(0, bad - b) / n;
-        out.push({ mm, r, h, heavy, blocks: b, rerolls, coins: r.coinsHr * h - tasks * rerolls * mm.reroll - (b - paid) * mm.block - permit });
+        out.push({ mm, r, h, rate, tasks, buy: pp, heavy, blocks: b, rerolls, coins: r.coinsHr * h - tasks * rerolls * mm.reroll - (b - paid) * mm.block - permit });
       }
     }
     return out;
@@ -1222,7 +1276,7 @@ function slayerPlan1(ctx, styles) {
   // the quickest way that pays for itself (tasks that eat a lot of food only when no other does), else the one that runs least short
   const bestWay = (list, coins) => {
     const pays = list.filter((w) => coins + w.coins >= 0), light = pays.filter((w) => !w.heavy), from = light.length ? light : pays;
-    if (from.length) return from.reduce((a, w) => (w.r.netHr > a.r.netHr * 1.0001 || (w.r.netHr > a.r.netHr * 0.9999 && w.coins > a.coins) ? w : a));
+    if (from.length) return from.reduce((a, w) => (w.rate > a.rate * 1.0001 || (w.rate > a.rate * 0.9999 && w.coins > a.coins) ? w : a));
     return list.length ? list.reduce((a, w) => (w.coins > a.coins ? w : a)) : null;
   };
   for (const mm of masters) {
@@ -1252,7 +1306,7 @@ function slayerPlan1(ctx, styles) {
   };
   const route = [];
   let lvl = L.Slayer || 1, x = ctx.xp.Slayer || 0, T = 0;
-  const purse = { coins: ctx.wallet.slayerCoins || 0, blocked: {}, permits: new Set() };
+  const purse = { coins: ctx.wallet.slayerCoins || 0, blocked: {}, tasks: {}, permits: new Set() };
   const marks = [...new Set([...masters.map((m) => m.level), ...areaList(ctx).flatMap((a) => (a.unlock || []).filter((r) => r.type === "Level" && r.skill === "Slayer").map((r) => r.level))])].sort((a, b) => a - b);
   let after = null; // too weak for any task today: the melee step that has to be done first
   while (lvl < 99 && route.length < 16) {
@@ -1260,7 +1314,7 @@ function slayerPlan1(ctx, styles) {
     const list = [];
     for (const mm of masters) {
       if (mm.level > lvl || !(mm.m.unlock || []).every((r) => r.type === "Level" && r.skill === "Slayer")) continue;
-      list.push(...ways({ ...mm, rows: projRows(mm, T) }, lvl, XP[to] - x, purse));
+      list.push(...ways({ ...mm, rows: projRows(mm, T) }, lvl, XP[to] - x, purse, T, XP[99] - x));
     }
     const best = bestWay(list, purse.coins);
     if (!best) { // no task you can do yet: look again once the next melee step is done
@@ -1269,13 +1323,16 @@ function slayerPlan1(ctx, styles) {
       continue;
     }
     const h = best.h, short1 = Math.max(0, -(purse.coins + best.coins));
-    purse.coins = Math.max(0, purse.coins + best.coins); purse.blocked[best.mm.id] = best.blocks; permitCost(best.r.permits, purse.permits);
+    purse.coins = Math.max(0, purse.coins + best.coins); purse.blocked[best.mm.id] = best.blocks; purse.tasks[best.mm.id] = (purse.tasks[best.mm.id] || 0) + best.tasks;
+    // what to clear and buy before this step, and what it costs
+    const buy = best.buy?.ids.length ? { gp: best.buy.gp, coins: best.buy.coins, hours: best.buy.hours, clears: best.buy.clears, permits: best.buy.ids.map(nice) } : null;
+    for (const id of best.buy?.ids || []) purse.permits.add(id);
     best.r.permits = best.r.permits.map(nice);
     const st = atT(T);
     const last = route[route.length - 1];
-    if (last && last.master === best.mm.id && Math.abs(last.xpHr - best.r.xpHr) < 1 && last.permits.join() === best.r.permits.join() && last.blocks === best.blocks) { last.to = to; last.hours += h; last.coins += best.coins; last.short += short1; last.uses = addUses(last.uses, best.r.uses.map((u) => ({ id: u.id, qty: u.qty * h }))); }
-    else route.push({ from: lvl, to, uses: best.r.uses.map((u) => ({ id: u.id, qty: u.qty * h })), master: best.mm.id, masterName: best.mm.name, xpHr: best.r.xpHr, coinsHr: best.r.coinsHr, coins: best.coins, rerolls: best.rerolls, reroll: best.mm.reroll, blocks: best.blocks, heavy: best.heavy, short: short1, hours: h, permits: best.r.permits, skip: best.mm.rows.filter((q) => !best.r.ok.some((o) => o.enemy === q.enemy)).map((q) => q.name), melee: st ? { Attack: st._L.Attack, Strength: st._L.Strength, Defence: st._L.Defence } : null });
-    lvl = to; x = XP[to]; T += h;
+    if (last && !buy && last.master === best.mm.id && Math.abs(last.xpHr - best.r.xpHr) < 1 && last.permits.join() === best.r.permits.join() && last.blocks === best.blocks) { last.to = to; last.hours += h; last.coins += best.coins; last.short += short1; last.uses = addUses(last.uses, best.r.uses.map((u) => ({ id: u.id, qty: u.qty * h }))); }
+    else route.push({ from: lvl, to, uses: best.r.uses.map((u) => ({ id: u.id, qty: u.qty * h })), master: best.mm.id, masterName: best.mm.name, xpHr: best.r.xpHr, coinsHr: best.r.coinsHr, coins: best.coins, rerolls: best.rerolls, reroll: best.mm.reroll, blocks: best.blocks, heavy: best.heavy, short: short1, hours: h, buy, permits: best.r.permits, skip: best.mm.rows.filter((q) => !best.r.ok.some((o) => o.enemy === q.enemy)).map((q) => q.name), melee: st ? { Attack: st._L.Attack, Strength: st._L.Strength, Defence: st._L.Defence } : null });
+    lvl = to; x = XP[to]; T += h + (buy?.hours || 0);
   }
   for (const mm of masters) { delete mm.m; for (const r of mm.rows) { delete r.areaObj; delete r.usesKill; } }
   const stuck = lvl >= 99 ? null : { level: lvl, why: route.length ? "no Slayer task above this level is safe with the gear you can make" : "every Slayer task hits too hard or eats too much food for now: train Attack, Strength and Defence first" };

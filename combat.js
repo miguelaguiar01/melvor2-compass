@@ -4,11 +4,17 @@ const { stats, short } = require("./models");
 
 const lvlOf = (e, k) => (e.Levels.find((x) => x.Key === "MelvorBase:" + k) || {}).Value || 1;
 
-// Enemy combat level. Checked against the kill counts stored in your guild tasks
-// (e.g. Magic Cow must be <= 9 and Grumpy Golem 20-29, which the Melvor 1 formula gets wrong).
-function enemyLevel(e) {
-  const melee = lvlOf(e, "Attack") + lvlOf(e, "Strength");
-  return Math.max(1, Math.floor((lvlOf(e, "Defence") + lvlOf(e, "Hitpoints") + Math.max(melee, 1.5 * lvlOf(e, "Ranged"), 1.5 * lvlOf(e, "Magic"))) / 4));
+// Enemy combat level, as the game works it out (Enemy.get_CombatLevel): the highest of CombatStyle.ComputeCombatLevel over
+// the styles its own stances use (Enemy.get_AvailableStyles), each max(1, floor(sum of level x ratio)). Hitpoints don't count.
+// A level an enemy doesn't list is 1. (The ratios are the style's CombatLevelRatios in the game data.)
+const levelMemo = new WeakMap();
+function enemyLevel(O, e) {
+  let v = levelMemo.get(e); if (v != null) return v;
+  const styles = new Set((e.Stances || []).map((w) => O.AttackStance.find((s) => "MelvorBase:" + s.Id === w.Stance)?.CombatStyle));
+  v = 1;
+  for (const s of O.CombatStyle || []) if (styles.has("MelvorBase:" + s.Id)) v = Math.max(v, Math.floor((s.CombatLevelRatios || []).reduce((a, r) => a + lvlOf(e, short(r.Level)) * r.Ratio, 0)));
+  levelMemo.set(e, v);
+  return v;
 }
 
 function enemyStyle(O, e) {
@@ -60,7 +66,7 @@ function combatModel(O, components) {
     const killsPerHr = 3600 / secPerKill, dmgPerKill = (dealt[id] || 0) / kills;
     goldPred += kills * avgGold(e);
     return {
-      id: e.Id, name: e.DisplayName, level: enemyLevel(e), style: enemyStyle(O, e), hp: lvlOf(e, "Hitpoints") * 10,
+      id: e.Id, name: e.DisplayName, level: enemyLevel(O, e), style: enemyStyle(O, e), hp: lvlOf(e, "Hitpoints") * 10,
       kills, hitPct: atk ? (100 * (hit[id] || 0)) / atk : null, secPerKill, killsPerHr,
       dmgPerHr: dmgPerKill * killsPerHr,
       xpPerHr: dmgPerKill * killsPerHr * 0.4 * xpFactor, hpXpPerHr: dmgPerKill * killsPerHr * 0.133 * hpFactor,
@@ -88,7 +94,7 @@ function combatModel(O, components) {
   const inArea = new Set(O.CombatArea.flatMap((ar) => (ar.UnlockRequirements || []).length ? [] : (ar.Enemies || []).map(short)));
   const anyArea = new Set(O.CombatArea.flatMap((ar) => (ar.Enemies || []).map(short)));
   const estimates = O.Enemy.filter((e) => !killed["MelvorBase:" + e.Id] && anyArea.has(e.Id)).map((e) => {
-    const level = enemyLevel(e);
+    const level = enemyLevel(O, e);
     if (level > maxFought + 10) return null;
     const hit = Math.min(0.95, Math.max(0.05, hitFrom(acc, evasion(e))));
     const hp = lvlOf(e, "Hitpoints") * 10;
@@ -112,7 +118,7 @@ function combatModel(O, components) {
       const e = E[id]; if (!e) return null;
       const hit = Math.min(0.95, Math.max(0.05, hitFrom(acc, evasion(e))));
       const hp = lvlOf(e, "Hitpoints") * 10;
-      return { hit, hp, level: enemyLevel(e), fightSec: (hp / (dmgPerHit * hit)) * attackSec };
+      return { hit, hp, level: enemyLevel(O, e), fightSec: (hp / (dmgPerHit * hit)) * attackSec };
     },
     estimateNote: `Rough guesses for enemies you haven't fought (up to level ${maxFought + 10}), from your recent accuracy and damage. They ignore armour and how hard the enemy hits.`,
   };

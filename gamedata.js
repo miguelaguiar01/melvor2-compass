@@ -175,13 +175,18 @@ function withCategoryLocks(g) {
   // a constellation's second lock ("Mining 8 or Strength 8": AstrologyActionComponent.AreConstellationRequirementsMet needs both)
   for (const c of O.AstrologyConstellation || []) if (c.SecondaryRequirements?.length) c.Requirements = [...(c.Requirements || []), ...anyOf(c.SecondaryRequirements)];
   const byList = (k) => new Map((O[k] || []).filter((c) => c?.Id && c.Requirements?.length).map((c) => [c.Id, c]));
-  const recipeCat = byList("RecipeCategory"), recipeSub = byList("RecipeSubcategory"), farmCat = byList("FarmingCategory"), huntLoc = byList("HuntingLocation");
+  const recipeCat = byList("RecipeCategory"), recipeSub = byList("RecipeSubcategory"), farmCat = byList("FarmingCategory"), huntLoc = byList("HuntingLocation"), thiefLoc = byList("ThievingLocation");
   const short = (s) => String(s || "").replace(/^MelvorBase:/, "");
+  // the game only offers the recipes its skills list (EntityConfig; ArtisanActionComponent.PopulateActiveRecipes): a few are in
+  // the data but nowhere in the game (Bone Arrows in Beastcrafting)
+  const offered = new Set(Object.values(g.EntityConfig || {}).flatMap((e) => [...(e?.Recipes || []), ...(e?.GrainMillRecipes || [])]).map((r) => short(r?.Id || r)));
+  for (const k of Object.keys(O)) if (/Recipe$/.test(k) && Array.isArray(O[k]) && O[k].some((r) => offered.has(r?.Id))) O[k] = O[k].filter((r) => !r?.Id || offered.has(r.Id));
   const key = (q) => q.Type === "MelvorBase:Level" ? "L|" + q.Data?.Component?.Entity : q.Type + "|" + JSON.stringify(q.Data);
   for (const k of Object.keys(O)) {
     if (!Array.isArray(O[k]) || !/Recipe$|PotionGroup$|Animal$/.test(k)) continue;
-    // a Hunting area has locks of its own too (the Torag Grounds, the Moonlit Hills: ActiveHuntingAnimal checks both)
-    const cats = k === "FarmingRecipe" ? [farmCat] : k === "HuntingAnimal" ? [huntLoc] : [recipeCat, recipeSub];
+    // a Hunting area has locks of its own too (the Torag Grounds, the Moonlit Hills: ActiveHuntingAnimal checks both), and so
+    // has a Thieving one (the Mage Tower wants a wizard hat and robes on your toolbelt, the Gol Camp Hunting 80)
+    const cats = k === "FarmingRecipe" ? [farmCat] : k === "ThievingRecipe" ? [thiefLoc] : k === "HuntingAnimal" ? [huntLoc] : [recipeCat, recipeSub];
     for (const r of O[k]) {
       if (!r || typeof r !== "object") continue;
       const extra = [];

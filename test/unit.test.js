@@ -828,3 +828,36 @@ test("the save header gives the character's name and save slot (for the characte
   assert.ok(s.who && typeof s.who.name === "string" && s.who.name.length > 0 && s.who.name.length <= 40, "a name: " + JSON.stringify(s.who));
   assert.ok(!/[\u0000-\u001f]/.test(s.who.name + (s.who.slot || "")), "no control characters");
 });
+
+test("enemy combat levels are the game's own: the best of the styles it fights with, Hitpoints left out", () => {
+  const { enemyLevel } = require(path.join(ROOT, "combat"));
+  const O = require(path.join(ROOT, "gamedata")).loadGameData().Objects, at = (id) => enemyLevel(O, O.Enemy.find((e) => e.Id === id));
+  assert.equal(at("MangroveCaterpillar"), 40); // floor(0.325 x 49 + 0.325 x 46 + 0.25 x 40), it read 39 with Hitpoints in it
+  assert.equal(at("MagicCow"), 9); assert.equal(at("GrumpyGolem"), 25);
+});
+
+test("recipes the game doesn't offer are left out, and a Thieving place's own locks count", async () => {
+  const O = require(path.join(ROOT, "gamedata")).loadGameData().Objects, { parseSave } = require(path.join(ROOT, "melvor-save"));
+  const ids = new Set(O.ArtisanRecipe.map((r) => r.Id));
+  for (const id of ["BoneArrow", "DragonBoneBolts", "SpectreArrow", "ToragTrap"]) assert.ok(!ids.has(id), id);
+  assert.ok(ids.size > 700, "the rest stay");
+  const c = (await parseSave(FIX)).components, M = require(path.join(ROOT, "mechanics")), BON = M.bonusEngine(O, c, M.astrologyState(O, c));
+  const row = (id) => require(path.join(ROOT, "gearskills")).thieving(O, c["MelvorBase:Thieving"], 99, BON, c).rows.find((r) => r.id === id);
+  assert.equal(row("WizardScholar").unlocked, false);
+  assert.ok(row("WizardScholar").otherReqs.some((x) => /Fire Wizard Hat on your toolbelt/.test(x)));
+  assert.equal(row("Chieftain").unlocked, false); assert.ok(row("Chieftain").otherReqs.includes("Hunting 80"));
+  // the hat and robes take the place of what you wear there: the Balaclava's 15 stealth goes
+  BON.toolbelt.Thieving = new Set(["Balaclava", "FireWizardHat", "FireWizardRobes"]);
+  assert.equal(row("WizardScholar").unlocked, true);
+});
+
+test("Magic's best gear never keeps melee armour that leaves you no accuracy", async () => {
+  const { parseSave } = require(path.join(ROOT, "melvor-save"));
+  const M = require(path.join(ROOT, "mechanics")), CP = require(path.join(ROOT, "combatplan")), O = require(path.join(ROOT, "gamedata")).loadGameData().Objects;
+  const c = (await parseSave(FIX)).components, ctx = CP.makeCtx(O, c, M.bonusEngine(O, c, M.astrologyState(O, c), {}));
+  // a full Mithril set takes 134 off your magic accuracy: no single piece off helps, so it once planned 947 h of Golbins at 4.5 XP/hr
+  ctx.equipped = { Helmet: "MithrilHelmet", Torso: "MithrilPlatebody", Legs: "MithrilPlatelegs", Gloves: "MithrilGloves", Boots: "MithrilBootsU", Weapon: "Adamant2HSword", Cape: "HobgolbinChiefCape", Amulet: "SilverTopazAmulet", RingSlot1: "SilverSapphireRing" };
+  ctx.lv = { ...ctx.lv, Attack: 50, Strength: 56, Defence: 40 };
+  const r = CP.bestTraining(ctx, { ...ctx.lv }, "Magic", "Magic", "plan");
+  assert.ok(r.f.xpHr.Magic > 1000, "Magic XP/hr " + r.f.xpHr.Magic + " with " + JSON.stringify(r.setup.items));
+});

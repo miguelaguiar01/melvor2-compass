@@ -193,6 +193,7 @@ function routePlan(opts) {
     const xpOf = (sk) => (components["MelvorBase:" + sk]?.Experience || 0) + (trained[sk] || 0);
     const lvl = (sk) => (trained[sk] ? Math.max(lvlNow(sk), Math.min(TARGET, levelOf(xpOf(sk)))) : lvlNow(sk));
     const REQ = REQof(skill);
+    const beltReqs = (id) => ITEM_BY.get(id)?.Capabilities?.["MelvorBase:Toolbelt"]?.Requirements || [];
     const produced = { ...(opts.bag?.produced || {}) }; // items made so far, by this route or the plan's earlier steps (for "make 1,000 of X first" unlocks)
     const reqMet = (q, L, own) => {
       const ty = short(q.Type), D = q.Data || {};
@@ -201,7 +202,8 @@ function routePlan(opts) {
       if (ty === "ShopPurchase") return own.has(short(D.ShopPurchase));
       if (ty === "MasteryGuildRank") return ranks.has(short(D.Rank));
       if (ty === "AstrologyMajorNodeUnlocked") return BON.nodes.has(short(D.MajorNode));
-      if (ty === "ToolbeltItemEquipped") return BON.equipped.has(short(D.Item)) || (stock[D.Item] || 0) > 0;
+      // worn now, or yours (in the bank, or made by the plan) with the levels to wear it: the step that uses it says to put it on
+      if (ty === "ToolbeltItemEquipped") return BON.equipped.has(short(D.Item)) || (((stock[D.Item] || 0) > 0 || (produced[D.Item] || 0) > 0) && beltReqs(D.Item).every((x) => reqMet(x, L, own)));
       if (ty === "ItemStatistic") return statVal(D.Statistic, D.Item) + (produced[D.Item] || 0) >= D.Value;
       if (ty === "AgilityCourseStatistic") return statVal(D.Statistic, D.Course) >= D.Value;
       if (ty === "AstrologyEventStatistic") return statVal(D.Statistic, D.Event) >= D.Value;
@@ -218,6 +220,7 @@ function routePlan(opts) {
     let others = current.filter((m) => m.skill !== skill);
     const rejected = new Map(); // shop id -> when it was last turned down
     const keyed = new Set(); // locked chests whose own key the route has put together: no more lockpicks
+    const cantMake = new Map(); // locked action (by name) -> what the items it asks for first are waiting on
     const notWorth = new Map(); // action -> {saved, cost}: an unlock after 99 that costs more time than it saves
     const passive = skill === "Farming" || skill === "Ranching";
     let lastGuild = null, lastRows = [], lastL = 0;
@@ -266,7 +269,7 @@ function routePlan(opts) {
     };
     // ---- opening a skill the save hasn't started: the game keeps it shut until a few small things are done (Agility:
     // Cooking 15, Cooking: 20 Raw Shrimp...). `opens`: those things, in order, with their hours; the XP they give counts
-    const opened = new Set(), opens = [];
+    const opened = new Set(), opens = [], onBelt = new Set(); // onBelt: gear the route has told you to put on
     const gateOf = (sk) => anyOf((O.SkillNavigationOption || []).find((x) => x.Id === sk)?.Requirements);
     const closed = (sk) => !opened.has(sk) && !(xpOf(sk) > 0) && sk !== "Shop" && gateOf(sk).length > 0;
     const rowsOf = (sk) => others.find((m) => m.skill === sk)?.rows || [];
@@ -308,6 +311,21 @@ function routePlan(opts) {
       }
       if (depth > 6) return null;
       if (ty === "Level") return raise(short(D.Component?.Entity), D.Level, take, why, depth);
+      if (ty === "ToolbeltItemEquipped") { // gear a place asks for: the levels to wear it, then make one
+        let h = 0;
+        for (const w of beltReqs(D.Item)) { const x = meet(w, take, why, depth + 1); if (x == null) return null; h += x; }
+        if ((stock[D.Item] || 0) + (produced[D.Item] || 0) > 0) return h;
+        if (!unit(D.Item)) { // its recipe is a few levels away
+          const mk = (prodOthers.get(D.Item) || []).filter((x) => !x.pas && x.r.level > lvl(x.skill) && x.r.level <= TARGET && (x.r.inputs || []).every((i) => unit(i.Item)) && (REQof(x.skill).get(x.r.id) || []).every((y) => short(y.Type) === "Level" ? short(y.Data?.Component?.Entity) === x.skill || reqMet(y, lastL || 1, owned) : reqMet(y, lastL || 1, owned))).sort((a, b) => a.r.level - b.r.level)[0];
+          const x = mk ? raise(mk.skill, mk.r.level, take, itemName(D.Item), depth + 1) : null; if (x == null) return null;
+          h += x; if (!take) return h;
+        }
+        const u = unit(D.Item); if (!u) return take ? h : null;
+        if (!take) return h + u.h + u.hp;
+        const mh = matHours(gatherCost(D.Item, 1, true)); produced[D.Item] = (produced[D.Item] || 0) + 1;
+        opens.push({ kind: "get", item: itemName(D.Item), need: 1, have: 0, target: D.Item, why, skill: u.skill, action: u.how.split(": ").slice(1).join(": "), hours: mh });
+        return h + mh;
+      }
       const target = D.Item || D.Enemy || D.Animal || D.Recipe || D.Currency, have = statVal(D.Statistic, target) + (D.Item ? produced[D.Item] || 0 : 0), need = D.Value - have;
       if (!(need > 0)) return 0;
       const put = (o) => { if (take) opens.push({ need: D.Value, have, stat: D.Statistic, target, why, hours: 0, ...o }); return o.hours || 0; };
@@ -501,6 +519,12 @@ function routePlan(opts) {
       const L = levelOf(xp);
       const atTarget = L >= TARGET;
       const ev = { level: L, opens: [], buys: [], ranks: [], tasks: [], unlocks: [] };
+      // gear an action needs on the toolbelt that isn't there yet: say so where it's first used
+      const putOn = (r) => {
+        const need = (REQ.get(r?.id) || []).filter((q) => short(q.Type) === "ToolbeltItemEquipped" && !BON.toolbelt?.[skill]?.has(short(q.Data.Item)) && !onBelt.has(q.Data.Item)); if (!need.length) return;
+        for (const q of need) onBelt.add(q.Data.Item);
+        ev.opens.push({ kind: "wear", items: need.map((q) => itemName(q.Data.Item)), item: itemName(need[0].Data.Item), target: need[0].Data.Item, skill, why: r.name, hours: 0 });
+      };
       const flushOpens = () => { for (const o of opens.splice(0)) { t.detour += o.hours; ev.opens.push(o); } };
       let { m, rows, c2 } = buildAt(L);
       setRows(rows);
@@ -577,6 +601,7 @@ function routePlan(opts) {
         const q = Math.max(0, 1 - (progress.get(g.task) || 0)), r = rowOf(g);
         let h = q * g.hours;
         if (r) {
+          putOn(r);
           let gx = r.xpPerHr * h, wait = null, waitH = 0; const gh = [], gu = [];
           if (r.inputs?.length && gx > 0) { const e = evalRow(r, gx, true); if (!e) return false;
             // mostly waiting for crops or animals: say so (the hours are the wait, not work)
@@ -631,14 +656,14 @@ function routePlan(opts) {
         if (!(rNow > 0)) break;
         let pick = null;
         for (const r of rows) {
-          if (r.unlocked || !(r.xpPerHr > rNow * 1.02) || (r.level != null && r.level > L)) continue;
+          if (r.unlocked || !(r.xpPerHr > rNow * 1.02) || (r.level != null && r.level > L) || (careful && r.risk)) continue;
           const req = REQ.get(r.id); if (!req) continue;
           let ok = true, cost = 0; const plan = [];
           for (const q of req) {
             const met = reqMet(q, L, owned);
             if (met) continue;
-            // "Mining 8 or Strength 8": a few low levels in another skill
-            if (met === false && short(q.Type) === "AnyOf") { const h = meet(q, false, r.name, 0); if (h == null) { ok = false; break; } cost += h; plan.push({ q }); continue; }
+            // "Mining 8 or Strength 8": a few low levels in another skill; or clothes the place asks for
+            if (met === false && /^(AnyOf|ToolbeltItemEquipped)$/.test(short(q.Type))) { const h = meet(q, false, r.name, 0); if (h == null) { ok = false; break; } cost += h; plan.push({ q }); continue; }
             if (met === null || short(q.Type) !== "ItemStatistic") { ok = false; break; }
             const it = q.Data.Item, need = q.Data.Value - statVal(q.Data.Statistic, it) - (produced[it] || 0);
             const P = rows.filter((x) => x.unlocked && (x.items || {})[it] > 0 && x.perHr > 0).sort((a, b) => b.perHr * b.items[it] - a.perHr * a.items[it])[0];
@@ -735,7 +760,7 @@ function routePlan(opts) {
         if (waitsTooLong(main)) return { skill, level: L, error: waitWhy(main, L) };
         const T = dXP / main.eff, k = T / Math.max(main.hMain + main.hG, main.hP || 0);
         t.main += main.hMain * k; t.gather += main.hG * k; t.wait += T - (main.hMain + main.hG) * k;
-        xp += dXP;
+        xp += dXP; putOn(main.r);
         credit(main.r, main.hMain * k); earn(main.r, main.hMain * k);
         ev.main = { id: keyOf(main.r), name: main.r.name, xpPerHr: main.r.xpPerHr, eff: main.eff, hours: T, risk: main.r.risk || null, gather: main.how, use: main.use || [] };
       }
@@ -752,6 +777,7 @@ function routePlan(opts) {
           seen.add(keyOf(r));
           const own2 = new Set(owned), bon = []; let cost = 0;
           for (const d of todo) {
+            if (d.meetH != null) { cost += d.meetH; continue; }
             if (d.sp) { if (own2.has(d.sp.Id)) continue; own2.add(d.sp.Id); bon.push(...BON.bonusesOf(d.sp.Provides?.Bonuses)); cost += shopCost(d.sp, false)?.h || 0; continue; }
             const need = d.q.Data.Value - statVal(d.q.Data.Statistic, d.it) - (produced[d.it] || 0); if (!(need > 0)) continue;
             const h = need / (d.P.perHr * d.P.items[d.it]), e = evalRow(d.P, d.P.xpPerHr * h, false), T = e ? Math.max(e.hMain + e.hG, e.hP) : h;
@@ -796,6 +822,7 @@ function routePlan(opts) {
                   add(sp); for (const x of chain) todo.push({ sp: x }); continue;
                 }
               }
+              if (met === false && /^(AnyOf|ToolbeltItemEquipped)$/.test(ty)) { const h = meet(q, false, r.name, 0); if (h == null) { ok = false; break; } todo.push({ q, meetH: h }); continue; }
               if (met === null || ty !== "ItemStatistic") { ok = false; break; }
               const it = q.Data.Item, P = rows.filter((x) => x.unlocked && (x.items || {})[it] > 0 && x.perHr > 0).sort((a, b) => b.perHr * b.items[it] - a.perHr * a.items[it])[0];
               if (!P) { ok = false; break; }
@@ -807,6 +834,7 @@ function routePlan(opts) {
             if (!w.needed && w.saved <= w.cost) { notWorth.set(keyOf(r), w); continue; }
             notWorth.delete(keyOf(r));
             for (const d of todo) {
+              if (d.meetH != null) { if (reqMet(d.q, L, owned) !== true) { meet(d.q, true, r.name, 0); flushOpens(); any = any || reqMet(d.q, L, owned) === true; } continue; }
               if (d.sp) {
                 if (owned.has(d.sp.Id)) continue;
                 const c = shopCost(d.sp, true); if (!c) continue;
@@ -817,7 +845,7 @@ function routePlan(opts) {
               const need = d.q.Data.Value - statVal(d.q.Data.Statistic, d.it) - (produced[d.it] || 0);
               if (need <= 0) continue;
               const h = need / (d.P.perHr * d.P.items[d.it]), e = evalRow(d.P, d.P.xpPerHr * h, true);
-              if (!e) continue;
+              if (!e) { const x = missing(d.P); if (x.length) cantMake.set(r.name, d.P.name + " needs " + x.join(", ")); continue; }
               const T = Math.max(e.hMain + e.hG, e.hP);
               xp += d.P.xpPerHr * h + e.xG; t.detour += T; credit(d.P, h); earn(d.P, h); any = true;
               ev.unlocks.push({ name: r.name, by: d.P.name, qty: Math.ceil(need), item: itemName(d.it), hours: T, use: e.use });
@@ -874,8 +902,9 @@ function routePlan(opts) {
 
     // what the route can't do: tasks still not possible at 99
     const own = new RegExp("^Reach " + skill + " level");
+    const lockWhy = (why) => { const k = [...cantMake.keys()].find((n) => why.startsWith("locked: " + n + " needs ")); return k ? why + " (" + cantMake.get(k) + ")" : why; };
     const outside = (lastGuild?.rows || []).filter((g) => !routeDone.has(g.task) && (g.hours == null || g.type === "Level"))
-      .map((g) => ({ task: g.task, what: g.what, need: g.need, have: g.have, type: g.type, points: g.points, why: g.type === "Level" ? (own.test(g.what) ? "past level " + TARGET : "needs another skill's level") : g.why || "not possible yet" }))
+      .map((g) => ({ task: g.task, what: g.what, need: g.need, have: g.have, type: g.type, points: g.points, why: g.type === "Level" ? (own.test(g.what) ? "past level " + TARGET : "needs another skill's level") : lockWhy(g.why || "not possible yet") }))
       .concat([...blocked.values()].filter(([g]) => !routeDone.has(g.task)).map(([g, why]) => ({ task: g.task, what: g.what, need: g.need, have: g.have, type: g.type, points: g.points, why })));
     const finalPoints = (lastGuild?.sum?.earned || 0) + [...routeDone.values()].reduce((a, d) => a + d.points, 0);
     const R = rankList(skill), total = lastGuild?.sum?.total || 0;

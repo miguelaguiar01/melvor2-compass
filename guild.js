@@ -188,7 +188,7 @@ function guildModel(O, components, models, combat, skills, levelOf, XP_TABLE, op
   const BON = opts.BON || M.bonusEngine(O, components, astro);
   const missingReqs = (reqs) => M.reqStatus(reqs, components, levelOf, S, O).filter((m) => !(m.shop && BON.ownedShop.has(short(m.shop))));
   if (CG) {
-    const asRow = (r, extra = {}) => ({ id: r.enemy, name: enemyNameOf(r.enemy), e: enemies[r.enemy], level: enemyLevel(enemies[r.enemy]), style: enemyStyle(O, enemies[r.enemy]),
+    const asRow = (r, extra = {}) => ({ id: r.enemy, name: enemyNameOf(r.enemy), e: enemies[r.enemy], level: enemyLevel(O, enemies[r.enemy]), style: enemyStyle(O, enemies[r.enemy]),
       pStyle: r.style, stance: r.stance, areaEffect: !!r.areaEffect, area: r.area, stanceName: r.stanceName, fromPlan: r.fromPlan, safe: r.safe, killsPerHr: r.killsHr, dmgPerHr: r.dmgHr,
       evadesPerKill: r.killsHr > 0 ? r.evadesHr / r.killsHr : 0, hitsHr: r.hitsHr, takenHr: r.takenHr, prayHr: r.prayHr, prayPaid: r.prayPaid, prayNames: r.prayNames, minHit: r.minHit, maxHit: r.maxHit, secPerKill: r.secPerKill, items: CG.drops[r.enemy] || {}, ...extra });
     fought = CG.rows.filter((r) => enemies[r.enemy]).map((r) => asRow(r));

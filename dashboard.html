@@ -1121,7 +1121,7 @@
   .qunl, .qcust { overflow-wrap: anywhere; }
   .qnowh { margin-bottom: 4px; overflow-wrap: anywhere; }
   .qsoon { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
-  .qsoon .chip { white-space: normal; }
+  .qsoon .chip, .d .chip { white-space: normal; max-width: 100%; }
   .unx .d.qwhy { color: var(--status-warn); }
   .unx .grow { min-width: 0; overflow-wrap: anywhere; }
 
@@ -2600,6 +2600,9 @@ function cpHowWorked(P) {
 // ---- slayer ----
 // the tasks to turn down, and how: blocked once, or rerolled each time they come up
 const slSkip = (r) => { const n = Math.min(r.blocks || 0, r.skip.length), all = r.skip.join(", "); return n >= r.skip.length ? `block ${all}` : n ? `turn down ${all}: block ${n} of them, reroll the rest` : `reroll ${all}`; };
+// a Slayer permit: what the shop wants first, and its price
+const slClear = (c) => (c.kind === "kill" ? `Kill ${fmt(c.n)} ${c.name}` : `Clear ${c.name} ${fmt(c.n)} time${c.n === 1 ? "" : "s"}`);
+const slPrice = (b) => `${andList([b.gp ? cpt(b.gp) + " GP" : "", b.coins ? cpt(b.coins) + " Slayer coins" : ""].filter(Boolean))} in the shop`;
 const slCoins = (r) => r.coins == null ? "" : r.short > 1 ? `<span class="ckwarn">About ${cpt(r.short)} Slayer coins short: the rerolls cost more than these tasks pay</span>` : `${r.coins >= 0 ? "Leaves about +" : "Uses up about "}${cpt(Math.abs(r.coins))} Slayer coins${r.rerolls > 0.05 ? `, after ${r.rerolls.toFixed(1)} rerolls per task (${cpt(r.reroll)} each)` : ""}`;
 // what's left to make for a fight's runes or ammo, in one line
 function makeTxt(q) {
@@ -2636,8 +2639,8 @@ function cpSlayer(P) {
     </tbody></table></div></div>` : "";
   let tot = 0;
   const route = Sl.route.length ? `<div class="sec"><div class="sec-h"><div><h2>Slayer route to 99</h2><div class="sub">Uses the quickest master whose tasks pay for their own rerolls. Your melee levels climb along the way, so harder masters open up.</div></div></div>
-    <div class="card rt-steps"><div class="ckitems">${Sl.route.map((r, i) => { tot += r.hours;
-      const notes = [r.permits.length ? `Buy first: <b>${esc(r.permits.join(", "))}</b>` : "", r.skip.length ? esc(cap(slSkip(r))) : "", r.heavy ? "Bring a lot of food" : "", slCoins(r), (() => { const t = makeTxt(MS?.supply?.[i]?.main); return t ? `Make first: ${t}` : ""; })()].filter(Boolean);
+    <div class="card rt-steps"><div class="ckitems">${Sl.route.map((r, i) => { tot += r.hours + (r.buy?.hours || 0);
+      const notes = [r.buy ? `First: ${r.buy.clears.map((c) => esc(slClear(c)) + " (" + rtH(c.hours) + ")").concat(`buy <b>${esc(andList(r.buy.permits))}</b> (${esc(slPrice(r.buy))})`).join(", ")}` : "", r.skip.length ? esc(cap(slSkip(r))) : "", r.heavy ? "Bring a lot of food" : "", slCoins(r), (() => { const t = makeTxt(MS?.supply?.[i]?.main); return t ? `Make first: ${t}` : ""; })()].filter(Boolean);
       return `<div class="ck train kx sk-Slayer${i === 0 ? " next" : ""}" data-step="${esc(["slayer", r.masterName, r.to].join("|"))}"><div class="rnum">${i + 1}</div><div class="ckb">
         <div class="ckh"><div class="who">${img(P.skillIcons?.Slayer, "ic s kt")}<div><b>Do tasks from ${esc(r.masterName)}</b><div class="tiny">Slayer ${r.from} → ${r.to} · ${cpt(r.xpHr)} XP/hr${r.melee ? ` · Attack ${r.melee.Attack} · Strength ${r.melee.Strength} · Defence ${r.melee.Defence}` : ""}</div>${notes.map((x) => `<div class="tiny">${x}</div>`).join("")}</div></div>
         <span class="ckhr rt-hr">${rtH(r.hours)}<span class="tiny">${fmt(tot)} h total</span></span></div></div></div>`; }).join("")}</div></div></div>` : "";
@@ -2718,8 +2721,8 @@ function matLine(list, fmtN = cpt) {
 // what a skill needs before it opens (new players): one step per thing to do
 function openItem(o) {
   const N = fmt(Math.ceil(o.need || 0)), opens = o.why ? `opens ${o.why}` : "", src = o.skill && o.action ? `${o.skill}: ${o.action}` : "";
-  const t = { train: () => ckDo(o.skill, o.action), get: () => `Get ${N} ${o.item}`, trap: () => `Catch ${N} ${o.item}`, kill: () => `Kill ${N} ${o.item}`, sell: () => `Earn ${N} GP by selling items`, harvest: () => `Harvest ${N} ${o.item}` }[o.kind];
-  return { kind: o.kind === "train" ? "train" : "gather", label: "Unlock", skill: o.skill || o.why, title: t ? t() : `Open ${o.why}`, sub: [o.kind === "train" ? `${o.skill} ${o.from} → ${o.to}` : o.kind === "other" ? `needs ${o.item}` : src, opens].filter(Boolean).join(" · "),
+  const t = { train: () => ckDo(o.skill, o.action), get: () => `Get ${N} ${o.item}`, trap: () => `Catch ${N} ${o.item}`, kill: () => `Kill ${N} ${o.item}`, sell: () => `Earn ${N} GP by selling items`, harvest: () => `Harvest ${N} ${o.item}`, wear: () => `Put ${andList(o.items || [o.item])} on your ${o.skill} toolbelt` }[o.kind];
+  return { kind: o.kind === "train" ? "train" : "gather", label: "Unlock", skill: o.skill || o.why, title: t ? t() : `Open ${o.why}`, sub: [o.kind === "train" ? `${o.skill} ${o.from} → ${o.to}` : o.kind === "other" ? `needs ${o.item}` : o.kind === "wear" ? "" : src, opens].filter(Boolean).join(" · "),
     hours: o.hours || 0, icon: ckSkIc(o.skill) || ckSkIc(o.why), to: o.kind === "train" ? o.to : undefined, match: src ? { skill: o.skill, action: o.action } : null };
 }
 // items of one skill route: per step, what opens the skill, shop buys, then materials, then guild tasks (one item per action), then the training
@@ -3062,8 +3065,9 @@ function buildChecklist() {
     const RT = CP?.slayer?.route, stuck = CP?.slayer?.stuck;
     // no task you can do: Slayer keeps its place, with the reason
     if (!RT?.length) return stuck ? { key: "c-Slayer", phase: 1, last: true, skill: "Slayer", combat: true, icon: CP.skillIcons?.Slayer, title: `Slayer ${CP.slayer.level} → 99`, note: "", hours: 0, link: "#/combat", items: [{ kind: "stuck", skill: "Slayer", title: "Can't plan Slayer yet", sub: cap(stuck.why) + ". It joins the plan as soon as that changes.", hours: 0, icon: CP.skillIcons?.Slayer }] } : null;
-    return { key: "c-Slayer", phase: 1, skill: "Slayer", combat: true, icon: CP.skillIcons?.Slayer, title: `Slayer ${CP.slayer.level} → ${stuck ? RT[RT.length - 1].to : 99}`, note: [CP.slayer.after ? `${slFirst(CP.slayer)} first: until then every task is too dangerous` : "", makeNote(st), stuck ? `Stops at Slayer ${stuck.level}: ${stuck.why}` : ""].filter(Boolean).join(". "), hours: st ? st.hours : RT.reduce((a, r) => a + r.hours, 0), link: "#/combat",
-      items: RT.flatMap((r, i) => [...(r.permits || []).filter((p) => !RT.slice(0, i).some((q) => q.permits?.includes(p))).map((p) => ({ kind: "buy", skill: "Slayer", title: `Buy ${p}`, sub: "in the shop, with Slayer coins", hours: 0, icon: CP.skillIcons?.Slayer })),
+    return { key: "c-Slayer", phase: 1, skill: "Slayer", combat: true, icon: CP.skillIcons?.Slayer, title: `Slayer ${CP.slayer.level} → ${stuck ? RT[RT.length - 1].to : 99}`, note: [CP.slayer.after ? `${slFirst(CP.slayer)} first: until then every task is too dangerous` : "", makeNote(st), stuck ? `Stops at Slayer ${stuck.level}: ${stuck.why}` : ""].filter(Boolean).join(". "), hours: st ? st.hours : RT.reduce((a, r) => a + r.hours + (r.buy?.hours || 0), 0), link: "#/combat",
+      items: RT.flatMap((r, i) => [...(r.buy?.clears || []).map((c) => ({ kind: "gather", label: "Unlock", skill: "Slayer", title: slClear(c), sub: `needed to buy the ${andList(r.buy.permits)}`, hours: c.hours, icon: c.kind === "kill" ? cpEIc(c.id) : CP.skillIcons?.Slayer })),
+        ...(r.buy ? [{ kind: "buy", skill: "Slayer", title: `Buy ${andList(r.buy.permits)}`, sub: slPrice(r.buy), hours: 0, icon: CP.skillIcons?.Slayer }] : []),
         ...withMake("Slayer", r, i, st, { kind: "train", skill: "Slayer", title: `Do Slayer tasks from ${r.masterName}`, sub: `Slayer ${r.from} → ${r.to} · ${cpt(r.xpHr)} XP/hr${r.skip?.length ? " · " + slSkip(r) : ""}`, hours: r.hours, icon: CP.skillIcons?.Slayer, to: r.to, match: { slayer: true } })]) };
   };
   // Prayer: only levels from your hits while a prayer is on; buried bones pay for the points
@@ -3449,7 +3453,7 @@ function qItemHtml(x) {
   const mats = qMatsHtml(x.mats);
   return `<div class="qi${x.done ? " done" : ""}${me ? " me" : ""}">${img(x.icon, "ic")}<div class="grow"><div class="t">${esc(cap(x.what))} ${cnt}</div>
     ${me ? `<div class="nowbar">Doing now</div>` : ""}
-    ${showDo ? `<div class="d">${esc(d)}${x.after ? ` <span class="chip">after ${esc(x.after)}</span>` : ""}${x.equip ? ` <span class="chip">wear ${esc(x.equip.join(", "))}</span>` : ""}</div>` : x.after && !x.why ? `<div class="d"><span class="chip">after ${esc(x.after)}</span></div>` : ""}
+    ${showDo ? `<div class="d">${esc(d)}${x.after ? ` <span class="chip">after ${esc(x.after)}</span>` : ""}${x.equip ? ` <span class="chip">wear ${esc(andList(x.equip))}</span>` : ""}</div>` : x.after && !x.why ? `<div class="d"><span class="chip">after ${esc(x.after)}</span></div>` : ""}
     ${x.confirm ? `<div class="qwhy">You have it: press Confirm in the quest</div>` : ""}${!x.done && x.why ? `<div class="qwhy">${esc(cap(x.why))}</div>` : ""}${!x.done && x.risky?.needHp ? `<div class="qsafe">${esc(safeTxt(x.risky))} <a class="more" href="#/combat">Combat ›</a></div>` : ""}${bar}
     ${!x.done && x.gather ? qChainHtml(x.gather) : ""}${!x.done ? mats : ""}</div><div class="r">${tm}</div></div>`;
 }

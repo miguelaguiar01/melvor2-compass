@@ -394,8 +394,18 @@ function thieving(O, comp, level, BON, components) {
     const up = (O.ItemUpgrade || []).find((u) => u.UpgradedItem === id), it = (O.Item || []).find((x) => "MelvorBase:" + x.Id === id);
     return { item: id, name: it?.DisplayName?.Singular || it?.DisplayName || short(id), worn: !!BON.toolbelt?.Thieving?.has(short(id)), parts: (up?.Costs?.Items || []).map((x) => x.Item), bonuses: it?.Capabilities?.["MelvorBase:Toolbelt"]?.Bonuses || null };
   };
+  // a place can want clothes on your toolbelt (the Mage Tower: a wizard hat and robes): what you have in those slots comes off
+  const beltOf = new Map(); for (const it of O.Item || []) { const tb = it.Capabilities?.["MelvorBase:Toolbelt"]; if (tb && /Thieving/.test(tb.FitsInSlot || "")) beltOf.set(it.Id, tb); }
+  const takenOff = (r) => {
+    const worn = BON.toolbelt?.Thieving || new Set(), out = [];
+    for (const q of r.Requirements || []) {
+      const id = short(q.Data?.Item), slot = short(q.Type) === "ToolbeltItemEquipped" && !worn.has(id) ? beltOf.get(id)?.FitsInSlot : null; if (!slot) continue;
+      for (const w of worn) if (beltOf.get(w)?.FitsInSlot === slot) out.push(...M.collectBonuses(beltOf.get(w).Bonuses).map((b) => ({ ...b, value: -b.value })));
+    }
+    return out;
+  };
   const rate = (r, extra) => {
-    const g = statsFor(BON, "Thieving", { Category: r.Category, Recipe: r.Id, RecipeType: r.RecipeType }, [...localBonuses(r), ...extra]), T = (n) => g("ThievingAction", n);
+    const g = statsFor(BON, "Thieving", { Category: r.Category, Recipe: r.Id, RecipeType: r.RecipeType }, [...localBonuses(r), ...takenOff(r), ...extra]), T = (n) => g("ThievingAction", n);
     const I = Math.max(1, Math.floor((r.BaseInterval + T("FlatInterval")) * (1 + T("PercentInterval"))));
     const stealth = Math.max(0, Math.floor((level + T("FlatStealth")) * (1 + T("PercentStealth"))));
     const perc = Math.max(0, Math.floor(((r.Perception || 0) + T("FlatPerception")) * (1 + T("PercentPerception"))));
@@ -421,8 +431,7 @@ function thieving(O, comp, level, BON, components) {
   };
   const m = build("Thieving", O, O.ThievingRecipe.filter(questPick), (r) => {
     const n = (succ["MelvorBase:" + r.Id] || 0) + (fail["MelvorBase:" + r.Id] || 0);
-    return { id: r.Id, name: r.DisplayName, level: levelReq(r, "Thieving"), otherReqs: others(r, "Thieving"), unlocked: unlockedFor(r, "Thieving", level, (succ["MelvorBase:" + r.Id] || 0) > 0, BON) && (locs[short(r.Category)]?.Requirements || []).every((q) => lockState(q, BON) !== false),
-      locationNeeds: (locs[short(r.Category)]?.Requirements || []).filter((q) => lockState(q, BON) === false).map((q) => short(q.Type) === "ToolbeltItemEquipped" ? short(q.Data?.Item).replace(/([a-z])([A-Z])/g, "$1 $2") + " on your Thieving toolbelt" : short(q.Data?.Component?.Entity) + " " + q.Data?.Level),
+    return { id: r.Id, name: r.DisplayName, level: levelReq(r, "Thieving"), otherReqs: others(r, "Thieving"), unlocked: unlockedFor(r, "Thieving", level, (succ["MelvorBase:" + r.Id] || 0) > 0, BON),
       key: keyFor(r), count: n, location: r.Category, targetType: r.RecipeType, lifetimeSuccess: n >= 20 ? (succ["MelvorBase:" + r.Id] || 0) / n : null };
   }, rate, { level, timeMs: st["MelvorBase:ThievingTotalTimeSpent"], countOf: (r) => (succ["MelvorBase:" + r.Id] || 0) + (fail["MelvorBase:" + r.Id] || 0) });
   m.rerateShop = (ids, extra = []) => { xShop = new Set(ids); try { return m.rerate(extra); } finally { xShop = new Set(); } };

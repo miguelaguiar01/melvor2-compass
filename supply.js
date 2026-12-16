@@ -178,7 +178,7 @@ function combatUse(cp, skip) {
       steps: R.steps.map((s) => ({ uses: s.uses || [], stops: (s.detours || []).map((d) => d.uses || []) })) });
   }
   // Slayer (its tasks, with the gear the plan has by then) and Prayer, which counts on the prayers the other fights keep on
-  const route = (style, steps, after) => { if (steps?.length) styles.push({ style, skills: [style], to: Math.max(...steps.map((s) => s.to)), hours: steps.reduce((a, s) => a + s.hours, 0), hpXp: 0, after, steps: steps.map((s) => ({ uses: s.uses || [], stops: [] })) }); };
+  const route = (style, steps, after) => { if (steps?.length) styles.push({ style, skills: [style], to: Math.max(...steps.map((s) => s.to)), hours: steps.reduce((a, s) => a + s.hours + (s.buy?.hours || 0), 0), hpXp: 0, after, steps: steps.map((s) => ({ uses: s.uses || [], stops: [] })) }); };
   route("Slayer", cp?.slayer?.route, cp?.slayer?.after ? styles.filter((s) => s.style === "Melee").map((s) => s.style) : []); // after: no task is safe until some melee levels are in
   route("Prayer", cp?.prayer?.route?.steps, cp?.prayer?.along?.gained > 0 ? styles.filter((s) => s.style !== "Slayer").map((s) => s.style) : []);
   if (skip?.size) { styles = styles.filter((s) => !skip.has(s.style)); for (const s of styles) if (s.after) s.after = s.after.filter((x) => !skip.has(x)); }

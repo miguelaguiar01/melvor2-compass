@@ -24,7 +24,9 @@ const segsOut = (segs) => (segs || []).map((sg) => ({
   use: (sg.use || []).map((u) => ({ id: u.id, need: Math.ceil(u.need) })),
   buys: (sg.buys || []).map((b) => ({ id: b.id, name: b.name, gp: b.gp, hours: b.hours, mats: (b.mats || []).map((m) => ({ item: m.item, qty: m.qty })) })),
   ranks: (sg.ranks || []).map((r) => ({ id: r.id, name: r.name })),
-  unlocks: (sg.unlocks || []).map((u) => ({ name: u.name, by: u.by, qty: u.qty, item: u.item, hours: u.hours, key: u.key })),
+  unlocks: (sg.unlocks || []).map((u) => ({ name: u.name, by: u.by, qty: u.qty, item: u.item, hours: u.hours, key: u.key,
+    // what it uses up (a chest key's lockpicks), and for a key how to tell from your bank that you have it
+    use: u.use?.length ? u.use.map((x) => ({ id: x.id, item: x.item, need: Math.ceil(x.need), gather: x.gather || 0, how: x.how })) : undefined, id: u.id, keyItem: u.keyItem, gh: u.gh || undefined })),
   // a guild task's own materials (the whole amount): the Plan counts your bank against them, like the route page
   tasks: (sg.tasks || []).map((t) => ({ task: t.task, what: t.what, points: t.points, mode: t.mode, hours: t.hours, how: t.how, note: t.note, mats: t.mats || null, use: t.use?.length ? t.use.map((u) => ({ id: u.id, item: u.item, need: Math.ceil(u.need) })) : undefined, wait: t.wait || null, waitH: t.waitH || 0, ahead: t.ahead || 0, risk: t.risk || null, have: t.have, need: t.need, type: t.type, level: t.level })),
 }));

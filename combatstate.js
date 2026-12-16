@@ -207,10 +207,12 @@ function combatState(O, components) {
     const reqMet = (q) => q.type === "Level" ? (levels[q.skill] ?? 1) >= q.level : q.type === "AstrologyEventStatistic" ? (seen["MelvorBase:" + q.event] || 0) >= q.value : true;
     const unlocked = O.Prayer.filter((p) => reqs(p.UnlockRequirements).every(reqMet)).map((p) => p.Id);
     const slotsOpen = O.PrayerSlot.filter((s) => reqs(s.UnlockRequirements).every((q) => q.type !== "Level" || (levels[q.skill] ?? 1) >= q.level)).map((s) => s.Id);
-    const active = slots.filter((s) => s.active).map((s) => s.active);
+    // state 0: switched on but out of points, so the game takes its bonuses away (ActivePrayerSlot.CostTrackerMaxAffordableChangedHandler);
+    // 1: on; 2: on, and paid for until the next cost is due
+    const active = slots.filter((s) => s.active && s.state !== 0).map((s) => s.active), idle = slots.filter((s) => s.active && s.state === 0).map((s) => s.active);
     const activeCost = active.reduce((a, id) => a + (O.Prayer.find((p) => p.Id === id)?.Cost?.Quantity || 0), 0);
-    for (const id of active) ok("active prayer " + id + " is unlocked at Prayer " + lv, unlocked.includes(id));
-    return { slots, active, activeCostPerEnemyAttack: activeCost, selectedSlotType: short(slotType) || null, favourites: fav, hidden, showHidden, hideLocked, storedLoadouts, unlocked, unlockedSlots: slotsOpen };
+    for (const id of [...active, ...idle]) ok("active prayer " + id + " is unlocked at Prayer " + lv, unlocked.includes(id));
+    return { slots, active, idle, activeCostPerEnemyAttack: activeCost, selectedSlotType: short(slotType) || null, favourites: fav, hidden, showHidden, hideLocked, storedLoadouts, unlocked, unlockedSlots: slotsOpen };
   }, errors, "Prayer");
 
   // ---- food: opt selected food, favourites, hidden, 2 bools, int32 sort order, int32 loadouts. Quantity lives in the bank.

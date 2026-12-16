@@ -106,4 +106,12 @@ function goldCheck(w, { ses, comps, price }) {
   const perHr = 3600e3 / ms;
   return { ms, expected: exp * perHr, made: made * perHr, swing: exp > 0 ? (SURE * Math.sqrt(sq)) / exp : 0, luck: luck.sort((a, b) => b.gp - a.gp).map((x) => x.id) };
 }
-module.exports = { track, gained, goldFlow, watch, goldCheck, dropSpread };
+// what the maths expected per hour over a run of saves: each stretch at the rate of its own moment (a level-up, new gear or
+// a prayer running out changes it on the way). A save from before rates were kept counts as the next one that has one.
+function expectedRate(run, now) {
+  let sum = 0, ms = 0, p = now;
+  for (let i = run.length - 1; i > 0; i--) { p = run[i - 1].p ?? p; const dt = run[i].t - run[i - 1].t; sum += p * dt; ms += dt; }
+  return ms > 0 ? sum / ms : now;
+}
+
+module.exports = { expectedRate, track, gained, goldFlow, watch, goldCheck, dropSpread };

@@ -1394,7 +1394,7 @@ function prayerPlan(ctx, styles) {
   let along = null;
   try { along = prayerAlong(ctx, styles, pts + bonePts); } catch (e) { along = { error: String(e && e.stack || e) }; }
   try { route = along && !along.error ? (along.to >= 99 ? { steps: [], totalHours: 0, pointsNow: along.points } : prayerRoute(ctx, styles, along.points, along.xp)) : prayerRoute(ctx, styles, pts + bonePts); } catch (e) { route = { error: String(e && e.stack || e) }; }
-  return { points: pts, bones, bonePoints: bonePts, level: L.Prayer || 1, xp: ctx.xp.Prayer || 0, active: ctx.St.prayers?.active || [], slots, byStyle, along, route };
+  return { points: pts, bones, bonePoints: bonePts, level: L.Prayer || 1, xp: ctx.xp.Prayer || 0, active: ctx.St.prayers?.active || [], idle: ctx.St.prayers?.idle || [], slots, byStyle, along, route };
 }
 
 // Prayer route to 99. Prayer XP only comes from your hits while a prayer is on (combatstate XP_RULES), and points only
@@ -1668,6 +1668,10 @@ function combatPlan(O, c, BON, opts = {}) {
       const setup = { items: { ...ctx.equipped }, stance: ctx.St.stance?.stance, prayers: ctx.St.prayers?.active || [], spell: ctx.St.magic?.spell || null, belt: ctx.beltNow };
       if (!setup.stance) setup.stance = stanceFor(ctx, setup.items.Weapon, "any", "Melee");
       const f = evalFight(ctx, L, setup, e, area || 0);
+      // the same fight with your prayers the other way (out of points, or paid for again): they switch by themselves
+      // while you fight, so the rate check needs both without a new plan
+      const lootOf = (s) => (({ items, gold }) => ({ items, gold }))(lootPerKill(ctx, e, playerChar(ctx, L, s, e, short((e.Stances || []).at(-1)?.Stance || "Stab"), area || 0).bonuses));
+      const idle = ctx.St.prayers?.idle || [], s2 = setup.prayers.length || idle.length ? { ...setup, prayers: idle.length ? [...setup.prayers, ...idle] : [] } : null, f2 = s2 && evalFight(ctx, L, s2, e, area || 0);
       const style = ctx.stance.get(setup.stance)?.CombatStyle ? short(ctx.stance.get(setup.stance).CombatStyle) : "Melee";
       const trains = Object.keys(ctx.A.stances.find((s) => s.id === setup.stance)?.xpPerDamage || {}).filter((k) => k !== "Hitpoints");
       const skill = trains.length === 1 ? trains[0] : "any";
@@ -1676,7 +1680,8 @@ function combatPlan(O, c, BON, opts = {}) {
       const fb = su ? evalFight(ctx, L, { ...su, prayers: setup.prayers, belt: setup.belt }, e, area || 0) : null;
       current = {
         enemy: e.Id, enemyName: enemyName(ctx, e.Id), area: area?.id, areaName: area?.name, style, stance: setup.stance, trains,
-        setup: setupOut(ctx, setup), prayers: setup.prayers, fight: fightOut(ctx, f), loot: (({ items, gold }) => ({ items, gold }))(lootPerKill(ctx, e, playerChar(ctx, L, setup, e, short((e.Stances || []).at(-1)?.Stance || "Stab"), area || 0).bonuses)),
+        setup: setupOut(ctx, setup), prayers: setup.prayers, fight: fightOut(ctx, f), loot: lootOf(setup),
+        other: f2 ? { prayers: s2.prayers, fight: { xpHr: f2.xpHr, killsHr: f2.killsHr }, loot: lootOf(s2) } : null,
         swap: su && fb && score(fb, skill) > score(f, skill) * 1.01 ? { setup: setupOut(ctx, su), changes: changesFrom(ctx, setup, su, style), fight: fightOut(ctx, fb), gain: score(fb, skill) / Math.max(1e-9, score(f, skill)) - 1 } : null,
       };
     }

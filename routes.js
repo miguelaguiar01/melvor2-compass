@@ -721,9 +721,9 @@ function routePlan(opts) {
           const e = evalRow(r, r.xpPerHr * tries, true); if (!e) continue;
           const T = Math.max(e.hMain + e.hG, e.hP);
           xp += r.xpPerHr * tries + e.xG; t.detour += T; credit(r, tries); earn(r, tries);
-          for (const p of own) ev.unlocks.push({ name: r.key.name, by: r.name, qty: 1, item: itemName(p), hours: T / own.length, use: e.use, key: true });
+          for (const p of own) ev.unlocks.push({ name: r.key.name, by: r.name, qty: 1, item: itemName(p), hours: T / own.length, use: e.use, key: true, id: p, keyItem: r.key.item, gh: (e.hG + e.hP) / own.length });
         }
-        for (const p of rest) { const g = gatherCost(p, 1, true); if (!g) continue; xp += g.xp; t.detour += g.h + g.hp; ev.unlocks.push({ name: r.key.name, by: String(g.how || "").split(": ").slice(1).join(": ") || skill, qty: 1, item: itemName(p), hours: g.h + g.hp, use: [], key: true }); }
+        for (const p of rest) { const g = gatherCost(p, 1, true); if (!g) continue; xp += g.xp; t.detour += g.h + g.hp; ev.unlocks.push({ name: r.key.name, by: String(g.how || "").split(": ").slice(1).join(": ") || skill, qty: 1, item: itemName(p), hours: g.h + g.hp, use: [], key: true, id: p, keyItem: r.key.item }); }
         for (const g of G.rows) if (/ItemEquipped$/.test(g.type || "") && g.what === "Equip " + itemName(r.key.item) && !routeDone.has(g.task)) done(g, "along", 0); // the key goes on your toolbelt: that's a guild task of its own
         if (!held) pool[r.key.item] = 1; // kept for the steps after this one
         else if (stock[r.key.item] > 0) ev.unlocks.push({ name: r.name + " without lockpicks", by: "your bank", qty: 1, item: r.key.name, hours: 0, use: [], key: true });

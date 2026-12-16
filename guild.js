@@ -418,6 +418,14 @@ function guildModel(O, components, models, combat, skills, levelOf, XP_TABLE, op
   }
   // quest goals (quests.js): the same goal types, rated the same way; each { Id, Goal | ConditionGoal, state: { progress, done } }
   if (opts.extraTasks) groups.push({ skill: "Quests", extra: true, state: Object.fromEntries(opts.extraTasks.map((t) => [t.Id, t.state || {}])), tasks: opts.extraTasks });
+  // what a combat goal asks of the fight, in words: the enemy's level, style, armour and ward, and how you fight
+  const condOf = (D, type, who) => (D.Conditions || []).find((c) => short(c.Type) === type && (!who || c.Data.Component?.Component === who))?.Data;
+  const span = (a, b) => (b == null ? a + "+" : a + "-" + b);
+  const foesOf = (D) => {
+    const band = condOf(D, "EnemyCombatLevelCondition"), sty = condOf(D, "CharacterUsingCombatStyle", "Enemy")?.Style, arm = condOf(D, "CharacterHasArmour", "Enemy"), ward = condOf(D, "CharacterHasWard", "Enemy");
+    return (band ? (band.MaxCombatLevel == null && (band.MinCombatLevel ?? 1) <= 1 ? "any " : "level " + span(band.MinCombatLevel ?? 1, band.MaxCombatLevel) + " ") : "") + (sty ? short(sty) + " " : "") + "enemies" + (arm ? " with " + span(arm.MinArmour ?? 0, arm.MaxArmour) + " armour" : "") + (ward ? " with " + span(ward.MinWard ?? 0, ward.MaxWard) + " ward" : "");
+  };
+  const against = (D) => { const f = D.Enemy ? name("Enemy", D.Enemy) : foesOf(D), ps = condOf(D, "CharacterUsingCombatStyle", "Player")?.Style; return (ps ? " with " + short(ps) : "") + (/^(any )?enemies$/.test(f) ? "" : " against " + f); };
   for (const { skill, state, tasks, extra } of groups) {
     let earned = 0, total = 0, unknown = 0;
     const doneIds = [], have1 = {}, need1 = {}; // finished task ids, and progress on the rest (for following a route)
@@ -446,20 +454,18 @@ function guildModel(O, components, models, combat, skills, levelOf, XP_TABLE, op
           what = "Gain " + (skill === sk ? "" : sk + " ") + "items worth GP";
           rate = pick(sk, () => true, itemGp);
         } else if (type === "CombatKillEnemy" || type === "CombatDamageEnemy" || type === "CombatEvadeAttacks") {
-          const band = (D.Conditions || []).find((c) => short(c.Type) === "EnemyCombatLevelCondition")?.Data;
-          const sty = (D.Conditions || []).find((c) => short(c.Type) === "CharacterUsingCombatStyle" && c.Data.Component?.Component === "Enemy")?.Data?.Style;
-          const target = D.Enemy ? name("Enemy", D.Enemy) : (band ? (band.MaxCombatLevel == null ? ((band.MinCombatLevel ?? 1) <= 1 ? "any " : "level " + band.MinCombatLevel + "+ ") : "level " + (band.MinCombatLevel ?? 1) + "-" + band.MaxCombatLevel + " ") : "") + (sty ? short(sty) + " " : "") + "enemies";
+          const target = D.Enemy ? name("Enemy", D.Enemy) : foesOf(D);
           const ps = D.PlayerCombatStyle || (D.Conditions || []).find((c) => short(c.Type) === "CharacterUsingCombatStyle" && c.Data.Component?.Component === "Player")?.Data?.Style;
           const pst = D.PlayerStance || (D.Conditions || []).find((c) => short(c.Type) === "CharacterUsingStance" && c.Data.Component?.Component === "Player")?.Data?.Stance;
           what = { CombatKillEnemy: "Kill ", CombatDamageEnemy: "Damage ", CombatEvadeAttacks: "Evade attacks from " }[type] + target + (ps ? " with " + short(ps) : "") + (pst ? " in " + (O.AttackStance.find((x) => "MelvorBase:" + x.Id === pst || x.Id === short(pst))?.DisplayName || short(pst)) + " stance" : "");
           rate = combatRate(D, type === "CombatKillEnemy" ? (r) => r.killsPerHr : type === "CombatDamageEnemy" ? (r) => r.dmgPerHr : (r) => (r.evadesPerKill || 0) * r.killsPerHr);
         } else if (type === "CombatHealFromAutoEat") {
-          what = "Heal from auto-eat";
+          what = "Heal from auto-eat" + against(D);
           // auto-eat gives back what the enemy takes off you, so over a long fight you heal what you lose
           rate = CG ? combatRate(D, (r) => r.takenHr || 0) : { why: "worked out with the combat plan" };
           if (rate.perHr) rate.how += " (you heal what it hits you for: bring food)";
         } else if (type === "SpendPrayerCurrency") {
-          what = "Spend prayer points";
+          what = "Spend prayer points" + against(D);
           // counts each prayer's own cost every time it is due, saved or not (ActiveSpendPrayerCurrencyGoal.GetProgress with UseBaseCost)
           rate = CG ? combatRate(D, (r) => r.prayHr || 0) : { why: "worked out with the combat plan" };
           if (rate.perHr) { const nm = rate.best.prayNames || []; rate.how += " with " + (nm.length ? nm.join(" + ") + " on" : "prayers on") + " (uses about " + gp((need - have) * (rate.best.prayPaid ?? 1)) + " prayer points: bury bones first if you run short)"; }
@@ -565,18 +571,18 @@ function guildModel(O, components, models, combat, skills, levelOf, XP_TABLE, op
           // a named item is only kept by recipes that use it
           if (D.Item && rate?.perHr) { const rel = {}, k0 = kept ? keepOf(b.r) : 0; for (const r of bySkill[s2]?.rows || []) { if (!r.unlocked) continue; const v = usesHr(r) * (k0 ? keepOf(r) / k0 : 1); if (v > 0) rel[r.id] = v / b.v; } rate = { ...rate, row: b.r.id, rowSkill: s2, rowFrac: rel }; }
         } else if (type === "CombatStealHitpoints") {
-          what = "Heal with lifesteal";
+          what = "Heal with lifesteal" + against(D);
           const ls = BON.chance("CombatEffect", "EffectLifesteal", {});
           if (ls > 0) { rate = combatRate(D, (r) => r.dmgPerHr * ls); if (rate.perHr) rate.how += " (your " + pctS(ls) + " lifesteal)"; }
           else { const o = BON.options("CombatEffect", "EffectLifesteal", {}).filter((x) => x.kind === "item").slice(0, 2); rate = { why: "needs gear with lifesteal" + (o.length ? ": e.g. " + o.map((x) => x.name).join(" or ") : "") }; }
         } else if (type === "CombatDamageDealtByEffect" || type === "CombatApplyEffect") {
           const eff = D.CombatEffect || D.Effect, en = short(eff);
-          what = (type === "CombatApplyEffect" ? "Apply " : "Deal damage with ") + en;
+          what = (type === "CombatApplyEffect" ? "Apply " : "Deal damage with ") + en + against(D);
           const done2 = sum(S["MelvorBase:CombatEffectApplied"]) ? (S["MelvorBase:CombatEffectApplied"] || {})[eff] || 0 : 0;
           if (done2 > 0 && combatHr > 0.1) rate = { perHr: done2 / combatHr, how: "combat (rough: your average so far, as it depends on the gear you wear for it)" };
           else { const src = (EFFECT_SRC[eff] = EFFECT_SRC[eff] || O.Item.filter((it) => it.Capabilities && JSON.stringify(it.Capabilities).includes(eff))).slice(0, 2).map((it) => it.DisplayName?.Singular || it.DisplayName); rate = { why: "needs gear that causes " + en + (src.length ? ": e.g. " + src.join(" or ") : "") }; }
         } else if (type === "CombatDamageNegatedByWard") {
-          what = "Have damage absorbed by enemy ward";
+          what = "Have damage absorbed by " + foesOf(D);
           rate = combatRate(D, (r) => r.killsPerHr * enemyStat(r.id, "MaximumWard"));
           if (rate.perHr) rate.how += " (rough: about one full ward per kill)";
         } else if (type === "ActionGainItem") {

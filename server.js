@@ -16,7 +16,7 @@ const { extraModels, bankItems, stockItems } = require("./skills2");
 const { autoEatShare, eatHeal, killRisk, safeHpLevel } = require("./danger");
 const { combatUse, makingHours } = require("./supply");
 const { questModel } = require("./quests");
-const { track: trackSession, gained, watch, goldCheck, dropSpread } = require("./session");
+const { track: trackSession, gained, watch, goldCheck, dropSpread, expectedRate } = require("./session");
 
 let PORT = Number(process.env.PORT) || 8765; // moves up by one while another program holds it (see the end of this file)
 const { saveRoot, dataDir, steamBuild } = require("./locate");
@@ -298,7 +298,7 @@ function kickRoutes(c, BON, bestGpHr) {
         master = m.ok ? { status: "ok", key: m.key, at: Date.now(), ...m.m } : keepOk(master, m.error, m.key);
         if (mDue) master.computing = true;
         // the Plan page lists each step's materials with their icons, like the skill routes
-        if (master.steps) for (const st of master.steps) { if (!st.combat) st.icon = skillIcon(st.skill); for (const sg of st.segments || []) { decoUse(sg.use); for (const x of sg.tasks || []) decoUse(x.use); } }
+        if (master.steps) for (const st of master.steps) { if (!st.combat) st.icon = skillIcon(st.skill); for (const sg of st.segments || []) { decoUse(sg.use); for (const u of sg.unlocks || []) decoUse(u.use); for (const x of sg.tasks || []) decoUse(x.use); } }
         state.master = master; markAgility();
         try { recraft(); } catch (e) { noteErr("combat gear", e); }
         return;
@@ -573,7 +573,7 @@ function spreadOf(kind, id) {
   }
   spreads.set(k, s); return s;
 }
-function matchRow(act, models, extras, combat) {
+function matchRow(act, models, extras, combat, prayers) {
   if (!act?.skill || !act.action) return null;
   const a = String(act.action).toLowerCase().trim();
   const m = [...models, ...extras].find((x) => x.skill === act.skill && x.rows?.length);
@@ -584,14 +584,16 @@ function matchRow(act, models, extras, combat) {
     return hit ? { name: hit.name, xpPerHr: hit.xpPerHr, gold: { perHr: hit.perHr || 0, items: hit.items || {}, gold: hit.gold || 0, spread: act.skill === "Thieving" ? spreadOf("Thieving", hit.id) : null }, uses: !!hit.inputs?.length, msPer: hit.msPer || (hit.perHr ? 3600e3 / hit.perHr : null), unlocked: hit.unlocked } : null;
   }
   // combat: the combat planner's model of your exact fight (gear, stance, prayers), checked on the skills that stance trains
-  const cur = combatPlanS?.current;
+  // your prayers run out of points and come back by themselves: take the fight as it is now
+  const c0 = combatPlanS?.current, same = (x) => [...(x || [])].sort().join() === [...(prayers || [])].sort().join();
+  const cur = c0?.other && !same(c0.prayers) && same(c0.other.prayers) ? { ...c0, ...c0.other } : c0;
   if (act.skill === "Combat" && cur?.fight && String(cur.enemyName).toLowerCase() === a) {
     const sk = (cur.trains || []).filter((k) => k !== "Hitpoints");
     // GP: the planner's loot per kill (drop tables at sell price) x its kill rate for your gear
     return { name: cur.enemyName, xpPerHr: sk.reduce((t, k) => t + (cur.fight.xpHr?.[k] || 0), 0), xpSkills: sk, gold: cur.loot ? { perHr: cur.fight.killsHr || 0, ...cur.loot, spread: spreadOf("Combat", cur.enemy) } : null, msPer: cur.fight.killsHr ? 3600e3 / cur.fight.killsHr : null, combat: true };
   }
   const c = (combat?.rows || []).find((r) => String(r.name).toLowerCase() === a);
-  if (c) return { name: c.name, xpPerHr: act.skill === "Hitpoints" ? c.hpXpPerHr : c.xpPerHr, combat: true };
+  if (c) return { name: c.name, xpPerHr: act.skill === "Hitpoints" ? c.hpXpPerHr : c.xpPerHr, combat: true, rough: true };
   return null;
 }
 let goldWatch = null; // session.js watch(): what the maths expected of the current activity so far, in gold and items
@@ -599,6 +601,8 @@ function updateCheck(act, row, now, comps) {
   goldWatch = row?.gold ? watch(goldWatch, { ses: session, comps, now, rate: row.gold }) : null;
   if (!act?.skill || !row) return null;
   const tag = act.skill + "|" + act.action;
+  // each save remembers what the maths said at that moment (not the rough past-fights rate used until the combat plan is in)
+  if (!row.rough) snapshots[snapshots.length - 1].p = Math.round(row.xpPerHr * 10) / 10;
   // the unbroken run of saves on this action, newest backwards
   let i = snapshots.length - 1;
   const b = snapshots[snapshots.length - 1];
@@ -608,7 +612,7 @@ function updateCheck(act, row, now, comps) {
   const dt = b.t - a.t, dxp = (row.xpSkills || [act.skill]).reduce((t, k) => t + (b.xp[k] || 0) - (a.xp[k] || 0), 0);
   // GP: what the game says you got, against what the maths expected meanwhile (food, sales and shopping don't matter)
   const g = goldCheck(goldWatch, { ses: session, comps, price: (id) => price(game.Objects, id) }), gOk = g && g.ms >= CHECK_MIN_MS;
-  const run = { gpV: 2, skill: act.skill, xpSkills: row.xpSkills || null, action: act.action, row: row.name, predicted: row.xpPerHr, measured: dt > 0 ? (dxp / dt) * 3600e3 : null, gpPredicted: gOk ? g.expected : null, gpMeasured: gOk ? g.made : null, gpSwing: gOk ? g.swing : null, gpMinutes: goldWatch ? (g?.ms || 0) / 60e3 : null, gpLuck: gOk ? g.luck.slice(0, 3).map((id) => ITEM_NAME.get(id) || short(id)) : [], uses: !!row.uses, msPer: row.msPer ?? null, minutes: dt / 60e3, at: now, since: a.t, combat: !!row.combat };
+  const run = { gpV: 2, skill: act.skill, xpSkills: row.xpSkills || null, action: act.action, row: row.name, predicted: expectedRate(snapshots.slice(i), row.xpPerHr), predictedNow: row.xpPerHr, measured: dt > 0 ? (dxp / dt) * 3600e3 : null, gpPredicted: gOk ? g.expected : null, gpMeasured: gOk ? g.made : null, gpSwing: gOk ? g.swing : null, gpMinutes: goldWatch ? (g?.ms || 0) / 60e3 : null, gpLuck: gOk ? g.luck.slice(0, 3).map((id) => ITEM_NAME.get(id) || short(id)) : [], uses: !!row.uses, msPer: row.msPer ?? null, minutes: dt / 60e3, at: now, since: a.t, combat: !!row.combat };
   if (dt >= CHECK_MIN_MS && run.measured > 0) {
     const old = checks[tag];
     // a newer stretch replaces the stored one once it's at least as long, or when the stored one is from an older stretch
@@ -672,14 +676,13 @@ async function refresh() {
   const actTag = parsed.header?.skill ? parsed.header.skill + "|" + parsed.header.action : null;
   let cst = null; try { cst = combatState(game.Objects, c); } catch {}
   // a fight's rate depends on stance, weapon and prayers too: the rate check starts over when one of them changes
-  const setup = parsed.header?.skill === "Combat" ? [cst?.stance?.stance, cst?.equipment?.Weapon?.item, ...[...(cst?.prayers?.active || [])].sort()].join("|") : undefined;
+  const setup = parsed.header?.skill === "Combat" ? [cst?.stance?.stance, cst?.equipment?.Weapon?.item, ...[...(cst?.prayers?.active || []), ...(cst?.prayers?.idle || [])].sort()].join("|") : undefined;
 
   // each character keeps its own history: snapshots carry the save's id (save_<guid>.sav); older lines have none and
   // count for whoever is played first, until another character's save shows up
   if (charId !== histChar) { snapshots = snapshots.filter((s) => histChar == null ? !s.c || s.c === charId : s.c === charId); histChar = charId; }
   snapshots.push({ t: now, c: charId, xp, act: actTag, setup });
   snapshots = snapshots.filter((s) => now - s.t <= 24 * 3600e3);
-  if (now - lastHistoryWrite >= 60e3) { lastHistoryWrite = now; try { fs.appendFileSync(HISTORY, JSON.stringify({ t: now, c: charId, xp, act: actTag, setup }) + "\n"); } catch {} } // a locked or full disk must not stop the page updating
 
   let gains = null;
   try {
@@ -783,7 +786,9 @@ async function refresh() {
   let gp = [], goldHr = null;
   try { const all = gpBoard(models, extras, combat, BON); gp = gpTop(all); goldHr = goldRate(all); gpArgs = [models, extras, combat, BON]; } catch (e) { noteErr("gp list", e); }
   let check = null;
-  try { check = updateCheck(parsed.header, matchRow(parsed.header, models, extras, combat), now, c); } catch (e) { noteErr("rate check", e); }
+  try { check = updateCheck(parsed.header, matchRow(parsed.header, models, extras, combat, cst?.prayers?.active), now, c); } catch (e) { noteErr("rate check", e); }
+  // (after the rate check, so the line carries what the maths said: p)
+  if (now - lastHistoryWrite >= 60e3) { lastHistoryWrite = now; try { fs.appendFileSync(HISTORY, JSON.stringify(snapshots[snapshots.length - 1]) + "\n"); } catch {} } // a locked or full disk must not stop the page updating
   try { kickAgility(c); } catch (e) { agility = keepOk(agility, e); }
   mark("gpBoard");
   let upgrades = null;
@@ -826,7 +831,7 @@ async function refresh() {
   try { kickCombatPlan(c, BON, { models, extras }); } catch (e) { combatPlanS = keepOk(combatPlanS, e); }
   // what changes every second of a fight (task progress, HP, points), read straight from each save
   let combatLive = null;
-  try { const st = cst; combatLive = { task: currentTask(st.slayer, st.area?.enemy), enemy: st.area?.enemy || null, stance: st.stance?.stance || null, prayers: st.prayers?.active || [], hp: st.hp, prayerPoints: st.prayerPoints, foodQty: st.food?.inBank ?? null, quiver: quiver(st) }; } catch {}
+  try { const st = cst; combatLive = { task: currentTask(st.slayer, st.area?.enemy), enemy: st.area?.enemy || null, stance: st.stance?.stance || null, prayers: st.prayers?.active || [], prayersIdle: st.prayers?.idle || [], hp: st.hp, prayerPoints: st.prayerPoints, foodQty: st.food?.inBank ?? null, quiver: quiver(st) }; } catch {}
   // recent XP history (5-min buckets, last 24 h) for the overview chart
   const BUCKET = 5 * 60e3, buckets = new Map();
   for (const sn of snapshots) { const b = Math.floor(sn.t / BUCKET) * BUCKET; buckets.set(b, sn); }

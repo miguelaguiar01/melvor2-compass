@@ -714,7 +714,7 @@ test("Windows registry text keeps its accents", { skip: process.platform !== "wi
 
 test("page: a skill step's gather rows count your bank once, in Plan order", () => {
   const html = fs.readFileSync(path.join(ROOT, "dashboard.html"), "utf8");
-  assert.match(html, /gath: g, segUse/); assert.match(html, /\(it\.supply \|\| it\.gath\) && it\.done/); assert.match(html, /\$\{fmt\(m\.have\)\}\/\$\{fmt\(m\.need\)\} \$\{esc\(m\.name\)\}/); assert.match(html, /class="d upcost">Cost: \$\{upCost\(u\)\}/);
+  assert.match(html, /gath: g, segUse/); assert.match(html, /\(it\.supply \|\| it\.gath \|\| it\.keyIds\) && it\.done/); assert.match(html, /\$\{fmt\(m\.have\)\}\/\$\{fmt\(m\.need\)\} \$\{esc\(m\.name\)\}/); assert.match(html, /class="d upcost">Cost: \$\{upCost\(u\)\}/);
 });
 
 // ---------- Settings (settings.js): every switch on the Settings page goes through merge, so bad input can't get in ----------
@@ -860,4 +860,70 @@ test("Magic's best gear never keeps melee armour that leaves you no accuracy", a
   ctx.lv = { ...ctx.lv, Attack: 50, Strength: 56, Defence: 40 };
   const r = CP.bestTraining(ctx, { ...ctx.lv }, "Magic", "Magic", "plan");
   assert.ok(r.f.xpHr.Magic > 1000, "Magic XP/hr " + r.f.xpHr.Magic + " with " + JSON.stringify(r.setup.items));
+});
+
+// ---- live tracking ----
+
+test("a prayer you have no points for is off, and one that's paid for is on", async () => {
+  const { parseSave } = require(path.join(ROOT, "melvor-save")), { combatState } = require(path.join(ROOT, "combatstate"));
+  const O = require(path.join(ROOT, "gamedata")).loadGameData().Objects, c = (await parseSave(FIX)).components;
+  const i32 = (n) => { const b = Buffer.alloc(4); b.writeInt32LE(n); return b; }, str = (s) => Buffer.concat([Buffer.from([s.length]), Buffer.from(s)]), opt = (s) => (s ? Buffer.concat([Buffer.from([1]), str(s)]) : Buffer.from([0]));
+  const at = (state) => {
+    const slot = Buffer.concat([opt("MelvorBase:Strength"), Buffer.from([1]), i32(state), str("MelvorBase:Strength")]);
+    const raw = Buffer.concat([i32(1), str("MelvorBase:CombatSlot1"), i32(slot.length), slot, opt(null), i32(0), i32(0), Buffer.from([0, 0]), i32(0)]);
+    const p = combatState(O, { ...c, "MelvorBase:Combat": { ...c["MelvorBase:Combat"], Prayer: { _raw: raw.toString("hex") } } }).prayers;
+    return [p.active, p.idle];
+  };
+  assert.deepEqual(at(0), [[], ["Strength"]]); // it once gave +3% max hit and 2,217 Prayer XP/hr for a fight that gave none
+  assert.deepEqual(at(1), [["Strength"], []]); assert.deepEqual(at(2), [["Strength"], []]);
+});
+
+test("the rate check weighs each stretch at the rate of its own moment", () => {
+  const { expectedRate } = require(path.join(ROOT, "session")), h = 3600e3;
+  assert.equal(expectedRate([{ t: 0, p: 100 }, { t: h, p: 100 }, { t: 2 * h, p: 200 }, { t: 4 * h, p: 200 }], 200), 150); // 2 h at 100, then 2 h at 200
+  assert.equal(expectedRate([{ t: 0 }, { t: h, p: 120 }, { t: 2 * h, p: 120 }], 120), 120, "saves from before rates were kept");
+  assert.equal(expectedRate([{ t: 0, p: 90 }], 120), 120, "nothing to weigh yet");
+});
+
+test("page: guild steps, stops and chest keys count down as you go", () => {
+  const S = { guildLive: {}, guild: { summary: [] }, xpTable: null, skills: [] };
+  const P = pageFns(["guildHave", "ckTask", "taskLeft", "hLeft"], "const S = arguments[0], skillOf = () => null;")(S);
+  const step = (kind, hours, tasks, x = {}) => ({ kind, hours, tasks: tasks.map(P.ckTask), ...x }), near = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, a + " vs " + b);
+  const steal = { task: "T1", need: 150, have: 0, hours: 0.3 }, other = { task: "T2", need: 10, have: 0, hours: 0.2 };
+  near(P.hLeft(step("guild", 0.5, [steal, other])), 0.5);
+  S.guildLive = { T1: [75, false] }; near(P.hLeft(step("guild", 0.5, [steal, other])), 0.35);
+  S.guildLive = { T1: [150, true] }; near(P.hLeft(step("guild", 0.5, [steal, other])), 0.2);
+  // a stop's tasks move together: the slowest one counts, from where the plan started it
+  const kill = { id: "T3", need: 200, from: 100 }, dmg = { id: "T4", need: 1000, from: 0 };
+  S.guildLive = { T3: [150, false], T4: [800, false] }; near(P.hLeft(step("stop", 8, [kill, dmg])), 4);
+  S.guildLive = { T3: [200, true], T4: [800, false] }; near(P.hLeft(step("stop", 8, [kill, dmg])), 1.6);
+  // a chest key: 6 h, 2 of them for 250 lockpicks
+  near(P.hLeft(step("gather", 6, [], { gh: 2, ghQty: 250, mrows: [{ short: 125 }] })), 5);
+  near(P.hLeft(step("gather", 6, [], { gh: 2, ghQty: 250, mrows: [{ short: 0 }] })), 4);
+});
+
+test("page: getting a chest key's lockpicks counts as that step", () => {
+  const u = { name: "Thug Chest Key", by: "Locked Thug Chest", item: "Thug Chest Key Half (b)", key: true, use: [{ id: "MelvorBase:Lockpick", item: "Lockpick", need: 645, gather: 257, how: "Thieving: Thug" }] };
+  const S = { activity: { skill: "Thieving", action: "Thug" } }, P = pageFns(["matSrc", "keyMats", "ckNorm", "VERB_RE", "NAMES", "stepNames", "ckDoing"], "const S = arguments[0];")(S);
+  const it = { match: { skill: "Thieving", action: u.by }, ...P.keyMats(u) }, CK = { blocks: [{ left: [it] }] };
+  assert.equal(P.ckDoing(CK), it); assert.equal(CK.forMat, "Lockpick"); assert.equal(it.mneed[0].parts[0].need, 645);
+  // and the plan hands the lockpicks on to the page
+  assert.match(fs.readFileSync(path.join(ROOT, "master.js"), "utf8"), /unlocks: \(sg\.unlocks[\s\S]{0,300}?use: u\.use/);
+});
+
+test("guild tasks that ask for a different fight are never shown as tiers of one task", async () => {
+  const { parseSave } = require(path.join(ROOT, "melvor-save")), M = require(path.join(ROOT, "mechanics")), { guildModel } = require(path.join(ROOT, "guild"));
+  const O = require(path.join(ROOT, "gamedata")).loadGameData().Objects, c = (await parseSave(FIX)).components, XPT = M.XP_TABLE || [];
+  const G = guildModel(O, c, [], null, [], () => 1, XPT, { BON: M.bonusEngine(O, c, M.astrologyState(O, c)) });
+  const { tierKey } = pageFns(["tierKey"], "const fmt = (n) => Number(n).toLocaleString(\"en-GB\");")(), all = [...G.tasks, ...G.unestimated], key = (id) => tierKey({ ...all.find((t) => t.task === id), type: "" });
+  assert.equal(key("PrayerTask9"), key("PrayerTask10"), "3,000 and 20,000 points against the same enemies");
+  assert.notEqual(key("PrayerTask10"), key("PrayerTask44"), "Ranged and Melee enemies"); // "you have 6,755 / 3,000" for a task at 0
+  assert.equal(key("StrengthTask119"), key("StrengthTask121")); assert.notEqual(key("StrengthTask119"), key("StrengthTask122"), "50+ and 100+ armour");
+  // every goal in a group asks for the same thing, apart from its target
+  const T = new Map(O.MasteryGuildTask.map((t) => [t.Id, t])), seen = new Map();
+  for (const t of all) {
+    const g = T.get(t.task)?.Goal; if (!g?.Data?.Conditions) continue;
+    const k = tierKey({ ...t, type: "" }), w = JSON.stringify([g.Type, g.Data.Conditions, g.Data.Enemy || null]);
+    if (seen.has(k)) assert.equal(w, seen.get(k), t.what); else seen.set(k, w);
+  }
 });

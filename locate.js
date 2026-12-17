@@ -37,18 +37,21 @@ function libraries() {
   return [...new Set(libs)];
 }
 
+// found once per run: the planner threads get a copy of the app's environment, so they needn't ask Windows again
+const FOUND = "MELVOR_PLANNER_FOUND", found = (exe) => { process.env[FOUND] = process.pid + "|" + exe; return (exeCache = exe); };
 let exeCache = null;
 function gameExe() {
   if (exeCache && fs.existsSync(exeCache)) return exeCache;
   const tried = [];
   if (process.env.MELVOR_EXE) { tried.push(process.env.MELVOR_EXE); if (fs.existsSync(process.env.MELVOR_EXE)) return (exeCache = process.env.MELVOR_EXE); }
+  const [pid, ...was] = (process.env[FOUND] || "").split("|"); if (pid === String(process.pid) && fs.existsSync(was.join("|"))) return (exeCache = was.join("|"));
   for (const lib of libraries()) {
     const apps = path.join(lib, "steamapps");
     let dir = "Melvor Idle 2";
     try { const acf = fs.readFileSync(path.join(apps, `appmanifest_${APP_ID}.acf`), "utf8"); dir = acf.match(/"installdir"\s+"([^"]+)"/)?.[1] || dir; } catch {}
     const exe = path.join(apps, "common", dir, EXE_NAME);
     tried.push(exe);
-    if (fs.existsSync(exe)) return (exeCache = exe);
+    if (fs.existsSync(exe)) return found(exe);
   }
   const err = new Error("Couldn't find Melvor Idle 2 (" + EXE_NAME + "). Looked in:\n" + tried.join("\n") + "\nIf it's installed somewhere else, set the MELVOR_EXE environment variable to the full path of " + EXE_NAME + ".");
   err.code = "NO_GAME";

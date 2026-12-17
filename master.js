@@ -3,8 +3,7 @@
 // is re-run with the levels reached by then, and its gathering is credited to the gathering skill.
 // Phase 2 finishes every guild with all skills at 99, so level blockers are gone.
 const M = require("./mechanics");
-const { allModels } = require("./models");
-const { extraModels } = require("./skills2");
+const { masterEnv } = require("./planenv");
 const { routePlan, TARGET } = require("./routes");
 const { supplyPlanner } = require("./supply");
 const { stockItems } = require("./skills2");
@@ -14,6 +13,9 @@ const { autoEatShare, eatHeal, safeHpLevel } = require("./danger");
 
 const SKILLS = ["Woodcutting", "Fishing", "Mining", "Astrology", "Smithing", "Crafting", "Fletching", "Runecrafting", "Beastcrafting", "Cooking", "Herblore", "Firemaking", "Thieving", "Agility", "Hunting", "Farming", "Ranching"];
 const PASSIVE = new Set(["Farming", "Ranching"]);
+// routes that bought materials last time, per phase: those are walked without shopping too
+const SHOPS = new Set(["1Hunting", "2Cooking", "2Herblore", "2Hunting"]);
+const SLOW = ["Crafting", "Mining", "Smithing", "Ranching", "Hunting", "Herblore"]; // the routes that take longest to plan, longest last
 
 // a route's steps, trimmed to what the checklist shows (in order: buy, gather, guild tasks, train)
 const segsOut = (segs) => (segs || []).map((sg) => ({
@@ -31,7 +33,7 @@ const segsOut = (segs) => (segs || []).map((sg) => ({
   tasks: (sg.tasks || []).map((t) => ({ task: t.task, what: t.what, points: t.points, mode: t.mode, hours: t.hours, how: t.how, note: t.note, mats: t.mats || null, use: t.use?.length ? t.use.map((u) => ({ id: u.id, item: u.item, need: Math.ceil(u.need) })) : undefined, wait: t.wait || null, waitH: t.waitH || 0, ahead: t.ahead || 0, risk: t.risk || null, have: t.have, need: t.need, type: t.type, level: t.level })),
 }));
 
-function masterPlan({ game, components, guildRanks, xpTable, levelOf, bestGpHr, combat, routes0, agilityHours, agilityHits, agilitySplit, agilityTechs, combatUse, plan }) {
+function masterPlan({ game, components, guildRanks, xpTable, levelOf, bestGpHr, combat, routes0, agilityHours, agilityHits, agilitySplit, agilityTechs, combatUse, plan, pool = null }) {
   const O = game.Objects;
   const comps = JSON.parse(JSON.stringify(components));
   const xpOf = (sk) => comps["MelvorBase:" + sk]?.Experience || 0;
@@ -40,9 +42,15 @@ function masterPlan({ game, components, guildRanks, xpTable, levelOf, bestGpHr, 
   // gathering done for another skill also moves the gathering skill's guild tasks: skill -> { action: how much of it }, until
   // that skill's own route counts it (routes.js preActs)
   const preActs = {}, addActs = (a) => { for (const [k, n] of Object.entries(a || {})) { const [sk, row] = k.split("|"), o = (preActs[sk] = preActs[sk] || {}); o[row] = (o[row] || 0) + n; } };
-  const build = () => {
-    const BON = M.bonusEngine(O, comps, M.astrologyState(O, comps), { guildRanks: new Set(ranksGot), extraShop: shopGot });
-    return { BON, models: allModels(game, comps, levelOf, BON), extras: extraModels(game, comps, levelOf, BON) };
+  let env0 = null; const build = () => (env0 = masterEnv(game, comps, levelOf, ranksGot, shopGot, env0));
+  // One skill's route. The walk without shopping is made by a helper thread meanwhile, for the skills that tend to need it.
+  const routeOf = (sk, env, o) => {
+    const key = (o.stop99 ? 1 : 2) + sk;
+    const opts = { XP_TABLE: xpTable, bestGpHr, combat, skills: skillsList(), noFast: true, doneTasks, preProgress, preActs, bag, plan, ...o };
+    const aside = pool && SHOPS.has(key) ? pool.startPieces("masterRoute", { opts: { ...opts, components: comps, walk: "noshop" }, ranks: [...ranksGot], shop: [...shopGot], skills: [sk] }, 1, true) : null;
+    let used = false;
+    const noShop = () => { used = true; SHOPS.add(key); return aside?.helped ? aside(() => routePlan({ ...env, ...opts, only: sk, walk: "noshop" }).routes[sk] || null).results[0] : null; };
+    try { return routePlan({ ...env, ...opts, only: sk, noShop }).routes[sk]; } finally { if (!used) { SHOPS.delete(key); aside?.drop(); } }
   };
   // one bank and one wallet for the whole plan: what a step uses is gone for the steps after it
   const bag = { pool: stockItems(components), coins: wallet(components), produced: {} };
@@ -50,9 +58,15 @@ function masterPlan({ game, components, guildRanks, xpTable, levelOf, bestGpHr, 
   // how hard a hit you can take today (routes.js deadlyNow)
   const BON0 = build().BON, now = { maxHp: 10 * levelOf(xpOf("Hitpoints")), share: autoEatShare(O, BON0), heal: eatHeal(O, BON0, components, "Thieving") };
   const runOne = (sk) => {
-    const { BON, models, extras } = build();
-    const r = routePlan({ now, O, components: comps, BON, models, extras, levelOf, XP_TABLE: xpTable, bestGpHr, combat, skills: skillsList(), only: sk, noFast: true, to99First: true, doneTasks, preProgress, preActs, bag, plan });
-    return r.routes[sk];
+    return routeOf(sk, build(), { now, to99First: true, stop99: true });
+  };
+  // every guild on its own: they don't need each other, so the helper threads take some
+  const guildsAlone = (env) => {
+    const opts = { XP_TABLE: xpTable, bestGpHr, combat, skills: skillsList(), noFast: true, doneTasks, preProgress, preActs, bag, plan };
+    const order = routePlan({ ...env, ...opts, listSkills: true }); if (!pool) return routePlan({ ...env, ...opts }).routes;
+    const list = order.slice().sort((a, b) => SLOW.indexOf(b) - SLOW.indexOf(a));
+    const P = pool.runPieces("masterRoute", { opts: { ...opts, components: comps }, ranks: [...ranksGot], shop: [...shopGot], skills: list }, list.length, (i) => routePlan({ ...env, ...opts, only: list[i] }).routes[list[i]] || null);
+    return Object.fromEntries(order.map((s) => [s, P.results[list.indexOf(s)]]).filter(([, r]) => r));
   };
   // Farming and Ranching train in the background: by now they've reached this level (their own route says when)
   const growPassive = (now) => {
@@ -83,11 +97,11 @@ function masterPlan({ game, components, guildRanks, xpTable, levelOf, bestGpHr, 
     soft.set(k, new Set([...supply.feeders(x.steps.flatMap((s) => [...s.uses, ...s.stops.flat()]).map((u) => u.id))].filter((s) => todo.includes(s))));
   }
 
-  // careful (the default): a failed Agility obstacle can hit harder than auto-eat covers at today's Hitpoints, so
-  // Agility waits until the fights before it raise Hitpoints enough. Hits no Hitpoints level makes safe don't hold it
-  // back (those steps keep their warning). With no fight left to raise Hitpoints, it goes by length as before.
-  // When it would wait and the course planner found courses that are safe now ("light-safe"), those come first as their
-  // own step ("Agility:safe", by its own length, no wait) and only the rest of the route waits, for its own hits.
+  // careful (the default): the course planner only uses courses that are safe at the Hitpoints the fights lead to
+  // (agility.js `cap`), so Agility waits here until the fights before it have raised Hitpoints that far. With no fight
+  // left to raise Hitpoints, it goes by length (and the page warns).
+  // The part of its route that is safe today (`agilitySplit`) comes first as its own step ("Agility:safe", by its own
+  // length, no wait) and only the rest waits, for its own hits.
   let hpXp = xpOf("Hitpoints"), agiHp = 0, split = null;
   if (plan?.careful !== false && agilityHours > 0 && agilityHits?.length && todo.includes("Agility")) {
     const share = autoEatShare(O, M.bonusEngine(O, comps, M.astrologyState(O, comps), { guildRanks: new Set(ranksGot) }));
@@ -130,6 +144,11 @@ function masterPlan({ game, components, guildRanks, xpTable, levelOf, bestGpHr, 
     clock += x.hours + supplyHours;
     steps.push({ phase: 1, combat: true, skill: x.style, hours: x.hours + supplyHours, fightHours: x.hours, supplyHours, clock, gained, levels, supply: sup });
   };
+  const trainTechs = () => {
+    if (!(agilityHours > 0) || !agilityTechs) return;
+    const A = comps["MelvorBase:Agility"], T = (A.Techniques = { ...(A.Techniques || {}) });
+    for (const [id, x] of Object.entries(agilityTechs)) T["MelvorBase:" + id] = Math.max(typeof T["MelvorBase:" + id] === "number" ? T["MelvorBase:" + id] : 0, x);
+  };
   for (const sk of order) {
     growPassive(clock);
     if (fights.has(sk)) { fightStep(sk); continue; }
@@ -141,6 +160,12 @@ function masterPlan({ game, components, guildRanks, xpTable, levelOf, bestGpHr, 
       continue;
     }
     const lv0 = levelOf(xpOf(sk));
+    // the safe part already took Agility to 99: what's left are the techniques no safe course could train (agility.js `end`)
+    if (sk === "Agility" && split && lv0 >= TARGET) {
+      trainTechs(); clock += split.restHours;
+      steps.push({ segments: [], phase: 1, skill: sk, from: lv0, to: lv0, hours: split.restHours, clock, alone: split.restHours, gained: [], hp: levelOf(xpOf("Hitpoints")), techs: true });
+      continue;
+    }
     if (lv0 >= TARGET) { steps.push({ phase: 1, skill: sk, from: lv0, to: lv0, hours: 0, clock, already: true }); continue; }
     const r = runOne(sk);
     if (!r || r.error) { steps.push({ phase: 1, skill: sk, from: lv0, error: r?.error || "no route" }); continue; }
@@ -157,7 +182,7 @@ function masterPlan({ game, components, guildRanks, xpTable, levelOf, bestGpHr, 
     }
     comps["MelvorBase:" + sk].Experience = Math.max(xpOf(sk), xpTable[TARGET]);
     // the course route trains the techniques too (every one to 40 on the live save): phase 2 starts from there
-    if (sk === "Agility" && agilityHours > 0 && agilityTechs) { const A = comps["MelvorBase:Agility"], T = (A.Techniques = { ...(A.Techniques || {}) }); for (const [id, x] of Object.entries(agilityTechs)) T["MelvorBase:" + id] = Math.max(typeof T["MelvorBase:" + id] === "number" ? T["MelvorBase:" + id] : 0, x); }
+    if (sk === "Agility") trainTechs();
     // what the way to 99 already did for the guild: finished tasks, part-done ones, ranks reached
     if (r.at99) { doneTasks[sk] = [...(doneTasks[sk] || []), ...r.at99.done]; preProgress[sk] = r.at99.progress; delete preActs[sk]; addActs(r.at99.acts); }
     for (const sg of r.segments) if (sg.from < TARGET) { for (const k of sg.ranks || []) ranksGot.add(k.id); for (const b of sg.buys || []) shopGot.add(b.id); }
@@ -171,12 +196,11 @@ function masterPlan({ game, components, guildRanks, xpTable, levelOf, bestGpHr, 
   // phase 2: quickest guild first. Each is planned twice: on its own for the order, then in that order with what the
   // guilds before it left in the bank
   growPassive(clock);
-  const { BON, models, extras } = build();
-  const guildRun = (only) => routePlan({ O, components: comps, BON, models, extras, levelOf, XP_TABLE: xpTable, bestGpHr, combat, skills: skillsList(), noFast: true, doneTasks, preProgress, preActs, bag, only, plan }).routes;
-  const all = guildRun();
+  const env2 = build(), { models, extras } = env2;
+  const points0 = {}, all = guildsAlone(env2); for (const [s, r] of Object.entries(all)) if (r.startPoints != null) points0[s] = r.startPoints;
   const guildHours = (s) => Math.max(0, all[s].hours - (all[s].hoursTo99 || 0));
   for (const s of order.filter((x) => !fights.has(x) && !PASSIVE.has(x) && all[x] && !all[x].error).sort((a, b) => guildHours(a) - guildHours(b))) {
-    const r = guildRun(s)[s]; if (!r || r.error) continue;
+    const r = routeOf(s, env2, { points0 }); if (!r || r.error) continue;
     all[s] = r; keepLeft(r.left); addActs(r.acts);
   }
   const skillOrder = order.filter((s) => !fights.has(s) && s !== "Agility:safe");

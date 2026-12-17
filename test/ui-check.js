@@ -5,7 +5,8 @@
 // keeps its browser files in a temp folder.
 const { app, BrowserWindow, nativeTheme, session } = require("electron");
 const fs = require("fs"), path = require("path"), os = require("os");
-const [port, out] = process.argv.slice(-2), base = "http://127.0.0.1:" + port;
+// --agility: only the Agility safety part (test/e2e.js runs it on a second save)
+const [port, out] = process.argv.slice(-2), only = process.argv.includes("--agility"), base = "http://127.0.0.1:" + port;
 app.setPath("userData", fs.mkdtempSync(path.join(os.tmpdir(), "melvor-planner-ui-")));
 app.disableHardwareAcceleration();
 
@@ -82,6 +83,55 @@ const toggles = `(async () => {
   return bad;
 })()`;
 
+// runs in the page: every row that names a course that can kill you today says so, the Plan and the Agility page tell you
+// to run the same course, and the live warning is about the path you run. Expects S.agility's `risk` to be right:
+// agility-safety.js checks that against the game's data
+const agilityPages = `(async () => {
+  const bad = [], show = async (h) => { location.hash = h; await new Promise((r) => setTimeout(r, 120)); render(); };
+  const cover = S.health.eatAt, dead = S.agility.courses.filter((c) => c.risk).map((c) => c.name).sort((a, b) => b.length - a.length);
+  const WARN = /[Cc]an kill you|Safe from Hitpoints|safe from Hitpoints|Wait for Hitpoints|Not yet: it hits up to/; let seen = 0;
+  const openAll = async () => {
+    for (let i = 0; i < 80; i++) { const b = [...document.querySelectorAll("#view .pv-more")].find((x) => /^Show/.test(x.textContent.trim()) && !/how$|less|fewer/i.test(x.textContent.trim())); if (!b) break; b.click(); await new Promise((r) => setTimeout(r, 10)); }
+    document.querySelectorAll("#view details").forEach((d) => (d.open = true));
+  };
+  for (const h of ["#/", "#/plan", "#/plan/full", "#/guild", "#/quests", "#/skill/Agility", "#/routes/Agility", "#/away"]) {
+    await show(h); await openAll();
+    const never = document.querySelector("#view").textContent.match(/.{0,40}Hitpoints 1[0-9][0-9](?![0-9,.]).{0,20}/); if (never) bad.push(h + ": asks for Hitpoints above 99: " + never[0]);
+    const w = document.createTreeWalker(document.querySelector("#view"), NodeFilter.SHOW_TEXT);
+    for (let n; (n = w.nextNode());) {
+      const d = dead.find((x) => n.textContent.includes(x)); if (!d) continue;
+      let e = n.parentElement, ok = false; seen++;
+      // its own row only: a warning on the row next to it doesn't count
+      while (e && e.id !== "view" && !e.matches(".ckitems, .card, .sec, tbody, table")) { if (WARN.test(e.textContent)) { ok = true; break; } if (e.matches(".ck, tr, .li, .qi, .qc, .lrow, .gtr")) break; e = e.parentElement; }
+      if (ok || n.parentElement.closest(".sec")?.querySelector("h2")?.textContent === "Marks after 99") continue;
+      // a later step of the route: safe once the steps before it have trained your techniques
+      const st = n.parentElement.closest(".ck") ? agiScen().steps.filter((x) => x.name === d) : [];
+      if (st.length && st.every((x) => x.maxHit <= cover)) continue;
+      bad.push(h + ": no warning at '" + n.textContent.trim().slice(0, 90) + "'");
+    }
+  }
+  if (dead.length && !seen) bad.push("no page names a deadly course: nothing was tested");
+  // the Plan and the Agility page: the same courses in the same order
+  const runs = () => [...document.querySelectorAll("#view .ck.train b")].map((b) => b.textContent.trim()).filter((t) => /^Run /.test(t)).map((t) => t.replace(/ until .*/, ""));
+  await show("#/routes/Agility"); await openAll(); const page = runs(), text = document.querySelector("#view").textContent;
+  const CK = buildChecklist(), plan = CK.blocks.filter((b) => b.skill === "Agility" && b.phase === 1).flatMap((b) => b.items).filter((x) => x.kind === "train" && /^Run /.test(x.title)).map((x) => x.title.replace(/ until .*/, ""));
+  if (!page.length || page.join() !== plan.join()) bad.push("the Agility page says " + page.join(", ") + " but the Plan says " + plan.join(", "));
+  const st = S.master.steps.find((x) => x.skill === "Agility" && x.phase === 1 && x.part !== "safe");
+  if (st?.waitHp && !text.includes("Wait for Hitpoints " + st.waitHp)) bad.push("the Agility page doesn't say to wait for Hitpoints " + st.waitHp);
+  // what you run right now: the path you are on decides
+  const real = S.activity, C = S.agility.courses;
+  try {
+    for (const c of C) {
+      S.activity = { ...real, skill: "Agility", action: c.course, path: c.kind };
+      if (!!riskNow() !== !!c.risk) bad.push("running " + c.name + ": " + (c.risk ? "no warning" : "warns, but it is safe"));
+      S.activity = { ...real, skill: "Agility", action: c.course, path: undefined };
+      const all = C.filter((x) => x.course === c.course).every((x) => x.risk);
+      if (!!riskNow() !== all) bad.push("running " + c.course + " on an unknown path: " + (all ? "no warning" : "warns, but one path is safe"));
+    }
+  } finally { S.activity = real; }
+  return bad;
+})()`;
+
 const fatal = (e) => { try { fs.writeFileSync(out, JSON.stringify({ pages: {}, errors: ["page check crashed: " + (e && e.stack || e)] })); } catch {} app.exit(1); };
 process.on("uncaughtException", fatal); process.on("unhandledRejection", fatal);
 app.whenReady().then(async () => {
@@ -99,7 +149,7 @@ app.whenReady().then(async () => {
   });
   await win.loadURL(base + "/");
   for (let i = 0; i < 100; i++) { if (await win.webContents.executeJavaScript("typeof S !== 'undefined' && !!S && S.status === 'ok'")) break; await new Promise((r) => setTimeout(r, 200)); }
-  for (width of [290, 1280]) {
+  for (width of only ? [] : [290, 1280]) {
     win.setContentSize(width, 900);
     for (let i = 0; i < 50 && (await win.webContents.executeJavaScript("document.documentElement.clientWidth")) !== width; i++) await new Promise((r) => setTimeout(r, 100));
     const got = await win.webContents.executeJavaScript("document.documentElement.clientWidth");
@@ -109,8 +159,9 @@ app.whenReady().then(async () => {
       catch (e) { res.errors.push(`${width}px ${p}: ${e.message}`); }
     }
   }
+  try { for (const e of await win.webContents.executeJavaScript(agilityPages)) res.errors.push("agility: " + e); } catch (e) { res.errors.push("agility pages: " + e.message); }
   // the switches on the Settings page (in the wide window)
-  try { for (const e of await win.webContents.executeJavaScript(toggles)) res.errors.push("settings: " + e); } catch (e) { res.errors.push("settings toggles: " + e.message); }
+  if (!only) try { for (const e of await win.webContents.executeJavaScript(toggles)) res.errors.push("settings: " + e); } catch (e) { res.errors.push("settings toggles: " + e.message); }
   win.destroy();
   fs.writeFileSync(out, JSON.stringify(res, null, 1));
   app.quit();

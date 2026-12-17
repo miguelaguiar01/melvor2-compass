@@ -5,10 +5,12 @@
     "title": "A more exact plan",
     "changes": [
       "Every skill was checked against the game, and the biggest wrong rates and hours are fixed.",
+      "Plans load much faster: everything is up to date in about 15 seconds instead of over a minute.",
       "What you gather for other skills now counts toward guild tasks, and the Plan shows which ones are done by then.",
       "Upgrades are bought when they save the most time. A locked one names what to buy first.",
       "Better gear and fights: Magic no longer keeps melee armour, and the food you need is counted as time.",
-      "The Agility page follows your Plan, starting on courses that can't kill you.",
+      "Agility training only uses courses that can't kill you at the Hitpoints you have by then, and the Agility page follows your Plan.",
+      "Guild tasks and quests pick a safe Agility course or Thieving target when there is one, and warn when there isn't.",
       "Time left on guild steps goes down as you play."
     ]
   },

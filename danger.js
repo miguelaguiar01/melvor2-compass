@@ -72,4 +72,9 @@ function killRisk({ maxHit, hitsHr, maxHp, share, heal }) {
   const p = hitsHr > 0 ? deathsPerHit(maxHit, maxHp, eatAt, heal) * hitsHr : 0;
   return { hit: maxHit, everyH: p > 0 ? 1 / p : null, eatAt, safeHp: safeHpLevel(maxHit, share) };
 }
-module.exports = { autoEatShare, autoEatEff, eatHeal, deathsPerHit, safeHpLevel, killRisk };
+// the danger of any action with a `maxHit` (Thieving targets, Agility courses) at your Hitpoints now, with the food that skill eats
+function rowRisk(O, BON, components, maxHp) {
+  const share = autoEatShare(O, BON), heals = { Thieving: eatHeal(O, BON, components, "Thieving"), Agility: eatHeal(O, BON, components, "Agility") };
+  return (r) => (r.maxHit ? killRisk({ maxHit: r.maxHit, hitsHr: r.hitsHr, maxHp, share, heal: heals[r.eats || "Thieving"] }) : null);
+}
+module.exports = { rowRisk, autoEatShare, autoEatEff, eatHeal, deathsPerHit, safeHpLevel, killRisk };

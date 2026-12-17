@@ -5,20 +5,20 @@ const { loadGameData } = require("./gamedata");
 const { routePlan } = require("./routes");
 const { masterPlan } = require("./master");
 const { routeEnv } = require("./planenv");
-const { runPieces } = require("./planpool");
+const pool = require("./planpool"), { runPieces } = pool;
 let game = null;
 let last = null; // what the newest whole-game plan was made from, to make it again when only the combat plan changed
-const planAll = (key, combatUse) => {
+const planAll = (key, combatUse, agi) => {
   try {
     if (!last) throw new Error("no routes yet");
-    const t1 = Date.now(), m = masterPlan({ ...last, combatUse });
+    const t1 = Date.now(), m = masterPlan({ ...last, ...agi, combatUse, pool });
     m.computeMs = Date.now() - t1;
     parentPort.postMessage({ ok: true, kind: "master", key: key || last.key, m });
   } catch (e) { parentPort.postMessage({ ok: false, kind: "master", key: key || last?.key || null, error: String((e && e.stack) || e) }); }
 };
 const lastMs = {}; // each skill's time last run: the slowest go first, so threads finish together
-parentPort.on("message", ({ components: c, key, guildRanks, bestGpHr, xpTable, agilityHours, agilityHits, agilitySplit, agilityTechs, combatUse, masterOnly, plan }) => {
-  if (masterOnly) { planAll(null, combatUse); return; }
+parentPort.on("message", ({ components: c, key, guildRanks, bestGpHr, xpTable, combatUse, agi, masterOnly, plan }) => {
+  if (masterOnly) { planAll(null, combatUse, agi); return; }
   try {
     game = game || loadGameData();
     const t0 = Date.now();
@@ -35,9 +35,8 @@ parentPort.on("message", ({ components: c, key, guildRanks, bestGpHr, xpTable, a
     for (const sk of order) if (got[sk]) r.routes[sk] = got[sk]; // same order as a single-thread run
     r.computeMs = Date.now() - t0; r.threads = P.threads;
     parentPort.postMessage({ ok: true, key, r });
-    // then the plan across every skill (a few more seconds; each step builds on the last, so one thread)
-    last = { game, key, components: c, guildRanks, xpTable, levelOf, bestGpHr: r.bestGpHr, combat: combat?.rows ? combat : null, routes0: r.routes, agilityHours, agilityHits, agilitySplit, agilityTechs, plan };
-    planAll(key, combatUse);
+    // the plan across every skill comes next, when the server asks for it (one thread: each step builds on the last)
+    last = { game, key, components: c, guildRanks, xpTable, levelOf, bestGpHr: r.bestGpHr, combat: combat?.rows ? combat : null, routes0: r.routes, plan };
   } catch (e) {
     parentPort.postMessage({ ok: false, key, error: String((e && e.stack) || e) });
   }

@@ -155,6 +155,7 @@ function agility(O, comp, level, BON) {
       unlocked: level >= P.course.level && unlockedFor(c, "Agility", level, n > 0), count: n,
       perHr: e.laps, xpPerHr: e.laps * e.xp, items, gpPerHr: e.laps * Object.entries(items).reduce((a, [i, q]) => a + q * price(O, i), 0) - cost,
       successRate: 1, sec: e.sec, hpPerHr: e.hp * e.laps, base: false, ticketCostHr: cost,
+      ...(e.maxHit > 0 ? { maxHit: e.maxHit, hitsHr: (e.hp * e.laps) / ((1 + e.maxHit) / 2), eats: "Agility" } : {}), // what a failed obstacle hits for (danger.js), healed by Agility's own food
     };
   }); };
   const rows = mk([]).sort((a, b) => b.xpPerHr - a.xpPerHr);

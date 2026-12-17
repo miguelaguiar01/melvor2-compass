@@ -107,8 +107,11 @@ function journal(components) {
 }
 
 // ---- bonuses: everything that grants a stat, and which of those you have active right now ----
+const COLLECTED = new WeakMap(); // the game data never changes, so each object is read once (shared: never change the list)
 function collectBonuses(obj) {
-  const out = [];
+  if (!obj || typeof obj !== "object") return [];
+  if (COLLECTED.has(obj)) return COLLECTED.get(obj);
+  const out = []; COLLECTED.set(obj, out);
   const walk = (o) => {
     if (!o || typeof o !== "object") return;
     if (o.Stat && o.Stat.Name && typeof o.Value === "number") { out.push({ type: short(o.Stat.StatsType), name: o.Stat.Name, value: o.Value, ctx: o.LocalContext || null, scaling: o.Scaling || null }); return; }
@@ -117,6 +120,14 @@ function collectBonuses(obj) {
   walk(obj);
   return out;
 }
+// what a bonus asks of an action (its skill, and the recipe, item, place... it names), worked out once per bonus:
+// the planners ask millions of times
+const CTX_KEYS = ["Recipe", "Item", "Category", "Subcategory", "Location", "Animal", "Tool", "TrapType", "RecipeType", "Constellation", "Event", "SlotType", "SlotCategory"], NEEDS = new WeakMap();
+const needsOf = (b) => {
+  let n = NEEDS.get(b);
+  if (!n) { const L = b.ctx || {}, keys = CTX_KEYS.filter((k) => L[k]); NEEDS.set(b, (n = { ent: L.Component?.Entity ? short(L.Component.Entity) : null, keys, vals: keys.map((k) => short(L[k])) })); }
+  return n;
+};
 const idsIn = (hex) => { const s = Buffer.from(hex || "", "hex").toString("latin1"); return [...s.matchAll(/MelvorBase:[A-Za-z0-9_]+/g)].map((m) => m[0]); };
 // skill XP curve (from the game code): XP(L) = floor(0.25 * sum_{l<L} floor(l + 300 * 2^(l/7)))
 const SKILL_XP = [0, 0];
@@ -179,13 +190,12 @@ function bonusEngine(O, components, astro, opts = {}) {
   }
 
   // a bonus applies if its stat matches and its context is no narrower than what we ask about
-  const applies = (b, type, name, ctx) => {
-    if (b.type !== type || b.name !== name) return false;
-    const L = b.ctx || {};
-    if (L.Component?.Entity && ctx.skill && short(L.Component.Entity) !== ctx.skill) return false;
-    for (const k of ["Recipe", "Item", "Category", "Subcategory", "Location", "Animal", "Tool", "TrapType", "RecipeType", "Constellation", "Event", "SlotType", "SlotCategory"]) if (L[k] && (!ctx[k] || short(L[k]) !== short(ctx[k]))) return false;
+  const fits = (n, ctx) => {
+    if (n.ent && ctx.skill && n.ent !== ctx.skill) return false;
+    for (let i = 0; i < n.keys.length; i++) { const v = ctx[n.keys[i]]; if (!v || short(v) !== n.vals[i]) return false; }
     return true;
   };
+  const applies = (b, type, name, ctx) => b.type === type && b.name === name && fits(needsOf(b), ctx);
   // the one scaling rule in the data: value x your level in a skill (e.g. Terra Major 2: +0.4% per Strength level)
   const valueOf = (b) => {
     if (!b.scaling) return b.value;
@@ -201,12 +211,17 @@ function bonusEngine(O, components, astro, opts = {}) {
     const v = TOTALS.get(stat); return (key == null ? v : v && typeof v === "object" ? v[key] : 0) || 0;
   };
   const INDEX = new Map();
-  for (const s of SOURCES) if (s.active) { const k = s.b.type + "|" + s.b.name; if (!INDEX.has(k)) INDEX.set(k, []); INDEX.get(k).push(s); }
-  const NONE = [];
+  for (const s of SOURCES) if (s.active) { const k = s.b.type + "|" + s.b.name; if (!INDEX.has(k)) INDEX.set(k, []); INDEX.get(k).push(s); s.n = needsOf(s.b); }
+  const NONE = [], TOT = new Map();
   const active = (type, name, ctx) => (INDEX.get(type + "|" + name) || NONE).filter((s) => applies(s.b, type, name, ctx));
   return {
     toolbelt, events, astro: astro || {}, levelOf: (skill) => skillLevel(components["MelvorBase:" + short(skill)]?.Experience || 0),
-    chance(type, name, ctx = {}) { let v = 0; for (const s of INDEX.get(type + "|" + name) || NONE) if (applies(s.b, type, name, ctx)) v += valueOf(s.b); return v; },
+    chance(type, name, ctx = {}) { let v = 0; for (const s of INDEX.get(type + "|" + name) || NONE) if (fits(s.n, ctx)) v += s.b.scaling ? valueOf(s.b) : s.b.value; return v; },
+    // the totals worked out so far for one action (models.js statsFor): the same actions are looked at again at every level
+    // (a bonus that grows with a level is worked out each time: the level can move)
+    totalsFor(ctx) { let k = ""; for (const n in ctx) k += n + ":" + ctx[n] + "|"; return TOT.get(k) || TOT.set(k, {}).get(k); },
+    growing() { return [...new Set(SOURCES.filter((s) => s.active && s.b.scaling).map((s) => s.b.scaling.Data?.Experience?.Entity))].map((e) => skillLevel(components[e]?.Experience || 0)).join(); }, // the levels they follow
+    grows: (type, name) => (INDEX.get(type + "|" + name) || NONE).some((s) => s.b.scaling),
     // where the total comes from, for showing the working
     // every active bonus that targets a skill (plus that skill's XP bonus), summed by stat name; extra = hypothetical bonuses
     bag(skill, extra = []) {

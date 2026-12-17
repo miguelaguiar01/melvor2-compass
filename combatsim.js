@@ -28,7 +28,8 @@ function look(O) {
   LOOK.set(O, L);
   return L;
 }
-const fxDef = (L, ref) => { const t = short(ref?.Type), id = short(ref?.Data?.Effect); return { type: t, id, def: L.fx[t]?.get(id) || null, cfg: ref?.Data?.Configuration || {} }; };
+const FXD = new WeakMap(); // each effect reference in the game data, read once
+const fxDef = (L, ref) => { let d = ref && FXD.get(ref); if (d) return d; const t = short(ref?.Type), id = short(ref?.Data?.Effect); d = { type: t, id, def: L.fx[t]?.get(id) || null, cfg: ref?.Data?.Configuration || {} }; if (ref) FXD.set(ref, d); return d; };
 
 // CharacterComponent.NormalizeAttackChances: chances < 1 leave the rest to the plain attack; > 1 are scaled down
 function attackTable(L, list) {
@@ -80,7 +81,6 @@ function hasSpecials(O, enemy, playerAttacks, playerTrig) {
 }
 
 // ---- rng (mulberry32) ----
-function rng32(seed) { let a = seed >>> 0; return () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
 
 // ---- simulate ----
 // opts: {
@@ -91,13 +91,17 @@ function rng32(seed) { let a = seed >>> 0; return () => { a = (a + 0x6d2b79f5) >
 function simulate(O, opts) {
   // luck: each fight, side and hit count has its own random stream and effects draw from R0, so the same fight with
   // and without an effect differs only by the effect (see simFight in combatplan.js).
-  const L = look(O), R0 = rng32(opts.seed || 12345);
-  let R = R0, fightNo = 0;
-  const luck = (s, n) => rng32((opts.seed || 12345) ^ Math.imul(fightNo + 1, 0x9e3779b1) ^ Math.imul(n + 1, 0x85ebca6b) ^ (s.side === "Player" ? 0 : 0x5bd1e995));
+  const L = look(O), seed = (opts.seed || 12345) | 0, dice = new Int32Array(2); // [the stream in use, R0 while a hit uses its own]
+  dice[0] = seed;
+  let fightNo = 0;
+  const R = () => { let t = (dice[0] = (dice[0] + 0x6d2b79f5) | 0); t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  const luckSeed = (s, n) => seed ^ Math.imul(fightNo + 1, 0x9e3779b1) ^ Math.imul(n + 1, 0x85ebca6b) ^ (s.side === "Player" ? 0 : 0x5bd1e995);
+  const luck1 = (s, n) => { const keep = dice[0]; dice[0] = luckSeed(s, n); const v = R(); dice[0] = keep; return v; }; // one roll from its own stream
   const roll = (p) => (p <= 0 ? false : p >= 1 ? true : R() <= p); // IRandom.RollChance
   const rint = (lo, hi) => (hi <= lo ? lo : lo + Math.floor(R() * (hi - lo + 1)));
   const eTrig = passiveTriggers(O, opts.enemy);
   const trig = { Player: triggerEntries([...(opts.playerTrig || []), ...eTrig.Player]), Enemy: triggerEntries(eTrig.Enemy) };
+  const trigOn = { Player: {}, Enemy: {} }; for (const side of ["Player", "Enemy"]) for (const t of trig[side]) (trigOn[side][t.ev] = trigOn[side][t.ev] || []).push(t);
   const pBonus = passiveStatBonuses(O, opts.enemy);
   const tables = { Player: attackTable(L, opts.playerAttacks || []), Enemy: attackTable(L, opts.enemy.Attacks || []) };
   const stances = opts.stances.length ? opts.stances : [["Stab", 1]];
@@ -106,7 +110,7 @@ function simulate(O, opts) {
   const chMemo = opts.memo || new Map(), tsMemo = new Map();
   let stance = stances[0][0];
   const S = {};
-  for (const side of ["Player", "Enemy"]) S[side] = { side, fx: new Map(), hp: 0, broken: false, action: "idle", timer: Infinity, hitTimer: Infinity, executing: false, attack: null, hg: 0, hc: 0, stunTurns: 0, lastDmg: 0, nAtk: 0, nHit: 0, nDefHit: 0, dirty: true, ch: null, key: "" };
+  for (const side of ["Player", "Enemy"]) S[side] = { side, bare: new Map(), tsA: null, tsD: null, ts: null, fx: new Map(), hp: 0, broken: false, action: "idle", timer: Infinity, hitTimer: Infinity, executing: false, attack: null, hg: 0, hc: 0, stunTurns: 0, lastDmg: 0, nAtk: 0, nHit: 0, nDefHit: 0, dirty: true, ch: null, key: "" };
   const P = S.Player, E = S.Enemy;
   P.foe = E; E.foe = P;
   const modsOf = (s) => {
@@ -122,14 +126,23 @@ function simulate(O, opts) {
   };
   const ch = (s) => {
     if (!s.dirty && s.ch) return s.ch;
+    if (!s.fx.size) { // nothing on it: the plain character for this stance
+      let c = s.bare.get(stance); if (!c) { const k0 = s.side + "|" + stance + "|"; if (!chMemo.has(k0)) chMemo.set(k0, opts.build(s.side, stance, s.side === "Enemy" ? [...pBonus] : [])); s.bare.set(stance, (c = chMemo.get(k0))); }
+      s.ch = c; s.dirty = false; return c;
+    }
     const { key, extra } = modsOf(s);
     const k = s.side + "|" + stance + "|" + key;
     if (!chMemo.has(k)) chMemo.set(k, opts.build(s.side, stance, s.side === "Enemy" ? [...pBonus, ...extra] : extra));
     s.ch = chMemo.get(k); s.key = k; s.dirty = false;
     return s.ch;
   };
-  const TS = (a, d) => { const ca = ch(a), cd = ch(d); let m = tsMemo.get(ca); if (!m) tsMemo.set(ca, (m = new Map())); let t = m.get(cd); if (!t) { t = CM.targetStats(ca, cd); m.set(cd, t); } return t; };
-  const fxBonus = (s, name, id) => CM.sumBonus(ch(s).bonuses, "CombatEffect", name, { Component: s.side, Effect: id });
+  const TS = (a, d) => { const ca = ch(a), cd = ch(d); if (a.tsA === ca && a.tsD === cd) return a.ts; a.tsA = ca; a.tsD = cd; return (a.ts = TS1(ca, cd)); };
+  const TS1 = (ca, cd) => { let m = tsMemo.get(ca); if (!m) tsMemo.set(ca, (m = new Map())); let t = m.get(cd); if (!t) { t = CM.targetStats(ca, cd); m.set(cd, t); } return t; };
+  const fxBonus = (s, name, id) => {
+    const c = ch(s), by = c.fxB || (c.fxB = {}), m = by[name] || (by[name] = new Map());
+    let v = m.get(id); if (v === undefined) m.set(id, (v = CM.sumBonus(c.bonuses, "CombatEffect", name, { Component: s.side, Effect: id })));
+    return v;
+  };
 
   // ---- stats we collect
   const st = { kills: 0, deaths: 0, pAtk: 0, pAtt: 0, pHits: 0, pDmg: 0, prayerXp: 0, eAtk: 0, eAtt: 0, eHits: 0, taken: 0, takenBy: { attack: 0, special: 0, effect: 0, reflect: 0 }, healed: 0, eHealed: 0, worst: 0, worstBy: "", eaten: 0, stunnedTicks: 0, specials: {}, applied: {}, ticks: 0 };
@@ -189,7 +202,7 @@ function simulate(O, opts) {
     const fin = trunc(Math.max(d, 1));
     const dealt = hurt(holder, fin, kind);
     if (holder === E && src === P) st.pEffDmg = (st.pEffDmg || 0) + dealt;
-    const ls = CM.sumBonus(cs.bonuses, "CombatEffect", "EffectLifesteal", { Component: src.side, Effect: id });
+    const ls = fxBonus(src, "EffectLifesteal", id);
     if (ls > 0 && src.hp > 0 && dealt > 0) { const h = heal(src, Math.max(1, trunc(dealt * ls))); if (src === E) st.eHealed += h; else st.healed += h; }
     return dealt;
   }
@@ -246,7 +259,7 @@ function simulate(O, opts) {
   function removeFx(s, f) { s.fx.delete(f.id); s.dirty = true; }
   // TurnEnded: count down turn effects (skipping the turn they arrived in), end-of-turn damage / healing
   function turnEnded(s) {
-    for (const f of [...s.fx.values()]) {
+    if (s.fx.size) for (const f of [...s.fx.values()]) {
       if (f.kind === "turns") {
         if (f.during) { f.during = false; continue; }
         if (--f.turns <= 0) { removeFx(s, f); if (f.def.RemovalEffect) applyFx(f.def.RemovalEffect, s, s); }
@@ -258,8 +271,8 @@ function simulate(O, opts) {
     }
   }
   function fire(s, ev, wasHit) { // passive / gear triggers on s
-    for (const t of trig[s.side]) {
-      if (t.ev !== ev) continue;
+    const list = trigOn[s.side][ev]; if (!list) return;
+    for (const t of list) {
       let ok;
       switch (t.sub) {
         case "OnAttack": case "WhenAttacked": case "AtStartOfFight": case "OnDeath": ok = true; break;
@@ -279,7 +292,7 @@ function simulate(O, opts) {
   // ---- turns (CharacterComponent)
   function startAttackTurn(s, finished) {
     if (finished) turnEnded(s);
-    const tb = tables[s.side]; const r = luck(s, 1e6 + s.turnNo++)(); let a = tb[0][0]; for (const [x, c] of tb) if (r < c) { a = x; break; }
+    const tb = tables[s.side]; const r = luck1(s, 1e6 + s.turnNo++); let a = tb[0][0]; for (const [x, c] of tb) if (r < c) { a = x; break; }
     // "first hit of an attack" effects count per attack (StartAttackTurn makes a new AttackAction with fresh counters)
     s.nAtk = 0; s.nHit = 0; s.foe.nDefHit = 0;
     s.action = "attack"; s.attack = a; s.hg = 0; s.hc = 0; s.executing = false; s.hitTimer = Infinity;
@@ -291,11 +304,18 @@ function simulate(O, opts) {
     s.action = "stunned"; s.stunTurns = turns; s.executing = false; s.hitTimer = Infinity;
     s.timer = ticks(ch(s).interval);
   }
+  // CM.modifyAttackDamage for a hit (no ward)
+  function modHit(raw, ca, cd, ts, broken) {
+    let d = raw * (1 + (ca.percentDamageDealt || 0)) * (1 + (ts.percentDamageTaken || 0));
+    d *= 1 - (ts.resistance || 0);
+    if (!broken) d -= cd.armour || 0;
+    return trunc(Math.max(d, 1));
+  }
   function performHit(a) { // CharacterComponent.PerformAttack, one hit
     const d = a.foe, atk = a.attack, hit0 = atk.Hits[a.hg];
     for (const e of atk.PreHitEffects || []) if (roll(e.Chance ?? 1)) applyFx(e.Effect, short(e.AppliesTo) === "Self" ? a : d, a);
     const ts = TS(a, d), ca = ch(a), cd = ch(d);
-    R = luck(a, a.hitNo++);
+    dice[1] = dice[0]; dice[0] = luckSeed(a, a.hitNo++); // this hit's own stream
     const hit = ts.immune ? false : atk.IsAvoidable === false ? true : roll(ts.hitChance);
     let health = 0;
     a.nAtk++;
@@ -307,9 +327,8 @@ function simulate(O, opts) {
       if (ca.critChance > 0) rawMax = trunc(rawMax * ca.critMultiplier);
       if (roll(cd.negationChance)) raw = 0;
       if (raw > 0) {
-        const mod = (r) => CM.modifyAttackDamage(r, { percentDamageDealt: ca.percentDamageDealt, percentDamageTaken: ts.percentDamageTaken, resistance: ts.resistance, armour: cd.armour, armourBroken: d.broken });
-        const md = mod(raw);
-        health = hurt(d, md, a === E ? (atk === L.normal ? "attack" : "special") : "attack", d === P ? mod(Math.max(raw, rawMax)) : 0);
+        const broken = d.broken, md = modHit(raw, ca, cd, ts, broken);
+        health = hurt(d, md, a === E ? (atk === L.normal ? "attack" : "special") : "attack", d === P ? modHit(Math.max(raw, rawMax), ca, cd, ts, broken) : 0);
         if (a === E && atk !== L.normal) st.specials[atk.Id] = (st.specials[atk.Id] || 0) + health;
         // reflect (never kills), armour break, lifesteal
         if (cd.attackReflect > 0 && health > 0 && a.hp > 1) {
@@ -323,7 +342,7 @@ function simulate(O, opts) {
       a.nHit++; if (health > 0 || hit) d.nDefHit++;
       if (a === P) st.pHits++; else st.eHits++;
     }
-    R = R0;
+    dice[0] = dice[1];
     a.lastDmg = health;
     if (a === P && health > 0) { st.pDmg += health; if (opts.perHit) st.prayerXp += opts.perHit(health); }
     if (hit) for (const e of atk.OnHitEffects || []) if (roll(e.Chance ?? 1)) applyFx(e.Effect, short(e.AppliesTo) === "Self" ? a : d, a);
@@ -357,7 +376,7 @@ function simulate(O, opts) {
   function stopFighting(s) { s.action = "idle"; s.timer = Infinity; s.hitTimer = Infinity; s.executing = false; s.attack = null; s.lastDmg = 0; }
   function spawn() {
     fightNo++;
-    let r = luck(P, 2e6)() * sw; stance = stances[0][0];
+    let r = luck1(P, 2e6) * sw; stance = stances[0][0];
     for (const [id, w] of stances) { if ((r -= w) < 0) { stance = id; break; } }
     P.dirty = E.dirty = true;
     E.fx.clear(); E.hp = ch(E).maxHp; E.broken = false; P.broken = false;
@@ -370,24 +389,24 @@ function simulate(O, opts) {
   // ---- main loop
   P.hp = ch(P).maxHp;
   const want = opts.kills || 200, maxTicks = ticks((opts.maxHours || 6) * 3600e3);
-  let t = 0;
+  let t = 0; const both = [P, E];
   const maxAtk = opts.maxAttacks || 2500;
   while (st.kills < want && t < maxTicks && st.pAtk + st.eAtk < 2 * maxAtk) {
-    let dt = spawnTimer;
-    for (const s of [P, E]) { dt = Math.min(dt, s.timer, s.hitTimer); for (const f of s.fx.values()) if (f.kind === "dot") dt = Math.min(dt, f.timer); }
+    let dt = Math.min(spawnTimer, P.timer, P.hitTimer, E.timer, E.hitTimer);
+    for (const s of both) if (s.fx.size) for (const f of s.fx.values()) if (f.kind === "dot" && f.timer < dt) dt = f.timer;
     if (!isFinite(dt)) break;
     t += dt;
     if (P.action === "stunned") st.stunnedTicks += dt;
     spawnTimer -= dt;
-    for (const s of [P, E]) { s.timer -= dt; s.hitTimer -= dt; for (const f of s.fx.values()) if (f.kind === "dot") f.timer -= dt; }
+    for (const s of both) { s.timer -= dt; s.hitTimer -= dt; if (s.fx.size) for (const f of s.fx.values()) if (f.kind === "dot") f.timer -= dt; }
     // 1. damage over time on both sides
-    for (const s of [P, E]) for (const f of [...s.fx.values()]) {
+    for (const s of both) if (s.fx.size) for (const f of [...s.fx.values()]) {
       if (f.kind !== "dot" || f.timer > 0 || s.fx.get(f.id) !== f) continue;
       effectDamage(s, f.src, f.dmg, f.id);
       if (++f.procs >= (f.def.ProcCount || 1)) removeFx(s, f); else f.timer = ticks(f.def.ProcInterval);
     }
     // 2. player, 3. enemy (turn timer, then the next hit of a multi-hit attack)
-    for (const s of [P, E]) {
+    for (const s of both) {
       if (s.timer <= 0) { s.timer = Infinity; turnFire(s); }
       if (s.hitTimer <= 0) nextHit(s);
     }

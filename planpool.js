@@ -28,11 +28,14 @@ function helper(i) {
 // run pieces 0..n-1: `kind` + `payload` tell the helpers how to build their own context (plan-helper.js);
 // local(i) does piece i on this thread. Returns { results[], errors[], threads, ms[] }. Synchronous (it waits with
 // Atomics.wait, which worker threads allow), so the planners stay plain synchronous code.
-function runPieces(kind, payload, n, local) {
+function runPieces(kind, payload, n, local) { return startPieces(kind, payload, n)(local); }
+// the same in two halves: the helpers start at once, this thread joins in (and waits) when it calls the function it gets back
+// (aside: pieces this thread only does itself if no helper got to them; the function's .drop() forgets them)
+function startPieces(kind, payload, n, aside = false) {
   if (idle) { clearTimeout(idle); idle = null; }
   const counter = new Int32Array(new SharedArrayBuffer(4));
   const roomy = (ENV != null && ENV !== "") || os.freemem() > 2e9;
-  const k = roomy ? Math.min(SIZE, Math.max(0, n - 1)) : 0;
+  const k = roomy ? Math.min(SIZE, Math.max(0, aside ? n : n - 1)) : 0;
   const ports = [];
   for (let h = 0; h < k; h++) {
     try {
@@ -41,6 +44,8 @@ function runPieces(kind, payload, n, local) {
       ports.push(port1);
     } catch (e) { /* that helper can't start: this thread picks up the slack */ }
   }
+  const rest = () => { idle = setTimeout(() => { for (const w of helpers) try { w?.terminate(); } catch {} helpers = []; }, 60000); idle.unref?.(); };
+  const go = (local) => {
   const out = new Array(n), ms = new Array(n).fill(0); let got = 0, last = Date.now();
   const drain = () => {
     for (const p of ports) { let m; while ((m = receiveMessageOnPort(p))) { const r = m.message; if (out[r.i] === undefined) { out[r.i] = r.ok ? { v: r.value } : { err: r.error }; ms[r.i] = r.ms; got++; last = Date.now(); } } }
@@ -53,10 +58,13 @@ function runPieces(kind, payload, n, local) {
   while (got < n) { drain(); if (got >= n) break; if (Date.now() - last > quiet()) break; Atomics.wait(nap, 0, 0, 2); }
   for (const p of ports) try { p.close(); } catch {}
   for (let i = 0; i < n; i++) if (out[i] === undefined || out[i].err !== undefined) doHere(i); // a helper failed or went quiet: redo it here
-  idle = setTimeout(() => { for (const w of helpers) try { w?.terminate(); } catch {} helpers = []; }, 60000);
-  idle.unref?.();
+  rest();
   // a piece that failed here too comes back as null with its error in errors[i]: the caller decides what to show
   return { results: out.map((o) => (o.err !== undefined ? null : o.v)), errors: out.map((o) => (o.err !== undefined ? String((o.err && o.err.stack) || o.err) : null)), threads: k + 1, ms };
+  };
+  go.drop = () => { Atomics.add(counter, 0, n); for (const p of ports) try { p.close(); } catch {} rest(); };
+  go.helped = k > 0;
+  return go;
 }
 
-module.exports = { runPieces, SIZE, CORES };
+module.exports = { runPieces, startPieces, SIZE, CORES };

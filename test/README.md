@@ -1,8 +1,10 @@
 # Tests
 
 ```
-npm test                 everything (about 2 minutes)
+npm test                 everything (about 5 minutes)
 npm test -- --no-ui      without the page check
+npm run test:agility     only Agility's danger (about 2 minutes)
+npm run agility-check    the same rules on the app that's running now
 npm run test:update      accept the current results as the new baseline
 ```
 
@@ -29,6 +31,16 @@ npm run test:update      accept the current results as the new baseline
    - a tag cut off behind "â€¦";
    - any script error.
 
+4. **Agility never kills you** (`agility.test.js`, `agility-safety.js`, `e2e.js --agility`). This broke six times, each in a new place, so one checker reads the whole state instead of one spot:
+   - `agility-safety.js` works out every course's hit from the game data (never from the planner's own `maxHit` or `risk`). It fails when a training step hits above what auto-eat covers at the Hitpoints you have by then, when the fights don't reach the Hitpoints the Plan waits for and when anything that names a deadly course has no warning: guild tasks, quick points, quests, the Plan and the gold list;
+   - `agility.test.js` runs it on players from Hitpoints 10 to 99, with and without fights to come, and plays hits one by one to check the auto-eat rule;
+   - `e2e.js` runs it on two saves (the second one, with low Hitpoints, in `fixtures/agility/`) and with combat off, Magic left out, only Magic and Careful off;
+   - `ui-check.js` (`agilityPages`) checks that every row naming such a course says so, that the Plan and the Agility page list the same courses and that the live warning is about the path you run.
+
+   The one time a deadly course is allowed with Careful on: at level 99, for a technique no safe course can train at your Hitpoints. It still has to warn.
+
+   Something new that names an Agility course? Add it to part 3 of `agility-safety.js`, and its page to `agilityPages`.
+
 ## The baseline
 
 - `golden/state.json` is what the app produced on the fixture save when the baseline was last accepted.
@@ -37,4 +49,4 @@ npm run test:update      accept the current results as the new baseline
 - The baseline notes the game-data stamp and the fixture. After a game update the test says so: check the differences, then re-baseline.
 - To freeze a newer save, copy it to `fixtures/saves/fixture/saves/save_fixture.sav` (a copy: never move or touch the original), then re-baseline.
 
-Neither the fixture nor the baseline ships with the app or goes into git (`.gitignore`, `build.files`): they hold your save's data.
+Neither the fixtures nor the baseline ships with the app or goes into git (`.gitignore`, `build.files`): they hold your save's data.

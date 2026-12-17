@@ -11,6 +11,8 @@
     "server": "node server.js",
     "test": "node test/run.js",
     "test:update": "node test/e2e.js --update",
+    "test:agility": "node --test --test-reporter=spec test/agility.test.js && node test/e2e.js --agility",
+    "agility-check": "node test/agility-safety.js",
     "dist": "electron-builder --win --publish never",
     "game-check": "node tools/game-update-check.js"
   },

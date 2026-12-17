@@ -1,7 +1,8 @@
 // "Best action" models: read a skill's game data and rank every action by XP/hr.
 // `check` values compare a model's predictions with the real lifetime totals.
 
-const short = (id) => (id || "").replace(/^MelvorBase:/, "");
+const SHORT = new Map(); // remembered: the planners ask millions of times
+const short = (id) => { if (!id) return ""; let v = SHORT.get(id); if (v === undefined) { v = id.replace(/^MelvorBase:/, ""); if (SHORT.size < 50000) SHORT.set(id, v); } return v; };
 
 function levelReq(recipe, skill) {
   for (const r of recipe.Requirements || []) {
@@ -43,8 +44,12 @@ function stats(comp) {
 // One getter for every bonus that applies to an action (from bonusEngine: your gear, upgrades, nodes, pets, guild
 // ranks), plus optional extra bonuses you don't own yet (used to value upgrades).
 function statsFor(BON, skill, ctx, extra = []) {
-  const c = { skill, ...ctx };
-  return (type, name) => { let x = 0; for (let i = 0; i < extra.length; i++) { const b = extra[i]; if (b.name === name && b.type === type && BON.applies(b, type, name, c)) x += b.value; } return BON.chance(type, name, c) + x; };
+  const c = { skill, ...ctx }, known = BON.totalsFor ? BON.totalsFor(c) : {};
+  const total = (type, name) => {
+    const of = known[type] || (known[type] = new Map()); let v = of.get(name); if (v !== undefined) return v;
+    v = BON.chance(type, name, c); if (!BON.grows?.(type, name)) of.set(name, v); return v;
+  };
+  return (type, name) => { let x = 0; for (let i = 0; i < extra.length; i++) { const b = extra[i]; if (b.name === name && b.type === type && BON.applies(b, type, name, c)) x += b.value; } return total(type, name) + x; };
 }
 
 // Unlocked = level met and, when other requirements exist (quests, agility courses, tools), you've done it before.

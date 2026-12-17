@@ -676,7 +676,7 @@ test("quests: the last action still needs its whole recipe in the bank", () => {
 });
 
 test("quests: a met task still waits for the Confirm button, and says so", async () => {
-  const { questPlanRow } = pageFns(["questPlanRow"], `const S = { quests: { quests: [] } }, esc = (x) => String(x), cap = (x) => x, img = () => "", skillIcon = () => "", fmt = String, cpt = String, rtH = String, qChain = () => [], qDo = () => "do it",
+  const { questPlanRow } = pageFns(["riskTxt", "riskBrief", "questPlanRow"], `const S = { quests: { quests: [] } }, esc = (x) => String(x), cap = (x) => x, img = () => "", skillIcon = () => "", skillOf = () => null, fmt = String, cpt = String, rtH = String, qChain = () => [], qDo = () => "do it",
     panel = (t, h) => h, questNow = () => ({ cur: { name: "Q", steps: [1] }, nCur: 1, live: false, first: { s: { n: 1 }, x: { what: "have 5 Oak", need: 5, have: 5, confirm: true, hours: 0 } } });`)();
   assert.match(questPlanRow(), /press Confirm in the quest/);
 });
@@ -1065,4 +1065,86 @@ test("upgrades: a locked one lists the tiers to buy first, in order", async () =
 test("combat: losing a little more health never makes a fight look many times worse", async () => {
   const { score } = require(path.join(ROOT, "combatplan")), f = (load) => ({ xpHr: { Strength: 30000 }, dmgHr: load * 12 * 600, maxHp: 600, safe: true });
   const at = (x) => score(f(x), "Strength"); assert.ok(at(0.99) / at(1.01) < 1.02); assert.ok(at(0.5) > at(1) && at(1) > at(3));
+});
+
+test("agility: a route tried from part-way gives the same numbers as from the start, and one that can't end stops at once", async () => {
+  const A = require(path.join(ROOT, "agility")), O = require(path.join(ROOT, "gamedata")).loadGameData().Objects;
+  const { D, G, init, info } = A.setup(O, (await require(path.join(ROOT, "melvor-save")).parseSave(FIX)).components), end = A.endgame(D, G, info, {});
+  const plan = A.guidePlan(D, "light"), snaps = [], trace = [];
+  const full = A.planScore(D, G, init, info, {}, end, plan, trace, 0.02, { snaps });
+  assert.ok(full.r.done); const at = snaps.map((s, i) => (s && i > 0 ? i : -1)).filter((i) => i > 0); assert.ok(at.length > 3);
+  for (const i of at) {
+    const other = plan.map((x, k) => (k === i && x.untilL ? { ...x, untilL: x.untilL - 1 } : x));
+    const a = A.planScore(D, G, init, info, {}, end, other, [], 0.02), b = A.planScore(D, G, init, info, {}, end, other, [], 0.02, { at: i, from: snaps[i] });
+    assert.deepEqual(b, a, "from part " + i);
+  }
+  const t0 = Date.now(), jump = D.paths.find((p) => p.name === "Jump 4 Advanced");
+  const never = A.planScore(D, G, init, info, {}, end, [{ path: jump.id, untilTech: ["Rappelling"] }], []);
+  assert.equal(never.f, Infinity); assert.ok(never.r.steps.reduce((a, s) => a + s.hours, 0) < 1000); assert.ok(Date.now() - t0 < 1000);
+});
+
+test("agility: with Careful on, no route holds a course that can kill you when you run it", async () => {
+  const A = require(path.join(ROOT, "agility")), O = require(path.join(ROOT, "gamedata")).loadGameData().Objects, parts = [];
+  const c = (await require(path.join(ROOT, "melvor-save")).parseSave(FIX)).components, opts = { safeHit: 100, laterHits: [225, 248], onFirst: (r) => parts.push(r) };
+  const free = A.agilityPlan(O, c), r = A.agilityPlan(O, c, opts);
+  const worst = (steps) => Math.max(0, ...steps.filter((s) => !s.buy).map((s) => s.maxHit));
+  assert.ok(worst(free.scenarios[0].steps) > 248, "the quickest route is deadly on this save");
+  assert.equal(r.scenarios.length, 8);
+  for (const s of r.scenarios) {
+    const now = s.steps.filter((x) => x.safeNow), later = s.steps.filter((x) => !x.safeNow);
+    assert.ok(s.done, s.key); assert.ok(worst(now) <= 100, s.key + " today"); assert.ok(worst(later) <= 225, s.key + " after the fights");
+    assert.equal(s.final.L, 99, s.key); assert.ok(Object.values(s.final.tl).every((l) => l >= 40), s.key);
+    if (s.safeTo) assert.ok(Math.abs(now.reduce((a, x) => a + x.hours, 0) - s.safeHours) < 1e-6 && now[now.length - 1].endLevel === s.safeTo, s.key);
+  }
+  const own = r.scenarios[0]; assert.equal(own.key, "light-fast"); assert.ok(own.safeTo > r.now.level); assert.ok(own.hours < 1.3 * free.scenarios[0].hours);
+  // the Plan's route comes first and is the same one as at the end
+  assert.equal(parts.length, 1); assert.deepEqual(parts[0].scenarios[0], own);
+  // enough Hitpoints today: the quickest route, with nothing to wait for
+  assert.deepEqual(A.agilityPlan(O, c, { safeHit: 400, laterHits: [400] }).scenarios, free.scenarios);
+});
+
+// ---- short cuts that must not change a number (faster planning, 0.3.8) ----
+
+test("bonuses: the quick sums match adding up every bonus one by one", async () => {
+  const { O, c, env } = await ctxOf(), CM = require(path.join(ROOT, "combatmath")), { statsFor } = require(path.join(ROOT, "models"));
+  // skills: the same question twice (the second answer is remembered) against the plain sum
+  const BON = env.BON, names = ["PercentInterval", "DoublingChance", "PreservationChance", "FlatSteps", "SkipStepChance"]; let seen = 0;
+  for (const r of O.ArtisanRecipe.slice(0, 60)) for (const extra of [[], BON.bonusesOf(O.ShopPurchase.find((x) => x.Provides?.Bonuses)?.Provides.Bonuses)]) {
+    const ctx = { Category: r.Category, Recipe: r.Id, Item: r.Products?.[0]?.Item };
+    for (const sk of ["Smithing", "Crafting"]) for (const n of names) {
+      const want = BON.sources("ArtisanAction", n, { skill: sk, ...ctx }).reduce((a, x) => a + x.value, 0) + extra.filter((b) => BON.applies(b, "ArtisanAction", n, { skill: sk, ...ctx })).reduce((a, b) => a + b.value, 0);
+      for (let i = 0; i < 2; i++) assert.ok(Math.abs(statsFor(BON, sk, ctx, extra)("ArtisanAction", n) - want) < 1e-9, sk + " " + r.Id + " " + n);
+      if (want) seen++;
+    }
+  }
+  assert.ok(seen > 0, "some bonuses apply");
+  // combat: every item's bonuses, asked as each style and for both sides
+  const list = O.Item.flatMap((it) => CM.flattenBonuses(it.Capabilities, it.Id)), asked = [...new Set(list.map((b) => String(b.type).split(":").pop() + "|" + b.name))]; let hit = 0;
+  for (const k of asked) for (const Component of ["Player", "Enemy"]) for (const st of ["Melee", "Ranged", "Magic"]) {
+    const [type, name] = k.split("|"), q = { Component, CombatStyle: st, DamageType: "MelvorBase:Normal" };
+    const want = list.filter((b) => CM.bonusApplies(b, type, name, q)).reduce((a, b) => a + b.value, 0);
+    assert.equal(CM.sumBonus(list, type, name, q), want, k + " " + Component + " " + st); if (want) hit++;
+  }
+  assert.ok(hit > 20, "some combat bonuses apply");
+  assert.ok(c);
+});
+
+test("routes: stopping at 99 gives the same way to 99 as walking on to the end of the guild", { timeout: 120000 }, async () => {
+  const { env } = await ctxOf(), { routePlan } = require(path.join(ROOT, "routes"));
+  for (const sk of ["Hunting", "Cooking", "Smithing", "Thieving"]) {
+    const run = (stop99) => routePlan({ ...env, bestGpHr: 50000, only: sk, noFast: true, to99First: true, stop99 }).routes[sk], a = run(false), b = run(true);
+    assert.equal(b.hoursTo99, a.hoursTo99, sk); assert.deepEqual(b.at99, a.at99, sk);
+    assert.deepEqual(b.segments.filter((s) => s.to < 99), a.segments.filter((s) => s.to < 99), sk);
+  }
+});
+
+test("the whole-game plan is the same with and without helper threads", { timeout: 180000 }, async () => {
+  const { game, c, env } = await ctxOf(), { routePlan } = require(path.join(ROOT, "routes")), { masterPlan } = require(path.join(ROOT, "master"));
+  const { levelOfFor } = require(path.join(ROOT, "planenv")), prev = process.env.MELVOR_PLANNER_THREADS, P = path.join(ROOT, "planpool.js");
+  const routes0 = routePlan({ ...env, bestGpHr: 50000 }).routes;
+  process.env.MELVOR_PLANNER_THREADS = "2"; delete require.cache[P];
+  try {
+    const run = (pool) => JSON.stringify(masterPlan({ game, components: c, guildRanks: [], xpTable: XPT, levelOf: levelOfFor(XPT), bestGpHr: 50000, combat: null, routes0, pool }));
+    const alone = run(null); assert.ok(run(require(P)) === alone, "first run"); assert.ok(run(require(P)) === alone, "second run, with what the first one learned");
+  } finally { if (prev == null) delete process.env.MELVOR_PLANNER_THREADS; else process.env.MELVOR_PLANNER_THREADS = prev; delete require.cache[P]; }
 });

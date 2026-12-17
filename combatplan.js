@@ -66,6 +66,7 @@ function makeCtx(O, c, BON) {
   };
   ctx.belt = beltB; ctx.beltNow = beltNow; ctx.eatShare = autoEatShare(O, BON); ctx.eatEff = autoEatEff(O, BON);
   try { ctx.quests = require("./quests").decodeQuests(c["MelvorBase:Quests"]?.Quests?._raw); } catch (e) { ctx.quests = {}; }
+  ctx.statE = new Map(); // item -> its stats, power and protection as lists
   ctx.baseBON = baseBON; ctx.baseRanks = new Set(BON.ranks || []); ctx.rankSig = [...ctx.baseRanks].sort().join(",");
   ctx.techLevels = {};
   for (const [k, v] of Object.entries(c["MelvorBase:Agility"]?.Techniques || {})) ctx.techLevels[short(k)] = typeof v === "number" ? M.levelFrom(M.techniqueXp, v, 40) : 1;
@@ -359,19 +360,32 @@ function extraBonuses(ctx, o) {
   return ctx.extraB.get(key);
 }
 const setupItems = (setup) => Object.values(setup.items).filter(Boolean);
+// what a setup wears, as a key: `raw` in slot order, `ids` the same as a list, `sorted` whatever the slots
+const WORN = new Map();
+function wornOf(setup) {
+  let raw = ""; const it = setup.items; for (const k in it) if (it[k]) raw = raw ? raw + "," + it[k] : it[k];
+  let x = WORN.get(raw);
+  if (!x) { const ids = raw ? raw.split(",") : []; if (WORN.size > 50000) WORN.clear(); WORN.set(raw, (x = { raw, ids, sorted: ids.slice().sort().join(",") })); }
+  return x;
+}
+const lvKey = (L) => { let s = ""; for (let i = 0; i < COMBAT.length; i++) s += L[COMBAT[i]] + ","; return s; };
 function playerChar(ctx, L, setup, enemy, enemyStance, area) {
   const AR = areaArg(area), darkness = AR.dark;
   const w = weaponOf(ctx, setup), wc = w.Capabilities["MelvorBase:Weapon"];
   const style = ctx.stance.get(setup.stance).CombatStyle.replace(/^MelvorBase:/, "");
-  const ids = setupItems(setup).includes(w.Id) ? setupItems(setup) : [...setupItems(setup), w.Id];
+  let wn = wornOf(setup); if (!wn.ids.includes(w.Id)) wn = wornOf({ items: { ...setup.items, bare: w.Id } });
+  const ids = wn.ids;
   const sp = setup.spell ? ctx.spell.get(setup.spell) : null;
   const element = short(sp?.Element || (wc.Elements || [])[0] || "Neutral");
   const enemyStyle = CM.enemyStyleOf(ctx.O, enemy, enemyStance);
-  const key = [COMBAT.map((k) => L[k]).join(","), ids.slice().sort().join(","), setup.stance, setup.spell, (setup.prayers || []).join("+"), enemyStyle, short(enemy.Element), darkness, AR.cat, AR.id, setup.onTask ? "task" : "", (setup.belt || []).join("+")].join("|");
-  if (ctx.memo.has(key)) return ctx.memo.get(key);
+  const key = lvKey(L) + "|" + wn.sorted + "|" + setup.stance + "|" + setup.spell + "|" + (setup.prayers?.length ? setup.prayers.join("+") : "") + "|" + enemyStyle + "|" + enemy.Element + "|" + darkness + "|" + AR.cat + "|" + AR.id + "|" + (setup.onTask ? "task" : "") + "|" + (setup.belt?.length ? setup.belt.join("+") : "");
+  const known = ctx.memo.get(key); if (known) return known;
   // gear stats only when the answer isn't remembered yet
   const stats = {}, power = {}, protection = {};
-  for (const id of ids) { const s = itemStats(ctx, id); for (const [k, v] of Object.entries(s.stats)) stats[k] = (stats[k] || 0) + v; for (const [k, v] of Object.entries(s.power)) power[k] = (power[k] || 0) + v; for (const [k, v] of Object.entries(s.protection)) protection[k] = (protection[k] || 0) + v; }
+  for (const id of ids) {
+    let x = ctx.statE.get(id); if (!x) { const s = itemStats(ctx, id); ctx.statE.set(id, (x = [s.stats, s.power, s.protection].map((o) => Object.entries(o)))); }
+    for (const [k, v] of x[0]) stats[k] = (stats[k] || 0) + v; for (const [k, v] of x[1]) power[k] = (power[k] || 0) + v; for (const [k, v] of x[2]) protection[k] = (protection[k] || 0) + v;
+  }
   if (sp) for (const x of sp.Stats?.Stats || []) stats[short(x.Stat)] = (stats[short(x.Stat)] || 0) + x.Value;
   const extra = extraBonuses(ctx, { prayers: setup.prayers || [], stance: setup.stance, playerStyle: style, enemyStyle, playerElement: element, enemyElement: short(enemy.Element || "Neutral") });
   // bonuses with a condition count only when this fight meets it (setup.onTask: a Slayer-task fight)
@@ -405,6 +419,7 @@ function prayerBonuses(ctx, prayers) {
 }
 function enemyChar(ctx, enemy, stance, pl) {
   const key = enemy.Id + "|" + stance + "|" + pl.style + "|" + pl.element + "|" + (pl.foeKey || "");
+  const known = ctx.enemyC.get(key); if (known) return known;
   if (!ctx.enemyC.has(key)) ctx.enemyC.set(key, CM.buildCharacter(ctx.O, CM.enemySpec(ctx.O, enemy, stance, [...ctx.baseB, ...extraBonuses(ctx, { prayers: [], stance: null, playerStyle: pl.style, enemyStyle: CM.enemyStyleOf(ctx.O, enemy, stance), playerElement: pl.element, enemyElement: short(enemy.Element || "Neutral") }), ...(pl.foe || [])])));
   return ctx.enemyC.get(key);
 }
@@ -434,9 +449,11 @@ function evalFight(ctx, L, setup, enemy, area = 0, search = false) {
     const w = (s.Weight || 1) / wsum, st = short(s.Stance);
     pl = playerChar(ctx, L, setup, enemy, st, area);
     en = enemyChar(ctx, enemy, st, pl);
-    const xm = CM.xpModsFromBonuses(pl.bonuses), pm = xm.Prayer || {};
-    const k = kills(pl.ch, en, pl.prayerCost > 0 ? (hd) => CM.modifyXp(CM.prayerXpPerHit(hd, pl.prayerCost), pm.flat, pm.pct) : null);
-    const inc = CM.incomingDamage(en, pl.ch);
+    const xm = pl.xm || (pl.xm = CM.xpModsFromBonuses(pl.bonuses)), pm = xm.Prayer || {};
+    const reward = pl.prayerCost > 0 ? (hd) => CM.modifyXp(CM.prayerXpPerHit(hd, pl.prayerCost), pm.flat, pm.pct) : null;
+    if (reward) reward.key = pl.prayerCost + "/" + pm.flat + "/" + pm.pct; // what it depends on: killModel remembers its answer by it
+    const k = kills(pl.ch, en, reward);
+    pl.inc = pl.inc || new Map(); let inc = pl.inc.get(en); if (!inc) pl.inc.set(en, (inc = CM.incomingDamage(en, pl.ch)));
     ms += w * k.msPerKill; hitChance += w * k.hitChance; attacks += w * k.attacksPerKill;
     const enemyAttacks = CM.swingsPerKill(k.attacksPerKill, k.attacksVar, pl.ch.interval, en.interval);
     taken += w * enemyAttacks * inc.damagePerAttack; enemyHit += w * inc.hitChance; eSw += w * enemyAttacks;
@@ -445,7 +462,7 @@ function evalFight(ctx, L, setup, enemy, area = 0, search = false) {
     for (const [sk, v] of Object.entries(CM.stanceXpPerDamage(stance, xm))) xpKill[sk] = (xpKill[sk] || 0) + w * (v * en.maxHp + CM.killXpBase(v, en.baseArmour, en.maxWard));
     if (pl.prayerCost > 0) xpKill.Prayer = (xpKill.Prayer || 0) + w * k.perHitSumPerKill;
   }
-  const spawn = CM.spawnInterval(CM.sumBonus(pl.bonuses, "CombatAction", "FlatSpawnInterval", { Component: "Action" }), CM.sumBonus(pl.bonuses, "CombatAction", "PercentSpawnInterval", { Component: "Action" }));
+  const spawn = pl.spawn ?? (pl.spawn = CM.spawnInterval(CM.sumBonus(pl.bonuses, "CombatAction", "FlatSpawnInterval", { Component: "Action" }), CM.sumBonus(pl.bonuses, "CombatAction", "PercentSpawnInterval", { Component: "Action" })));
   let killsHr = isFinite(ms) ? 3600e3 / (ms + spawn) : 0;
   const maxHp = pl.ch.maxHp;
   let dmgHr = taken * killsHr, attacksHr = (killsHr * attacks) || 0, enemyAttacksHr = eSw * killsHr, sim = null, deaths = 0;
@@ -455,7 +472,7 @@ function evalFight(ctx, L, setup, enemy, area = 0, search = false) {
   // A search reuses a simulated fight as a correction only between setups with the same special attacks and effects
   // (weapon, gear, prayers), and never for a fight where neither side has any.
   const ps = playerSpecials(ctx, setup), special = SIM.hasSpecials(ctx.O, enemy, ps.attacks, ps.trig);
-  const simKey = special ? [enemy.Id, pl.style, COMBAT.map((k) => Math.floor((L[k] || 1) / 10)).join(","), darkness, AR.cat, ps.sig].join("|") : null;
+  const simKey = special ? [enemy.Id, pl.style, COMBAT.map((k) => Math.floor((L[k] || 1) / 10)).join(","), darkness, AR.cat, ps.sig, setup.onTask ? "task" : ""].join("|") : null;
   ctx.simF = ctx.simF || new Map();
   const fac = search && special ? ctx.simF.get(simKey) : null;
   const S = fac || !special ? null : simFight(ctx, L, setup, enemy, area, stances, spawn, pl);
@@ -470,7 +487,7 @@ function evalFight(ctx, L, setup, enemy, area = 0, search = false) {
     const P0 = S.plain, k0Hr = P0 && isFinite(P0.msPerKill) ? 3600e3 / P0.msPerKill : 0, usable = k0Hr > 0 && killsHr > 0 && an.k > 0;
     const simK = killsHr, same = (v, v0, exact) => (usable && v0 > 0 ? exact * v / v0 : v);
     if (usable) killsHr = an.k * killsHr / k0Hr;
-    const stance = ctx.stance.get(pl.ch.stance), xm = CM.xpModsFromBonuses(pl.bonuses);
+    const stance = ctx.stance.get(pl.ch.stance), xm = pl.xm;
     for (const k of Object.keys(xpKill)) delete xpKill[k];
     for (const [sk, v] of Object.entries(CM.stanceXpPerDamage(stance, xm))) xpKill[sk] = v * S.playerDamagePerKill + CM.killXpBase(v, en.baseArmour, en.maxWard);
     if (pl.prayerCost > 0) xpKill.Prayer = S.prayerXpPerKill;
@@ -499,7 +516,7 @@ function evalFight(ctx, L, setup, enemy, area = 0, search = false) {
 }
 // the simulator for fights with anything beyond plain hits (memoised per setup + enemy)
 function playerSpecials(ctx, setup) {
-  const memo = (ctx.psC = ctx.psC || new Map()), mk = (setup.spell || "") + "|" + setupItems(setup).join(",") + "|" + (setup.prayers || []).join(",") + "|" + (setup.belt || []).join(",");
+  const memo = (ctx.psC = ctx.psC || new Map()), mk = (setup.spell || "") + "|" + wornOf(setup).raw + "|" + (setup.prayers || []).join(",") + "|" + (setup.belt || []).join(",");
   let out = memo.get(mk);
   if (!out) { if (memo.size > 50000) memo.clear(); memo.set(mk, out = findSpecials(ctx, setup)); }
   return out;
@@ -1427,11 +1444,30 @@ function prayMods(ctx, gear = [], types = PRAY_TYPES) {
   const key = (types === PRAY_TYPES ? "" : types[0] + "|") + ctx.rankSig + "|" + ids.join(",");
   ctx.prayModC = ctx.prayModC || new Map();
   if (!ctx.prayModC.has(key)) {
-    const ranks = new Set(ctx.rankSig ? ctx.rankSig.split(",") : []);
-    const equipped = new Set([...(ctx.baseBON.equipped || []), ...ids]);
-    ctx.prayModC.set(key, CM.collectCombatBonuses(ctx.O, { ...ctx.baseBON, ranks, equipped }, { types }));
+    // the same list collectCombatBonuses gives (worn pieces, sets, then the rest), from parts worked out once each
+    const P = modParts(ctx, types), worn = new Set([...(ctx.baseBON.equipped || []), ...ids]), keep = [], skipped = [];
+    const put = (x) => { keep.push(...x); skipped.push(...x.skipped); };
+    for (const id of worn) put(P.item(id));
+    for (const s of P.sets) { let have = 0; for (const i of s.items) if (worn.has(i)) have++; for (const t of s.tiers) if (have >= t.n) put(t.list); }
+    put(P.rest(ctx.rankSig));
+    keep.skipped = skipped;
+    ctx.prayModC.set(key, keep);
   }
   return ctx.prayModC.get(key);
+}
+function modParts(ctx, types) {
+  ctx.modPartC = ctx.modPartC || new Map();
+  let P = ctx.modPartC.get(types); if (P) return P;
+  const sort = (bonuses, src) => CM.sortBonuses(CM.flattenBonuses(bonuses, src), ctx.baseBON, { types });
+  const items = new Map(), rests = new Map();
+  const sets = (ctx.O.EquipmentSetBonus || []).map((set) => ({ items: (set.Items || []).map(short), tiers: (set.Bonuses || []).map((t) => ({ n: t.ItemCount, list: sort(t.Modifiers, "set " + set.Id) })).filter((t) => t.list.length || t.list.skipped.length) })).filter((s) => s.tiers.length);
+  P = {
+    sets,
+    item: (id) => { if (!items.has(id)) items.set(id, sort(ctx.item.get(short(id))?.Capabilities?.["MelvorBase:Equipment"]?.Bonuses, "item " + id)); return items.get(id); },
+    rest: (sig) => { if (!rests.has(sig)) rests.set(sig, CM.collectCombatBonuses(ctx.O, { ...ctx.baseBON, ranks: new Set(sig ? sig.split(",") : []), equipped: new Set() }, { types })); return rests.get(sig); },
+  };
+  ctx.modPartC.set(types, P);
+  return P;
 }
 // Runes or ammo used per attack, with what your gear, upgrades and guild ranks save.
 // Runes (MagicSpellStats.ModifyRuneCosts, MagicSpellsComponent.TryConsumeAttackRuneCosts): each rune costs
@@ -1439,14 +1475,15 @@ function prayMods(ctx, gear = [], types = PRAY_TYPES) {
 // Ammo (PlayerComponent.OnAttack): one per hit unless AmmoPreservationChance saves it.
 const USE_TYPES = ["MagicSpell", "AmmoConsumption"];
 function usePerAttack(ctx, setup) {
-  const ids = setupItems(setup), sp = setup.spell ? ctx.spell.get(setup.spell) : null;
+  const sp = setup.spell ? ctx.spell.get(setup.spell) : null;
   const w = ctx.gear.get(setup.items.Weapon), need = !sp && w?.requiredAmmo;
   // thrown weapons (javelins, boomerangs, throwing hammers) are their own ammo
   const ammo = !need ? null : w.ammoType === need ? setup.items.Weapon : setup.items.Ammo || null;
   if (!sp && !ammo) return [];
-  const key = ctx.rankSig + "|" + ids.join(",") + "|" + (setup.spell || "") + "|" + setup.stance + "|" + (setup.prayers || []).join("+");
+  const key = ctx.rankSig + "|" + wornOf(setup).raw + "|" + (setup.spell || "") + "|" + setup.stance + "|" + (setup.prayers || []).join("+");
   ctx.useC = ctx.useC || new Map();
-  if (!ctx.useC.has(key)) ctx.useC.set(key, usePerAttack1(ctx, ids, sp, ammo, setup));
+  const known = ctx.useC.get(key); if (known) return known;
+  ctx.useC.set(key, usePerAttack1(ctx, setupItems(setup), sp, ammo, setup));
   return ctx.useC.get(key);
 }
 function usePerAttack1(ctx, ids, sp, ammo, setup) {
@@ -1677,6 +1714,7 @@ function combatPlan(O, c, BON, opts = {}) {
   const ctx = planCtx(O, c, BON, opts);
   const perf = {}; let pt = Date.now(); const mark = (k) => { const n = Date.now(); perf[k] = (perf[k] || 0) + n - pt; pt = n; }; // where the time goes (returned as perf)
   const L = { ...ctx.lv };
+  const routes = opts.startRoutes ? opts.startRoutes(Object.keys(STYLE_SKILLS)) : null;
   // what you're doing right now, with exactly your gear, stance and prayers
   let current = null;
   try {
@@ -1727,7 +1765,7 @@ function combatPlan(O, c, BON, opts = {}) {
     mark("now:" + style);
   }
   let far = {};
-  try { far = (opts.styleRoutes && opts.styleRoutes(Object.keys(STYLE_SKILLS).filter((s) => !styles[s].error), ctx)) || {}; } catch (e) { far = {}; }
+  try { far = (routes ? routes(ctx) : opts.styleRoutes && opts.styleRoutes(Object.keys(STYLE_SKILLS).filter((s) => !styles[s].error), ctx)) || {}; } catch (e) { far = {}; }
   for (const style of Object.keys(STYLE_SKILLS)) {
     if (styles[style].error) continue;
     try { styles[style].route = far[style] || styleRoutePair(ctx, style); }
@@ -1737,13 +1775,12 @@ function combatPlan(O, c, BON, opts = {}) {
   let slayer = null, prayer = null, gpTable = null;
   try { gpTable = gpTableOf(ctx, styles); } catch (e) { gpTable = { error: String(e && e.stack || e) }; }
   mark("gpTable");
-  try { slayer = slayerPlan(ctx, styles); } catch (e) { slayer = { error: String(e && e.stack || e) }; }
-  mark("slayer");
-  try { prayer = prayerPlan(ctx, styles); } catch (e) { prayer = { error: String(e && e.stack || e) }; }
-  mark("prayer");
-  let guild = null;
-  try { guild = guildFights(ctx, styles, prayer, slayer); } catch (e) { guild = { error: String(e && e.stack || e) }; }
-  mark("guildFights");
+  let parts = {};
+  try { parts = (opts.parts && opts.parts(PARTS, ctx, styles)) || {}; } catch (e) { parts = {}; }
+  for (const k of PARTS) if (!parts[k]) parts[k] = planPart(ctx, styles, k);
+  for (const [s, l] of Object.entries(parts.prayer.marks || {})) l.forEach((x, i) => { if (x !== undefined) styles[s].route.steps[i].prayer = x; });
+  slayer = parts.slayer.v; prayer = parts.prayer.v; const guild = parts.guild.v; guildXp(guild, prayer, slayer);
+  mark("slayer+prayer+guild");
   for (const st of Object.values(styles)) { if (st.now) delete st.now.setup; for (const p of Object.values(st.perSkill || {})) if (p) delete p._setup; for (const q of st.route?.steps || []) { delete q._setup; delete q._L; delete q._T; } } // internal
   return {
     levels: Object.fromEntries([...COMBAT, "Prayer", "Slayer"].map((k) => [k, L[k] || 1])),
@@ -1758,7 +1795,7 @@ function combatPlan(O, c, BON, opts = {}) {
 
 // fight rates for the Mastery Guild page: every enemy you can reach x each style you own gear for x each stance that weapon has,
 // every dungeon (one run, in your default stance), and the best XP/hr per combat skill
-function guildFights(ctx, styles, prayer, slayer) {
+function guildFights(ctx, styles) {
   const L = { ...ctx.lv }, rows = [], dungeons = [], drops = {}, xp = {}, questRows = [];
   // prayers that go through the most points in a fight, one per open prayer slot (each counts its own cost every time it's due)
   const K = prayerKit(ctx), slots = K.slotsAt(L.Prayer || 1);
@@ -1822,11 +1859,26 @@ function guildFights(ctx, styles, prayer, slayer) {
     for (const [sk, p] of Object.entries(st.perSkill || {})) if (p?.fight?.xpHr?.[sk] > 0 && (!xp[sk] || p.fight.xpHr[sk] > xp[sk].xpHr)) xp[sk] ={ xpHr: p.fight.xpHr[sk], how: "fight " + p.enemyName + " with " + style + (st.now.fromPlan ? " (needs gear first: see the Combat page)" : "") };
     for (const p of Object.values(st.perSkill || {})) { const h = p?.fight?.xpHr?.Hitpoints || 0; if (h > 0 && (!xp.Hitpoints || h > xp.Hitpoints.xpHr)) xp.Hitpoints = { xpHr: h, how: "fight " + p.enemyName + " with " + style }; }
   }
+  return { rows, dungeons, drops, xp, spawnSec: CM.spawnInterval(0, 0) / 1000, questRows };
+}
+// Prayer and Slayer XP for the Guild page, from their own plans
+function guildXp(guild, prayer, slayer) {
+  const xp = guild?.xp; if (!xp) return;
   for (const [style, b] of Object.entries(prayer?.byStyle || {})) for (const r of b.rows || []) if (r.unlocked && r.prayerXpHr > 0 && (!xp.Prayer || r.prayerXpHr > xp.Prayer.xpHr)) xp.Prayer = { xpHr: r.prayerXpHr, how: "fight " + b.enemyName + " with " + style + " and " + r.name + " on" };
   const sr = (slayer?.today?.route || slayer?.route || [])[0]; // the Guild page is about today, the route about after Melee
   if (sr?.xpHr > 0) xp.Slayer = { xpHr: sr.xpHr, how: "Slayer tasks from " + sr.masterName };
-  const spawn = CM.spawnInterval(0, 0) / 1000;
-  return { rows, dungeons, drops, xp, spawnSec: spawn, questRows };
+}
+// The parts that come after the routes don't need each other, so they can run side by side (combat-worker.js). Each starts
+// from the same fight corrections (ctx.simF) and keeps its own, so it doesn't matter where or in what order they run.
+const PARTS = ["slayer", "prayer", "guild"];
+function planPart(ctx, styles, name) {
+  const base = ctx.simF; ctx.simF = new Map(base || []);
+  try {
+    if (name === "slayer") return { v: slayerPlan(ctx, styles) };
+    if (name === "guild") return { v: guildFights(ctx, styles) };
+    const v = prayerPlan(ctx, styles); // it also writes the prayer to use on the routes' steps
+    return { v, marks: Object.fromEntries(Object.entries(styles).map(([s, st]) => [s, (st.route?.steps || []).map((q) => q.prayer)])) };
+  } catch (e) { return { v: { error: String(e && e.stack || e) } }; } finally { ctx.simF = base; }
 }
 // enemies quests ask you to kill or loot: named in a quest goal, living in a quest-only area, or dropping a quest loot item
 function questEnemies(ctx) {
@@ -1870,4 +1922,4 @@ function enemyInfo(ctx, out) {
   for (const id of ids) { const e = ctx.enemy.get(id); if (e && ((e.Attacks || []).length || (e.Passives || []).length)) info[id] = SIM.describeEnemy(ctx.O, e); }
   return info;
 }
-module.exports = { score, usePerAttack, usesFor, ammoFits, planCtx, styleRoutePair, combatPlan, makeCtx, evalFight, bestSetup, bestTraining, enemyPool, XP, prayPay, buryPts, taskCoins };
+module.exports = { score, usePerAttack, usesFor, ammoFits, planCtx, styleRoutePair, planPart, combatPlan, makeCtx, evalFight, bestSetup, bestTraining, enemyPool, XP, prayPay, buryPts, taskCoins };

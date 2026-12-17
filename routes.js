@@ -91,12 +91,12 @@ function routePlan(opts) {
   // null = nothing earns GP yet: then a buy you can't afford isn't planned
   const bestGpHr = opts.bestGpHr > 0 ? opts.bestGpHr : goldRate(gpBoard);
   const lvlNow = (sk) => levelOf(components["MelvorBase:" + sk]?.Experience || 0);
-  // Thieving: a target whose hits can kill you through auto-eat (danger.js) is never picked while a safe one will do
-  const eatShare = autoEatShare(O, BON), maxHp = 10 * lvlNow("Hitpoints"), heal = eatHeal(O, BON, components, "Thieving");
+  // Thieving and Agility: a target or course whose hits can kill you through auto-eat (danger.js) is never picked while a safe one will do
+  const eatShare = autoEatShare(O, BON), maxHp = 10 * lvlNow("Hitpoints"), heals = { Thieving: eatHeal(O, BON, components, "Thieving"), Agility: eatHeal(O, BON, components, "Agility") };
   // deadly at the Hitpoints you have now, when the whole-game plan is already past them: you may do this step sooner, so
   // such a target is never picked just for its extra XP
   const deadlyNow = (r) => !!(careful && opts.now && r.maxHit && killRisk({ maxHit: r.maxHit, hitsHr: r.hitsHr, ...opts.now }));
-  const riskOf = (r) => (r.maxHit ? killRisk({ maxHit: r.maxHit, hitsHr: r.hitsHr, maxHp, share: eatShare, heal }) : null);
+  const riskOf = (r) => (r.maxHit ? killRisk({ maxHit: r.maxHit, hitsHr: r.hitsHr, maxHp, share: eatShare, heal: heals[r.eats || "Thieving"] }) : null);
   // the rows to choose from: the safe ones, unless every open one can kill you
   const safeRows = (rows) => { if (!careful) return rows; const s = rows.filter((r) => !r.risk); return s.some((r) => r.unlocked && r.xpPerHr > 0) ? s : rows; };
   const ITEM_BY = new Map(); for (const x of O.Item || []) { if (!ITEM_BY.has("MelvorBase:" + x.Id)) ITEM_BY.set("MelvorBase:" + x.Id, x); if (!ITEM_BY.has(x.Id)) ITEM_BY.set(x.Id, x); }
@@ -169,7 +169,8 @@ function routePlan(opts) {
   const rankList = (skill) => { const i0 = O.MasteryGuildRank.findIndex((r) => r.Id === (skill === "Attack" ? "Melee" : skill) + "Initiate"); return i0 < 0 ? [] : O.MasteryGuildRank.slice(i0, i0 + 7); };
   const rankRewards = (rankId) => (O.MasteryGuildBonus || []).filter((g) => (g.Requirements || []).some((r) => short(r.Type) === "MasteryGuildRank" && short(r.Data?.Rank) === rankId));
 
-  let buying = true, bought = false; // may this walk use the shop for materials, and did it
+  let buying = true, bought = false, eyed = false; // may this walk use the shop for materials, did it, and did a shop price ever look best
+  let stop99 = !!opts.stop99; // the whole-game plan's first phase only uses the way to 99
   function route(skill, mode = "full") {
     const cid = "MelvorBase:" + skill, comp = components[cid];
     if (!comp || !B[skill]) return null;
@@ -442,7 +443,7 @@ function routePlan(opts) {
       for (const b of bestGpHr > 0 && buying ? shopItems(O).get(item) || [] : []) {
         if (!b.reqs.every((q) => reqMet(q, lastL, owned) === true)) continue;
         const h = b.gp / bestGpHr, saves = best ? saved(best) : 0;
-        if (!best || (careful && best.risk) || h < best.h + best.hp - saves) best = { h, hp: 0, xp: 0, xs: {}, risk: null, gp: b.gp, how: "Shop: " + b.name, skill: "Shop", from: [] };
+        if (!best || (careful && best.risk) || h < best.h + best.hp - saves) eyed = true, best = { h, hp: 0, xp: 0, xs: {}, risk: null, gp: b.gp, how: "Shop: " + b.name, skill: "Shop", from: [] };
       }
       unitMemo.set(item, best);
       return best;
@@ -608,7 +609,7 @@ function routePlan(opts) {
         }
         if (any) rebuild();
       };
-      const done = (g, how, hours, note, use, wait, mats, waitH) => { routeDone.set(g.task, { points: g.points, how }); ev.tasks.push({ task: g.task, what: g.what, points: g.points, mode: how, hours, how: g.how, note: note || null, mats: mats || null, wait: wait || null, waitH: waitH || 0, risk: (how === "detour" || how === "after" || how === "finish") ? rowOf(g)?.risk || null : null, use: use || null, type: g.type || null, have: g.have ?? null, need: g.need ?? null, rowSkill: g.rowSkill || null }); };
+      const done = (g, how, hours, note, use, wait, mats, waitH) => { routeDone.set(g.task, { points: g.points, how }); ev.tasks.push({ task: g.task, what: g.what, points: g.points, mode: how, hours, how: g.how, note: note || null, mats: mats || null, wait: wait || null, waitH: waitH || 0, risk: (how === "detour" || how === "after" || how === "finish") ? rowOf(g)?.risk || g.risk || null : null, use: use || null, type: g.type || null, have: g.have ?? null, need: g.need ?? null, rowSkill: g.rowSkill || null }); };
       const open = () => G.rows.filter((g) => !routeDone.has(g.task) && g.hours != null && g.type !== "Level");
       const rowOf = (g) => {
         const r = g.rowSkill === skill ? rows.find((x) => x.id === g.row || keyOf(x) === g.row) : null;
@@ -819,7 +820,7 @@ function routePlan(opts) {
         // judged on the whole task, materials included (the bank may cover an hour of it but not all of it);
         // XP past 99 is no help here, so a huge task waits until after 99
         const eff = (g, h) => { const r = rowOf(g); if (!r) return { e: 0, T: h }; if (!r.inputs?.length) return { e: r.xpPerHr, T: h }; const e = evalRow(r, r.xpPerHr * h, false); return e ? { e: e.eff, T: Math.max(e.hMain + e.hG, e.hP) } : { e: 0, T: h }; };
-        const cands = open().filter((g) => g.row && g.hours > 0 && !(g.needsBuy || []).some((id) => !owned.has(id)) && !(careful && rowOf(g)?.risk) && g.type !== "ActionGainItemValue" && !(g.item && (main.r.items || {})[g.item] > 0) && !(g.row === keyOf(main.r) || g.row === main.r.id))
+        const cands = open().filter((g) => g.row && g.hours > 0 && !(g.needsBuy || []).some((id) => !owned.has(id)) && !(careful && (rowOf(g)?.risk || g.risk)) && g.type !== "ActionGainItemValue" && !(g.item && (main.r.items || {})[g.item] > 0) && !(g.row === keyOf(main.r) || g.row === main.r.id))
           .map((g) => { const h = (1 - (progress.get(g.task) || 0)) * g.hours; const x = eff(g, h); return { g, h: x.T, e: Math.min(x.e, (XP_TABLE[TARGET] - xp) / x.T) }; }).sort((a, b) => b.e - a.e);
         for (const c of cands) {
           if (routeDone.has(c.g.task)) continue;
@@ -997,7 +998,8 @@ function routePlan(opts) {
       if (t99 == null && levelOf(xp) >= TARGET) t99 = clock;
       if (!at99 && levelOf(xp) >= TARGET) at99 = { done: [...routeDone.entries()].filter(([, d]) => d.how !== "earlier").map(([k]) => k), progress: Object.fromEntries(progress), trained: { ...trained }, acts: actsOut(), left: leftNow() };
       levels.push({ ...ev, to: levelOf(xp), clock });
-      if (atTarget || (mode === "fast" && levelOf(xp) >= TARGET)) break;
+      // (a walk that only looked at shop prices so far goes on: whether it buys later decides which walk counts)
+      if (atTarget || ((mode === "fast" || (stop99 && (bought || !eyed))) && levelOf(xp) >= TARGET)) break;
     }
 
     // merge levels into segments: a new segment when the action changes or something is bought / ranked up
@@ -1046,20 +1048,21 @@ function routePlan(opts) {
   }
   const G0 = {};
   const G0points = (skill) => G0[skill] ?? null;
-  try { const g = guildModel(O, components, current, combat, skills, levelOf, XP_TABLE, { ignoreMats: true, BON, playtimeMs }); for (const s of g.summary || []) G0[s.skill] = s.earned; } catch (e) { /* shown per route */ }
+  if (opts.points0) Object.assign(G0, opts.points0);
+  else if (!stop99) try { const g = guildModel(O, components, current, combat, skills, levelOf, XP_TABLE, { only, ignoreMats: true, BON, playtimeMs }); for (const s of g.summary || []) G0[s.skill] = s.earned; } catch (e) { /* shown per route */ }
 
   // Buying a material skips the training that gathering it gives, which can keep better materials locked: a route that
   // shops is walked once more without, and the better one is kept
-  const better = (a, b) => {
-    if (!b || b.error) return a; if (!a || a.error) return b;
-    if (opts.to99First && a.hoursTo99 !== b.hoursTo99) return a.hoursTo99 < b.hoursTo99 ? a : b;
-    return a.finalPoints !== b.finalPoints ? (a.finalPoints > b.finalPoints ? a : b) : a.hours <= b.hours ? a : b;
-  };
   const bestRoute = (skill, mode) => {
     if (!shopOk) { buying = false; try { return route(skill, mode); } finally { buying = true; } }
-    buying = true; bought = false; const r = route(skill, mode);
-    if (!bought) return r;
-    buying = false; try { return better(r, route(skill, mode)); } finally { buying = true; }
+    const walk = (shop) => { buying = shop; bought = eyed = false; try { return route(skill, mode); } finally { buying = true; } };
+    if (opts.walk === "noshop") return walk(false);
+    // opts.noShop(): the second walk, when the caller has another thread making it meanwhile
+    const r = walk(true); if (!bought) return r; // the walk without shopping would be the same one
+    const r2 = (mode !== "fast" && opts.noShop && opts.noShop()) || walk(false);
+    if (!stop99 || !r || r.error || !r2 || r2.error || r.hoursTo99 !== r2.hoursTo99) return better(r, r2, opts.to99First);
+    // a tie at 99: what comes after decides, so both are walked to the end after all
+    stop99 = false; try { return better(walk(true), walk(false), opts.to99First); } finally { stop99 = true; }
   };
 
   const out = {};
@@ -1072,6 +1075,13 @@ function routePlan(opts) {
     routes: out, gold: gold0, bestGpHr,
     note: "Each route goes level by level from your save to " + TARGET + ". An upgrade is bought when it saves more time than it takes to afford. Materials come from your bank first, then from gathering (that time counts too). Guild tasks are done along the way when they can be, otherwise as a short detour.",
   };
+}
+
+// the better of two walks of the same skill
+function better(a, b, to99First) {
+  if (!b || b.error) return a; if (!a || a.error) return b;
+  if (to99First && a.hoursTo99 !== b.hoursTo99) return a.hoursTo99 < b.hoursTo99 ? a : b;
+  return a.finalPoints !== b.finalPoints ? (a.finalPoints > b.finalPoints ? a : b) : a.hours <= b.hours ? a : b;
 }
 
 module.exports = { routePlan, builders, TARGET };

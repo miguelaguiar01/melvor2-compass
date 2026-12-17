@@ -16,7 +16,7 @@ const MD = require("./models");
 const GS = require("./gearskills");
 const S2 = require("./skills2");
 const { guildModel } = require("./guild");
-const { autoEatShare } = require("./danger");
+const { autoEatShare, rowRisk } = require("./danger");
 const { short } = MD;
 
 function decodeQuests(hex) {
@@ -96,7 +96,8 @@ function questModel(opts) {
   const fmtN = (n) => Math.round(n).toLocaleString("en-GB");
 
   // every skill's rows, plus the quest-only recipes
-  const qrows = questRowModels(O, components, levelOf, BON);
+  const qrows = questRowModels(O, components, levelOf, BON), risk = rowRisk(O, BON, components, 10 * levelOf(components["MelvorBase:Hitpoints"]?.Experience || 0));
+  for (const L of Object.values(qrows)) for (const r of L) if (r.maxHit) r.risk = risk(r);
   const models = (opts.models || []).filter((m) => m && !m.error).map((m) => (qrows[m.skill] ? { ...m, rows: [...m.rows, ...qrows[m.skill].map((r) => ({ ...r, quest: true }))] } : m));
   const bySkill = Object.fromEntries(models.map((m) => [m.skill, m]));
   const rowOf = (skill, id) => bySkill[skill]?.rows.find((r) => r.id === id || r.pathId === id) || null;
@@ -127,7 +128,7 @@ function questModel(opts) {
   }
   let rated = new Map();
   if (extraTasks.length) {
-    const G = guildModel(O, components, models, combat?.rows ? combat : null, skills, levelOf, XP_TABLE, { bank, playtimeMs, BON, cpGuild: CG, extraTasks, extraOnly: true, ignoreMats: true });
+    const G = guildModel(O, components, models, combat?.rows ? combat : null, skills, levelOf, XP_TABLE, { bank, playtimeMs, BON, cpGuild: CG, extraTasks, extraOnly: true, ignoreMats: true, careful: opts.careful });
     rated = new Map((G.rows || []).map((r) => [r.task, r]));
   }
 
@@ -188,7 +189,7 @@ function questModel(opts) {
         continue;
       }
       if (PASSIVE.has(m.skill)) continue;
-      const c = { kind: "skill", skill: m.skill, r, own: (n) => n / (r.perHr * r.items[it]), ins: (n) => (r.inputs || []).map((i) => ({ Item: i.Item, n: useOf(i, (n / (r.perHr * r.items[it])) * attempts) })) };
+      const c = { kind: "skill", skill: m.skill, r, risk: r.risk || null, own: (n) => n / (r.perHr * r.items[it]), ins: (n) => (r.inputs || []).map((i) => ({ Item: i.Item, n: useOf(i, (n / (r.perHr * r.items[it])) * attempts) })) };
       if (r.unlocked) out.push(c); else { const cu = canUnlock(m.skill, r); if (cu?.after) locked.push({ ...c, after: cu.after }); }
     }
     for (const f of CG?.rows || []) {
@@ -216,7 +217,7 @@ function questModel(opts) {
   const climb1 = (sk, xp, to) => {
     let h = 0;
     for (let l = levelOf(xp); l < to; l++) {
-      const r = trainRate(O, components, BON, XP_TABLE, sk, l); if (!(r?.xpHr > 0)) return null;
+      const r = trainRate(O, components, BON, XP_TABLE, sk, l, opts.careful ? risk : null); if (!(r?.xpHr > 0)) return null;
       h += Math.max(0, XP_TABLE[l + 1] - Math.max(xp, XP_TABLE[l])) / r.xpHr;
     }
     return h;
@@ -231,7 +232,8 @@ function questModel(opts) {
     if (n <= 0.001) return { ...label, hours: 0 };
     if (depth > 6 || seen.has(it)) return { ...label, hours: null, why: "made from itself" };
     const seen2 = new Set(seen); seen2.add(it);
-    let best = null;
+    // careful: a target that can kill you only when nothing safe gives it, or that takes over 3 times as long (then it warns)
+    let best = null, safe = null;
     for (const c of sources(it, qid)) {
       let total = c.own(n), ok = true;
       if (c.after) { const t = trainFor(c.after); total += t.some((q) => q.h == null) ? 1e6 : t.reduce((a, q) => a + q.h, 0); } // the levels it takes first: Crafting 3 beats Thieving 94
@@ -243,7 +245,9 @@ function questModel(opts) {
       restore(save);
       // the shop wins ties (no time); otherwise the quickest
       if (ok && (!best || total < best.total - 1e-9)) best = { c, total };
+      if (ok && opts.careful && !c.risk && (!safe || total < safe.total - 1e-9)) safe = { c, total };
     }
+    if (safe && best.c.risk && safe.total <= Math.max(3 * best.total, best.total + 2)) best = safe;
     if (!best) { const rl = riskyLoot(it); return { ...label, hours: null, why: lockedSource(it) || (rl ? "only from an enemy that hits too hard for you right now: " + rl.text : "nothing you can do right now makes it (shop, drop or a later unlock)") }; }
     const { c } = best, sub = [], tr = c.after ? trainFor(c.after) : [], own = c.own(n) + tr.reduce((a, q) => a + (q.h || 0), 0);
     if (commit) for (const q of tr) vxp[q.sk] = Math.max(vxp[q.sk] || 0, XP_TABLE[q.lv] || 0);
@@ -253,7 +257,7 @@ function questModel(opts) {
       : c.kind === "farm" ? `Grow ${c.r.name} (${c.r.plots} plot${c.r.plots > 1 ? "s" : ""}, runs in the background)` : `${VERB[c.skill] || c.skill} ${c.r.name}`;
     const match = c.kind === "fight" ? { skill: "Combat", action: c.f.enemy } : c.kind === "skill" || c.kind === "farm" ? { skill: c.skill, action: c.r.id } : null;
     const subH = sub.reduce((a, x) => (a == null || x.hours == null ? null : a + x.hours), 0);
-    return { ...label, hours: subH == null ? null : own + subH, why: subH == null ? sub.find((x) => x.hours == null)?.why : undefined, own, how, kind: c.kind, skill: c.skill, match, sub, enemy: c.f?.enemy || null, after: c.after || null, gp: c.gp ? c.gp(n) : 0 };
+    return { ...label, hours: subH == null ? null : own + subH, why: subH == null ? sub.find((x) => x.hours == null)?.why : undefined, own, how, ...(c.risk ? { risk: c.risk } : {}), kind: c.kind, skill: c.skill, match, sub, enemy: c.f?.enemy || null, after: c.after || null, gp: c.gp ? c.gp(n) : 0 };
   }
   // materials an action uses for `hours` of work, from the bank first
   // the game checks the whole recipe before it rolls your chance to keep materials (CraftingActionComponent.ActionTimerFiredHandler):
@@ -328,6 +332,7 @@ function questModel(opts) {
     const done = !!(live1?.done) || !!r?.done;
     const it = { kind: "goal", type: ty, what: wording(g, r), have, need, done, hours: done ? 0 : r?.hours ?? null, how: r?.how || null, why: done ? null : r?.why || (r ? null : "not modelled") };
     if (r?.rowSkill && r?.row) it.match = { skill: r.rowSkill, action: r.row };
+    if (r?.risk && !done) it.risk = r.risk;
     if (r?.enemy || D.Enemy) { it.enemy = r?.enemy || short(D.Enemy); it.match = it.match || { skill: "Combat", action: it.enemy }; }
     if (D.Item) it.item = D.Item;
     if (done) return it;
@@ -347,7 +352,7 @@ function questModel(opts) {
         row = gr.r; rowSkill = gr.skill;
         it.hours = Math.max(0, need - have) / gr.unitsHr; it.how = gr.r.name; it.why = null; it.after = cu.after;
         if (cu.equip.length) it.equip = cu.equip.map((x) => itemName(x));
-        it.match = { skill: gr.skill, action: gr.r.id }; it.do = doOf(gr.skill, it.how);
+        it.match = { skill: gr.skill, action: gr.r.id }; it.do = doOf(gr.skill, it.how); if (gr.r.risk) it.risk = gr.r.risk;
       }
     }
     if (it.hours > 0 && row) {
@@ -396,7 +401,7 @@ function questModel(opts) {
           if (from >= to) earlier = true;
           vxp[sk] = Math.max(vxp[sk] || 0, to);
         }
-        Q.levels.push({ what: lvl ? `${sk} ${D.Level}` : r?.what || short(c.Type), skill: lvl ? sk : null, level: D.Level ?? null, cur, done: !!r?.done || (lvl && cur >= D.Level), hours, how: r?.how || null, do: doOf(sk, r?.how), why: r?.why || null, match: lvl ? { skill: sk } : null, earlier });
+        Q.levels.push({ what: lvl ? `${sk} ${D.Level}` : r?.what || short(c.Type), skill: lvl ? sk : null, level: D.Level ?? null, cur, done: !!r?.done || (lvl && cur >= D.Level), hours, how: r?.how || null, do: doOf(sk, r?.how), why: r?.why || null, ...(r?.risk && !r.done ? { risk: r.risk } : {}), match: lvl ? { skill: sk } : null, earlier });
       });
     }
     (q.Steps || []).forEach((s, si) => {
@@ -414,7 +419,7 @@ function questModel(opts) {
           const r = rated.get(`${q.Id}|${s.Id}|${t.Id}|c${i}`);
           // once it's met, the game still waits for the quest's Confirm button (ActiveQuestTask.CheckCompletion)
           const done = taskDone || lt.confirmed, confirm = !done && !!r?.done;
-          items.push({ kind: "goal", type: short(g.Type), what: r?.what || short(g.Type), have: r?.have ?? null, need: r?.need ?? null, done, hours: done || confirm ? 0 : r?.hours ?? null, how: confirm ? null : r?.how || null, why: done || confirm ? null : r?.why || null, confirm });
+          items.push({ kind: "goal", type: short(g.Type), what: r?.what || short(g.Type), have: r?.have ?? null, need: r?.need ?? null, done, hours: done || confirm ? 0 : r?.hours ?? null, how: confirm ? null : r?.how || null, why: done || confirm ? null : r?.why || null, confirm, ...(r?.risk && !done && !confirm ? { risk: r.risk } : {}) });
         });
         for (const c of t.Costs?.Items || []) items.push(costItem(c, taskDone || lt.costsMet, q.Id + "|" + s.Id));
       }
@@ -446,10 +451,11 @@ function questModel(opts) {
 // from the skill's own model at that level, remembered until your bonuses or stats that open actions change.
 const TRAIN = new Map();
 let trainSig = "";
-function trainRate(O, components, BON, XP_TABLE, sk, l) {
+// risk (careful, danger.js rowRisk): actions that can kill you are left out while a safe one is open
+function trainRate(O, components, BON, XP_TABLE, sk, l, risk = null) {
   if (PASSIVE.has(sk)) return null; // runs in the background on plots and animals
   const set = (x) => [...(x || [])].sort().join(",");
-  const sig = [O.Item?.length, set(BON.ownedShop), set(BON.ranks), set(BON.equipped), set(BON.nodes), set(BON.pets), JSON.stringify(Object.values(BON.toolbelt || {}).map(set))].join("|");
+  const sig = [O.Item?.length, set(BON.ownedShop), set(BON.ranks), set(BON.equipped), set(BON.nodes), set(BON.pets), JSON.stringify(Object.values(BON.toolbelt || {}).map(set)), risk ? XP_TABLE.filter((x) => x <= (components["MelvorBase:Hitpoints"]?.Experience || 0)).length : ""].join("|");
   if (sig !== trainSig) { TRAIN.clear(); trainSig = sig; }
   const k = sk + "|" + l; if (TRAIN.has(k)) return TRAIN.get(k);
   const make = require("./routes").builders(O, components, BON)[sk];
@@ -459,7 +465,8 @@ function trainRate(O, components, BON, XP_TABLE, sk, l) {
     const at = l - (l % 5) || 1, key = sk + "#" + at;
     if (make && !TRAIN.has(key)) TRAIN.set(key, make({ ...components["MelvorBase:" + sk], Experience: XP_TABLE[at] }, at));
     const rows = (TRAIN.get(key)?.rows || []).filter((r) => r.xpPerHr > 0 && !r.quest && (r.unlocked || (r.level > at && r.level <= l && !(r.otherReqs || []).length)));
-    const b = rows.reduce((a, r) => (!a || r.xpPerHr > a.xpPerHr ? r : a), null);
+    const safe = risk ? rows.filter((r) => !risk(r)) : rows;
+    const b = (safe.length ? safe : rows).reduce((a, r) => (!a || r.xpPerHr > a.xpPerHr ? r : a), null);
     if (b) out = { xpHr: b.xpPerHr, name: b.name };
   } catch { out = null; }
   TRAIN.set(k, out); return out;

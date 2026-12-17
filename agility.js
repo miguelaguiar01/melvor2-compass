@@ -15,9 +15,12 @@ const short = (id) => String(id || "").replace(/^MelvorBase:/, "");
 
 const XP_T = [0, 0];
 { let p = 0; for (let l = 1; l < 120; l++) { p += Math.floor(l + 300 * Math.pow(2, l / 7)); XP_T[l + 1] = Math.floor(p / 4); } }
-const agLevel = (xp) => { let l = 1; while (l < 99 && XP_T[l + 1] <= xp) l++; return l; };
-const tLevel = (xp) => M.levelFrom(M.techniqueXp, xp, 40);
-const TXP40 = M.techniqueXp(40);
+// the highest level whose XP you have (halving, because the search asks millions of times)
+const levelIn = (table, xp, cap) => { let lo = 1, hi = cap; while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (table[mid] <= xp) lo = mid; else hi = mid - 1; } return lo; };
+const agLevel = (xp) => levelIn(XP_T, xp, 99);
+const T_XP = Array.from({ length: 42 }, (_, l) => (l < 1 ? 0 : M.techniqueXp(l))); // technique XP per level, worked out once
+const tLevel = (xp) => levelIn(T_XP, xp, 40);
+const TXP40 = T_XP[40];
 const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
 
 // ---- game data ----
@@ -130,24 +133,49 @@ function buildData(O) {
   const rankBonus = O.MasteryGuildBonus.filter((b) => /^AgilityRank\d/.test(b.Id)).map((b) => ({
     id: b.Id, rank: short(b.Requirements?.[0]?.Data?.Rank), bonus: addBonuses({}, b.Rewards?.Bonuses?.Component),
   }));
-  return { techs, courses, paths: courses.flatMap((c) => c.paths), sets, stew, ranks, rankBonus, ticketGp };
+  const paths = courses.flatMap((c) => c.paths);
+  return { techs, courses, paths, pathOf: new Map(paths.map((p) => [p.id, p])), sets, stew, ranks, rankBonus, ticketGp };
 }
 
 // ---- one lap of a path: exact expectation via the obstacle Markov chain ----
-const EVAL_CACHE = new Map();
+// remembered per set of bonuses and technique levels (st.laps), then per path, so a lookup costs next to nothing
+const EVAL_CACHE = new Map(), BAG_IDS = new WeakMap(); let bagN = 0;
 function evalPath(P, st) {
-  const key = P.id + "|" + st.techs.map((t) => (st.unlocked.has(t.id) ? st.tl[t.id] : 0)).join(",") + "|" + JSON.stringify(st.bag);
-  let e = EVAL_CACHE.get(key);
-  if (!e) { if (EVAL_CACHE.size > 200000) EVAL_CACHE.clear(); e = evalPathRaw(P, st); EVAL_CACHE.set(key, e); }
+  if (!st.laps) {
+    let id = BAG_IDS.get(st.bag); if (!id) BAG_IDS.set(st.bag, (id = ++bagN));
+    let key = id + "|"; for (const t of st.techs) key += (st.unlocked.has(t.id) ? st.tl[t.id] : 0) + ",";
+    st.laps = EVAL_CACHE.get(key);
+    if (!st.laps) { if (EVAL_CACHE.size > 20000) EVAL_CACHE.clear(); EVAL_CACHE.set(key, (st.laps = new Map())); }
+  }
+  let e = st.laps.get(P.id);
+  if (!e) st.laps.set(P.id, (e = evalLap(P, st)));
   return e;
+}
+// a lap only depends on the techniques its own obstacles use (by level) and on which obstacles the other techniques are
+// good enough for (their "difficulty met" bonus), so most technique levels share their answer
+const LAPS = new WeakMap(); // per set of bonuses, per path: { D: each obstacle's difficulty, own, by }
+function evalLap(P, st) {
+  let bag = LAPS.get(st.bag); if (!bag) LAPS.set(st.bag, (bag = new Map()));
+  let x = bag.get(P.id);
+  if (!x) bag.set(P.id, (x = { D: P.obs.map((o) => o.diff + (lapBonus(P, o, st.bag).FlatObstacleDifficulty || 0)), own: new Set(P.obs.map((o) => o.tech)), by: new Map() }));
+  let key = "";
+  for (const t of st.techs) { const l = st.unlocked.has(t.id) ? st.tl[t.id] : 0; let n = l; if (l && !x.own.has(t.id)) { n = 0; for (const d of x.D) if (l >= d) n++; } key += n + ","; }
+  let e = x.by.get(key);
+  if (!e) x.by.set(key, (e = evalPathRaw(P, st)));
+  return e;
+}
+// the bonuses at one obstacle: those for everything, its technique and its place
+function lapBonus(P, o, bag0) {
+  const B = { ...bag0 };
+  for (const at of [o.tech, P.course.location]) if (at) for (const [kk, v] of Object.entries(bag0)) if (kk.endsWith("@" + at)) { const n = kk.slice(0, -at.length - 1); B[n] = (B[n] || 0) + v; }
+  return B;
 }
 function evalPathRaw(P, st) {
   const n = P.obs.length, bag0 = st.bag;
   const p = [], t = [], s = [], r = [], m = [], h = [];
   let maxHit = 0;
   P.obs.forEach((o, k) => {
-    const B = { ...bag0 };
-    for (const at of [o.tech, P.course.location]) if (at) for (const [kk, v] of Object.entries(bag0)) if (kk.endsWith("@" + at)) { const n = kk.slice(0, -at.length - 1); B[n] = (B[n] || 0) + v; }
+    const B = lapBonus(P, o, bag0);
     const D = o.diff + (B.FlatObstacleDifficulty || 0);
     for (const tc of st.techs) if (st.unlocked.has(tc.id) && st.tl[tc.id] >= D) for (const [kk, v] of Object.entries(tc.met)) B[kk] = (B[kk] || 0) + v;
     let pk;
@@ -203,32 +231,42 @@ function evalPathRaw(P, st) {
 }
 
 // ---- tiny simplex: max b.y  s.t.  A y <= 1, y >= 0  (dual of "cover the remaining needs in the fewest hours") ----
-function lpDual(A, b) {
-  const m = A.length, n = b.length, W = n + m + 1;
-  const T = A.map((row, i) => { const r = new Array(W).fill(0); row.forEach((v, j) => (r[j] = v)); r[n + i] = 1; r[W - 1] = 1; return r; });
-  const z = new Array(W).fill(0); b.forEach((v, j) => (z[j] = -v));
+// `seen`: answers found before for the same A. One still holds while no goal-row number turns negative for the new b
+function lpDual(A, b, seen) {
+  if (seen) for (let k = seen.length - 1; k >= 0; k--) {
+    const o = seen[k]; let ok = true;
+    for (let j = 0; j < o.W - 1 && ok; j++) { if (o.in[j]) continue; let z = j < b.length ? -b[j] : 0; for (const [v, at] of o.rows) z += b[v] * o.T[at + j]; ok = z >= -1e-12; }
+    if (ok) { if (k < seen.length - 1) { seen.splice(k, 1); seen.push(o); } return o.y; }
+  }
+  const m = A.length, n = b.length, W = n + m + 1, T = new Float64Array((m + 1) * W), Z = m * W; // the last row is the goal
+  for (let i = 0; i < m; i++) { for (let j = 0; j < n; j++) T[i * W + j] = A[i][j]; T[i * W + n + i] = 1; T[i * W + W - 1] = 1; }
+  for (let j = 0; j < n; j++) T[Z + j] = -b[j];
   const basis = A.map((_, i) => n + i);
   for (let it = 0; it < 500; it++) {
-    let col = -1; for (let j = 0; j < W - 1; j++) if (z[j] < -1e-12) { col = j; break; }
+    let col = -1; for (let j = 0; j < W - 1; j++) if (T[Z + j] < -1e-12) { col = j; break; }
     if (col < 0) break;
     let row = -1, best = Infinity;
-    for (let i = 0; i < m; i++) if (T[i][col] > 1e-12) { const q = T[i][W - 1] / T[i][col]; if (q < best - 1e-12) { best = q; row = i; } }
+    for (let i = 0; i < m; i++) { const c = T[i * W + col]; if (c > 1e-12) { const q = T[i * W + W - 1] / c; if (q < best - 1e-12) { best = q; row = i; } } }
     if (row < 0) return null;
-    const pv = T[row][col]; for (let j = 0; j < W; j++) T[row][j] /= pv;
-    for (let i = 0; i < m; i++) if (i !== row && T[i][col]) { const f = T[i][col]; for (let j = 0; j < W; j++) T[i][j] -= f * T[row][j]; }
-    { const f = z[col]; for (let j = 0; j < W; j++) z[j] -= f * T[row][j]; }
+    const R = row * W, pv = T[R + col]; for (let j = 0; j < W; j++) T[R + j] /= pv;
+    for (let i = 0; i <= m; i++) { if (i === row) continue; const I = i * W, f = T[I + col]; if (f) for (let j = 0; j < W; j++) T[I + j] -= f * T[R + j]; }
     basis[row] = col;
   }
-  const y = new Array(n).fill(0); basis.forEach((bv, i) => { if (bv < n) y[bv] = T[i][W - 1]; });
+  const y = new Array(n).fill(0); basis.forEach((bv, i) => { if (bv < n) y[bv] = T[i * W + W - 1]; });
+  if (seen) { const into = new Uint8Array(W); for (const v of basis) into[v] = 1; seen.push({ W, T, y, in: into, rows: basis.map((bv, i) => [bv, i * W]).filter(([v]) => v < n) }); if (seen.length > 8) seen.shift(); }
   return y;
 }
 
 // ---- state ----
+// (one shared object per combination: never change a bag)
 function bagFor(D, state, opt, rankIdx) {
+  const bags = D.bags || (D.bags = new Map()), bk = state.lightPieces + "|" + state.swiftPieces + "|" + rankIdx + "|" + !!opt.stew;
+  if (bags.has(bk)) return bags.get(bk);
   const bag = { ...D.steady.base };
   for (const [k, v] of Object.entries(bestGear(D, state.lightPieces, state.swiftPieces).bag)) bag[k] = (bag[k] || 0) + v;
   for (const rb of D.rankBonus) { const ri = D.ranks.findIndex((r) => r.Id === rb.rank); if (ri >= 0 && ri <= rankIdx) for (const [k, v] of Object.entries(rb.bonus)) bag[k] = (bag[k] || 0) + v; }
   if (opt.stew) for (const [k, v] of Object.entries(D.stew.bonus)) bag[k] = (bag[k] || 0) + v;
+  bags.set(bk, bag);
   return bag;
 }
 function derive(D, G, state, opt) {
@@ -251,18 +289,29 @@ function guildSim(O, D, components, S) {
   const conds = tasks.map((t) => {
     const g = t.ConditionGoal || t.Goal || t.TriggerGoal, d = g?.Data || {}, ty = short(g?.Type);
     const pts = BP[t.Category] || 0;
-    if (ty === "Level") return { pts, f: (s, L) => L >= d.Level };
-    if (ty === "AgilityTechniqueLevel") return { pts, f: (s, L, tl) => (tl[short(d.Technique)] || 1) >= d.Level };
-    if (ty === "AgilityNumTechniquesLevel") return { pts, f: (s, L, tl) => Object.values(tl).filter((v) => v >= d.Level).length >= d.NumTechniques };
+    if (ty === "Level") return { pts, level: d.Level };
+    if (ty === "AgilityTechniqueLevel") return { pts, tech: short(d.Technique), level: d.Level };
+    if (ty === "AgilityNumTechniquesLevel") return { pts, num: d.NumTechniques, level: d.Level };
     if (ty === "ItemStatistic" && /AgilityItemGained/.test(d.Statistic)) return { pts, f: (s) => (s.gained[d.Item] || 0) >= d.Value };
     if (ty === "AgilityCourseStatistic") return { pts, f: (s) => (s.done[d.Course] || 0) >= d.Value };
     const now = ty === "ItemStatistic" ? ((S[d.Statistic] || {})[d.Item] || 0) >= d.Value : false; // shortcuts, pet: only if already done
     return { pts, f: () => now, fixed: true };
   });
+  const settled = conds.reduce((a, c) => a + (c.fixed && c.f() ? c.pts : 0), 0), moving = conds.filter((c) => c.f && !c.fixed), counts = conds.filter((c) => c.num != null);
+  // points of the level tasks met at each level, added up once (per technique too)
+  const upTo = (list, cap) => Array.from({ length: cap + 1 }, (_, l) => list.reduce((a, c) => a + (l >= c.level ? c.pts : 0), 0));
+  const byLevel = upTo(conds.filter((c) => c.level != null && c.num == null && !c.tech), 99);
+  const techs = [...new Set(conds.map((c) => c.tech).filter(Boolean))].map((id) => [id, upTo(conds.filter((c) => c.tech === id), 40)]);
   const thresholds = D.ranks.map((r) => Math.ceil((r.PointPercentRequired || 0) * total - 1e-9));
   return {
     total, thresholds,
-    points: (s, L, tl) => conds.reduce((a, c) => a + (c.f(s, L, tl) ? c.pts : 0), 0),
+    points: (s, L, tl) => {
+      let a = settled + byLevel[L];
+      for (const [id, t] of techs) a += t[tl[id] || 1];
+      for (const c of counts) { let n = 0; for (const t of D.techs) if (tl[t.id] >= c.level) n++; if (n >= c.num) a += c.pts; }
+      for (const c of moving) if (c.f(s)) a += c.pts;
+      return a;
+    },
     rankIdx: (pts) => { let i = 0; thresholds.forEach((th, k) => { if (pts >= th) i = k; }); return i; },
   };
 }
@@ -280,18 +329,30 @@ function available(D, st, info, P) {
 const betterWith = (D, state, light, swift) => bestGear(D, light, swift).score > bestGear(D, state.lightPieces, state.swiftPieces).score + 1e-9;
 
 // ---- the search ----
+// Careful (opt.cap = { now, to, later }): the biggest hit a course may deal. Below Agility level `to` it's what auto-eat
+// covers at today's Hitpoints, from there what it covers at the Hitpoints the plan waits for. No cap = any course
+// `end` (only when nothing else finishes: a technique at 1 with Hitpoints too low for every course that trains it): what a
+// course may deal at level 99, and only while no safe one trains anything (the lightest hit first). The page warns there
+const hitMax = (opt, st) => (!opt.cap ? Infinity : st.L < opt.cap.to ? opt.cap.now : opt.cap.later);
+// ctl.snaps: note where the run stands each time a part of the script comes up; ctl.from: go on from such a note
+const copyState = (s) => ({ ...s, txp: { ...s.txp }, done: { ...s.done }, gained: { ...s.gained } });
+const copyStep = (s) => (s.buy ? { ...s } : { ...s, startTl: { ...s.startTl }, ranks: [...s.ranks] }); // the other parts are replaced whole, never changed
 function runRoute(D, G, init, info, opt, ctl = {}) {
-  const state = JSON.parse(JSON.stringify(init));
-  const steps = [], ranks = [];
-  let hours = 0, marks = 0, hp = 0, gp = 0, stews = 0, guard = 0;
+  const from = ctl.from;
+  const state = copyState(from ? from.state : init);
+  const steps = from ? from.steps.map(copyStep) : [], ranks = from ? [...from.ranks] : [];
+  let { hours, marks, hp, gp, stews, guard } = from || { hours: 0, marks: 0, hp: 0, gp: 0, stews: 0, guard: 0 };
   const end = ctl.end || endgame(D, G, info, opt);
   let decL = -1, chosen = null;
-  let lastRank = derive(D, G, state, opt).rankIdx;
+  let lastRank = from ? from.lastRank : derive(D, G, state, opt).rankIdx;
   const done = (st) => st.L >= 99 && D.techs.every((t) => (state.txp[t.id] || 0) >= TXP40);
+  // where the step you're on ends (noted once, when it does)
+  const close = () => { const last = steps[steps.length - 1]; if (last && !last.buy) { last.endTl = Object.fromEntries(D.techs.map((t) => [t.id, tLevel(state.txp[t.id] || 0)])); last.endTxp = Object.fromEntries(D.techs.map((t) => [t.id, state.txp[t.id] || 0])); last.endL = agLevel(state.xp); } };
   const acc = (P, e, dt, st, why) => {
     const last = steps[steps.length - 1];
-    let r = last && last.path === P.id && !last.buy ? last : null;
-    if (!r) { r = { path: P.id, name: P.name, course: P.course.name, kind: P.kind, startLevel: st.L, startTl: { ...st.tl }, hours: 0, marks: 0, hp: 0, laps: 0, gp: 0, tokens: 0, maxHit: 0, why }; steps.push(r); }
+    const early = !!opt.cap && st.L < opt.cap.to; // the part you can do before your Hitpoints go up is a step of its own
+    let r = last && last.path === P.id && !last.buy && !!last.safeNow === early ? last : null;
+    if (!r) { close(); r = { ...(early ? { safeNow: true } : {}), path: P.id, name: P.name, course: P.course.name, kind: P.kind, startLevel: st.L, startTl: { ...st.tl }, hours: 0, marks: 0, hp: 0, laps: 0, gp: 0, tokens: 0, maxHit: 0, why }; steps.push(r); }
     r.hours += dt; r.laps += e.laps * dt; r.marks += e.marks * e.laps * dt; r.hp += e.hp * e.laps * dt;
     r.gp += (e.tickets || 0) * D.ticketGp * e.laps * dt; r.tokens += (e.tokens || 0) * e.laps * dt;
     r.maxHit = Math.max(r.maxHit, e.maxHit);
@@ -306,15 +367,13 @@ function runRoute(D, G, init, info, opt, ctl = {}) {
     state.gained["MelvorBase:AgilityMark"] = (state.gained["MelvorBase:AgilityMark"] || 0) + e.marks * laps;
     if (e.tokens) { state.gained["MelvorBase:ArenaRewardToken"] = (state.gained["MelvorBase:ArenaRewardToken"] || 0) + e.tokens * laps; state.tokens += e.tokens * laps; }
     hours += dt; marks += e.marks * laps; hp += e.hp * laps; gp += (e.tickets || 0) * D.ticketGp * laps;
-    const last = steps[steps.length - 1];
-    if (last && !last.buy) { last.endTl = Object.fromEntries(D.techs.map((t) => [t.id, tLevel(state.txp[t.id] || 0)])); last.endTxp = Object.fromEntries(D.techs.map((t) => [t.id, state.txp[t.id] || 0])); last.endL = agLevel(state.xp); }
     if (opt.stew) stews += (e.hp * laps) / D.stew.heal;
   };
   const stepDt = (st, e, extra = Infinity) => {
     let dt = Math.min(2, extra);
     const xpH = e.xp * e.laps;
     if (st.L < 99 && xpH > 0) dt = Math.min(dt, (XP_T[st.L + 1] - state.xp) / xpH + 1e-9);
-    for (const [k, v] of Object.entries(e.txp)) { const L = st.tl[k]; if (L < 40) dt = Math.min(dt, (M.techniqueXp(L + 1) - (state.txp[k] || 0)) / (v * e.laps) + 1e-9); }
+    for (const [k, v] of Object.entries(e.txp)) { const L = st.tl[k]; if (L < 40) dt = Math.min(dt, (T_XP[L + 1] - (state.txp[k] || 0)) / (v * e.laps) + 1e-9); }
     return Math.max(dt, 1e-6);
   };
   const buy = (set, st) => {
@@ -325,6 +384,7 @@ function runRoute(D, G, init, info, opt, ctl = {}) {
       if (st.L < pc.level || state.tokens < pc.tokens - 1e-6) break;
       state.tokens -= pc.tokens; spent += pc.tokens; state[key]++; bought++;
     }
+    if (bought) close();
     if (bought) steps.push({ buy: true, name: "Buy " + set.name.replace(" Set", "") + " pieces", detail: bought + " piece" + (bought > 1 ? "s" : "") + " for " + Math.round(spent).toLocaleString("en-US") + " tokens", startLevel: st.L, hours: 0, marks: 0, hp: 0, gp: 0 });
     return bought;
   };
@@ -332,6 +392,8 @@ function runRoute(D, G, init, info, opt, ctl = {}) {
     let st = derive(D, G, state, opt);
     if (st.rankIdx > lastRank) { for (let k = lastRank + 1; k <= st.rankIdx; k++) ranks.push({ rank: D.ranks[k].DisplayName || D.ranks[k].Id, level: st.L, hours, bonus: (D.rankBonus.find((b) => b.rank === D.ranks[k].Id) || {}).bonus }); lastRank = st.rankIdx; }
     if (done(st) || (ctl.stopL && st.L >= ctl.stopL)) break;
+    // a plan being tried: its score only goes up from here (no hour earns more marks than the post-99 farming it's measured by)
+    if (ctl.lost && hours - (ctl.lost.w * marks) / end.markRate >= ctl.lost.f) break;
     // gear: Light first (cheap), Swift when the scenario says so
     if (state.lightPieces < D.sets.light.pieces.length && state.swiftPieces < D.sets.swift.need && betterWith(D, state, D.sets.light.pieces.length, state.swiftPieces)) {
       if (buy(D.sets.light, st)) continue;
@@ -347,34 +409,45 @@ function runRoute(D, G, init, info, opt, ctl = {}) {
       const ar = bestArena(D, st, info, opt);
       if (ar) { const dt = stepDt(st, ar.e, (need - state.tokens) / (ar.e.tokens * ar.e.laps) + 1e-9); acc(ar.P, ar.e, dt, st, "tokens for the Swift set"); apply(ar.P, ar.e, dt); continue; }
     }
+    // a plan being tried says which course to run: nothing to compare then
+    let scripted = null, never = false;
+    while (ctl.script && ctl.script.length) {
+      const sc = ctl.script[0];
+      if (ctl.snaps && !ctl.snaps[sc.ix]) ctl.snaps[sc.ix] = { state: copyState(state), steps: steps.map(copyStep), ranks: [...ranks], hours, marks, hp, gp, stews, guard: guard - 1, lastRank };
+      const met = sc.untilL ? st.L >= sc.untilL : sc.untilTech ? sc.untilTech.every((t) => st.tl[t] >= 40) : true;
+      if (met) { ctl.script.shift(); continue; }
+      const P = D.pathOf.get(sc.path);
+      // "until Balancing 40" on a course that never trains it: this plan can't end (it used to run 20,000 steps to find out)
+      if (P && sc.untilTech && sc.untilTech.some((t) => st.tl[t] < 40 && !(P.course.givesTxp && P.obs.some((o) => o.tech === t)))) { never = true; break; }
+      const e = P && available(D, st, info, P) ? evalPath(P, st) : null;
+      // a course that could kill you here is like one that's still locked: something safe until then
+      if (e && e.maxHit <= hitMax(opt, st)) { scripted = { P, e }; if (ctl.trace && sc.ix != null && ctl.trace[sc.ix] == null) ctl.trace[sc.ix] = st.L; }
+      break;
+    }
+    if (never) break;
+    if (scripted) { const dt = stepDt(st, scripted.e); acc(scripted.P, scripted.e, dt, st); apply(scripted.P, scripted.e, dt); continue; }
     // progress per hour = end-game hours it saves (LP dual prices of the remaining needs);
     // cost per hour = 1 minus the marks it earns valued at the post-99 farming rate (so farming time is free)
     const remaining = [Math.max(0, XP_T[99] - state.xp), ...D.techs.map((t) => Math.max(0, TXP40 - (state.txp[t.id] || 0)))];
     const y = end.prices(remaining);
     const cands = [];
+    let last = null; // at 99 with `end`: the lightest hit above what's covered
+    let plain = null; // the most Agility XP per hour: for when only techniques are worth anything and none can be trained safely
     for (const P of D.paths) {
       if (P.course.tokens || P.course.tickets || !available(D, st, info, P)) continue;
       const e = evalPath(P, st);
       if (!e.laps) continue;
-      // careful now: only courses whose failed obstacles can't hit harder than auto-eat covers at today's Hitpoints
-      if (opt.hitCap != null && e.maxHit > opt.hitCap) continue;
+      const over = e.maxHit > hitMax(opt, st);
+      if (over && !(opt.cap.end && st.L >= 99 && e.maxHit <= opt.cap.end)) continue; // careful: never a course that can kill you
       const prog = e.laps * (y[0] * (st.L < 99 ? e.xp : 0) + D.techs.reduce((a, t, j) => a + y[j + 1] * (st.tl[t.id] < 40 ? e.txp[t.id] || 0 : 0), 0));
+      if (opt.cap && !over && st.L < 99 && e.xp > 0 && (!plain || e.xp * e.laps > plain.e.xp * plain.e.laps)) plain = { P, e };
       if (prog <= 0) continue;
+      if (over) { const v = prog / e.maxHit; if (!last || e.maxHit < last.e.maxHit || (e.maxHit === last.e.maxHit && v > last.v)) last = { P, e, v }; continue; }
       cands.push({ P, e, v: prog / Math.max(0.05, 1 - (e.marks * e.laps) / end.markRate) });
     }
     cands.sort((a, b) => b.v - a.v);
     let best = cands[0] || null;
-    let scripted = null;
-    while (ctl.script && ctl.script.length) {
-      const sc = ctl.script[0];
-      const met = sc.untilL ? st.L >= sc.untilL : sc.untilTech ? sc.untilTech.every((t) => st.tl[t] >= 40) : true;
-      if (met) { ctl.script.shift(); continue; }
-      const P = D.paths.find((p) => p.id === sc.path);
-      if (P && available(D, st, info, P)) { scripted = { P, e: evalPath(P, st) }; if (ctl.trace && sc.ix != null && ctl.trace[sc.ix] == null) ctl.trace[sc.ix] = st.L; }
-      break;
-    }
-    if (scripted) best = scripted;
-    else if (ctl.commit && st.L < ctl.commit.untilL) {
+    if (ctl.commit && st.L < ctl.commit.untilL) {
       best = cands.find((c) => c.P.id === ctl.commit.pathId) || best;
     } else if (ctl.improve && st.L < 99 && cands.length > 1) {
       // lookahead: try the top few courses until the next Agility level, finish greedily, keep the fastest
@@ -389,11 +462,13 @@ function runRoute(D, G, init, info, opt, ctl = {}) {
       }
       best = cands.find((c) => c.P.id === chosen) || best;
     }
+    if (!best) best = plain || last;
     if (!best) break;
     const dt = stepDt(st, best.e);
     acc(best.P, best.e, dt, st);
     apply(best.P, best.e, dt);
   }
+  close();
   // annotate each step with where it ends
   let t = 0;
   const fin = derive(D, G, state, opt);
@@ -409,7 +484,7 @@ function bestArena(D, st, info, opt = {}) {
   for (const P of D.paths) {
     if (!P.course.tokens || !available(D, st, info, P)) continue;
     const e = evalPath(P, st);
-    if (opt.hitCap != null && e.maxHit > opt.hitCap) continue;
+    if (e.maxHit > hitMax(opt, st)) continue;
     const v = e.tokens * e.laps;
     if (!best || v > best.v) best = { P, e, v };
   }
@@ -430,11 +505,11 @@ function endgame(D, G, info, opt) {
     farm.push({ name: P.name, marksHr: e.marks * e.laps });
   }
   farm.sort((a, b) => b.marksHr - a.marksHr);
-  const markRate = farm[0]?.marksHr || 300;
+  const markRate = farm[0]?.marksHr || 300, seen = [];
   return {
     markRate, farm,
     prices: (need) => {
-      const y = lpDual(rows, need.map((v) => v / 1e4)) || need.map(() => 0);
+      const y = lpDual(rows, need.map((v) => v / 1e4), seen) || need.map(() => 0);
       return y.map((v) => v / 1e4);
     },
   };
@@ -442,17 +517,28 @@ function endgame(D, G, info, opt) {
 
 // ---- local search over a plan: [{path, untilL | untilTech}] ----
 // score = hours - w * marks / (post-99 marks per hour); w = 1 is the guide's rule, w ~ 0 is "fastest"
-function planScore(D, G, init, info, opt, end, plan, trace, w = 1) {
-  const r = runRoute(D, G, init, info, opt, { end, script: plan.map((x, ix) => ({ ...x, ix })), trace });
+// more: { at, from } goes on from part `at` of the plan (the parts before it are unchanged), { snaps } notes every part
+function planScore(D, G, init, info, opt, end, plan, trace, w = 1, more = {}) {
+  const r = runRoute(D, G, init, info, opt, { end, script: plan.map((x, ix) => ({ ...x, ix })).slice(more.at || 0), trace, from: more.from, snaps: more.snaps, lost: more.lost });
   return { r, f: r.done ? r.hours - (w * r.marks) / end.markRate : Infinity };
 }
 function optimizePlan(D, G, init, info, opt, end, seed, budgetMs = 15000, w = 1) {
   const t0 = Date.now();
   let plan = seed.map((x) => ({ ...x }));
   let trace = [];
-  let cur = planScore(D, G, init, info, opt, end, plan, trace, w);
+  let snaps = [];
+  let cur = planScore(D, G, init, info, opt, end, plan, trace, w, { snaps });
   const L0 = agLevel(init.xp);
-  const tryPlan = (p) => { const tr = []; const sc = planScore(D, G, init, info, opt, end, p, tr, w); if (sc.f < cur.f - 1e-6) { plan = p; cur = sc; trace = tr; return true; } return false; };
+  const tried = new Set(), was = [plan]; // was: every plan that was the best one for a while
+  // i = the first part that differs: what comes before it was already walked
+  const tryPlan = (p, i) => { const pk = p.map((x) => x.path + (x.untilL || "") + (x.untilTech || "")).join("|"); if (tried.has(pk)) return false; tried.add(pk);
+    let at = i; while (at > 0 && !snaps[at]) at--;
+    const from = snaps[at], tr = from ? trace.slice(0, at) : [], own = [];
+    const sc = planScore(D, G, init, info, opt, end, p, tr, w, { ...(from ? { at, from } : {}), lost: { w, f: cur.f } });
+    if (!(sc.f < cur.f - 1e-6)) return false;
+    planScore(D, G, init, info, opt, end, p, null, w, { snaps: own }); // the notes for the new plan
+    plan = p; cur = sc; trace = tr; snaps = own; was.push(p); return true;
+  };
   let improved = true, passes = 0;
   while (improved && Date.now() - t0 < budgetMs && passes++ < 6) {
     improved = false;
@@ -463,20 +549,20 @@ function optimizePlan(D, G, init, info, opt, end, seed, budgetMs = 15000, w = 1)
       // 1. different course for this segment
       const cands = D.paths.filter((P) => !P.course.tokens && !P.course.tickets && P.course.level <= startL && P.course.level >= startL - 30 && P.id !== seg.path && available(D, { L: startL }, info, P))
         .sort((a, b) => b.course.level - a.course.level || b.xp - a.xp).slice(0, 10);
-      for (const P of cands) if (tryPlan(plan.map((x, k) => (k === i ? { ...x, path: P.id } : x)))) { improved = true; break; }
+      for (const P of cands) if (tryPlan(plan.map((x, k) => (k === i ? { ...x, path: P.id } : x)), i)) { improved = true; break; }
       // 2. move where the segment ends
       if (plan[i].untilL) for (const d of [1, -1, 2, -2, 3, -3]) {
         const u = plan[i].untilL + d;
         const prev = plan.slice(0, i).reverse().find((x) => x.untilL)?.untilL || L0;
         const next = plan.slice(i + 1).find((x) => x.untilL)?.untilL || 100;
         if (u <= prev || u >= next || u > 99) continue;
-        if (tryPlan(plan.map((x, k) => (k === i ? { ...x, untilL: u } : x)))) { improved = true; break; }
+        if (tryPlan(plan.map((x, k) => (k === i ? { ...x, untilL: u } : x)), i)) { improved = true; break; }
       }
       // 3. drop the segment
-      if (plan.length > 1 && tryPlan(plan.filter((_, k) => k !== i))) { improved = true; i--; }
+      if (plan.length > 1 && tryPlan(plan.filter((_, k) => k !== i), i)) { improved = true; i--; }
     }
   }
-  return { plan, r: cur.r, f: cur.f, ms: Date.now() - t0, passes };
+  return { plan, was, r: cur.r, f: cur.f, ms: Date.now() - t0, passes };
 }
 const GUIDE = {
   start: [["Climb 1 Simple", 10], ["Climb 3 Advanced", 25], ["Evade 1 Simple", 30], ["Jump 2 Advanced", 40], ["Evade 2 Simple", 45], ["Jump 3 Advanced", 55], ["Balance 1 Simple", 60], ["Evade 3 Advanced", 65], ["Jump 4 Advanced", 70], ["Rappell 1 Simple", 75], ["Balance 2 Advanced", 80], ["Evade 4 Advanced", 83], ["Climb 6 Advanced", 85]],
@@ -491,13 +577,63 @@ function stepsToPlan(steps) {
 }
 
 // ---- entry point ----
-const SAFE_SLACK = 1.25; // safe courses first while they take at most this much longer than the fast route
+const SAFE_SLACK = 1.05; // how much longer the route may get by starting today, on safe courses, instead of waiting for Hitpoints
 function agilityPlan(O, components, opts = {}) {
   const { D, G, init, info, now0, bank, stewOn } = setup(O, components);
 
   const budget = opts.budgetMs ?? 12000;
-  // scenarios: {Light only, buy Swift} x {fastest, most marks value}; Mullet Stew re-simulates the same plan
+  // scenarios: {Light only, buy Swift} x {fastest, most marks value}; Mullet Stew replays every plan the search kept along the way
   const scen = [], guide = {};
+  // Careful (opts.safeHit = the biggest hit auto-eat covers today): no route may hold a course that can kill you at the
+  // Hitpoints you have when you run it. opts.laterHits = what auto-eat covers once the plan's fights are done, then at
+  // Hitpoints 99: the first one a whole route fits under is used (none: the routes are as quick as they can be, and the
+  // page warns). `cap` is settled on the first route (the Plan's) and the others follow it
+  const now = opts.safeHit, laters = [...new Set([...(opts.laterHits || []), Infinity])].filter((x) => x >= now).sort((a, b) => a - b);
+  const counted = now != null ? { counted: { now, later: laters.filter((x) => x < Infinity) } } : {}; // the biggest hits the routes are planned with (test/agility-safety.js)
+  let cap = null;
+  const deadly = (r, hit) => r.steps.some((x) => !x.buy && x.maxHit > hit);
+  const pool = []; // the plans the safe searches kept: good starting points for the next one
+  // the quickest of some plans under these rules, as they are
+  const quickest = (opt, end, plans, w) => {
+    let b = null;
+    for (const p of plans) { const x = planScore(D, G, init, info, opt, end, p, null, w, b ? { lost: { w, f: b.f } } : {}); if (x.r.done && (!b || x.f < b.f)) b = { ...x, plan: p }; }
+    return b;
+  };
+  const search = (opt, end, seeds, w) => {
+    const all = seeds.map((p) => optimizePlan(D, G, init, info, opt, end, p, budget, w)), o = all.reduce((x, y) => (y.f < x.f ? y : x));
+    const was = all.flatMap((x) => x.was); pool.push(...was);
+    return { ...o, was };
+  };
+  const careful = (opt, end, free, kind, w) => {
+    if (now == null || (!cap && !deadly(free.r, now))) return { opt, o: free };
+    if (!cap) {
+      let wait = null; // everything after the wait for Hitpoints
+      const tries = laters.flatMap((later, i) => [{ now, to: 0, later }, ...laters.slice(i + 1).map((e) => ({ now, to: later <= now ? 99 : 0, later, end: e }))]);
+      for (const t of tries) {
+        const later = t.end || t.later; cap = t;
+        wait = deadly(free.r, later) ? search({ ...opt, cap }, end, [free.plan, guidePlan(D, kind)], w) : free;
+        if (wait.r.done) break;
+      }
+      pool.push(...wait.was);
+      // how far to go today: further and further, while the whole route stays within SAFE_SLACK
+      if (!deadly(wait.r, now)) cap = { ...cap, to: 100 };
+      else if (cap.to) return { opt: { ...opt, cap }, o: wait }; // safe all the way to 99 already
+      else {
+        let best = wait;
+        for (const up of [1, 2, 4, 6, 9, 13, 18, 24]) {
+          const L = now0.L + up; if (L > 99) break;
+          const o3 = { ...opt, cap: { ...cap, to: L } }, seed = quickest(o3, end, [...new Set([...pool, ...free.was])], w);
+          const o = seed && search(o3, end, [seed.plan], w);
+          if (!o?.r.done || o.r.hours > SAFE_SLACK * wait.r.hours) break;
+          cap = o3.cap; best = o;
+        }
+        return { opt: { ...opt, cap }, o: best };
+      }
+    }
+    const o2 = { ...opt, cap }, best = quickest(o2, end, [...new Set([...pool, ...free.was])], w);
+    if (!best) { const keep = cap; cap = null; try { return careful(opt, end, free, kind, w); } finally { cap = keep; } } // this one needs its own
+    return { opt: o2, o: search(o2, end, [best.plan], w) };
+  };
   for (const swift of [false, true]) {
     const kind = swift ? "swift" : "light";
     let opt = {};
@@ -516,54 +652,23 @@ function agilityPlan(O, components, opts = {}) {
       }
     }
     const g0 = planScore(D, G, init, info, opt, end, guidePlan(D, kind)).r;
-    guide[kind] = { hours: g0.hours, marks: g0.marks, hp: g0.hp };
+    guide[kind] = { hours: g0.hours, marks: g0.marks, hp: g0.hp, maxHit: Math.max(0, ...g0.steps.map((x) => x.maxHit || 0)) };
     for (const [goal, w] of [["fast", 0.02], ["marks", 1]]) {
-      const o = optimizePlan(D, G, init, info, opt, end, guidePlan(D, kind), budget, w);
+      const c = careful(opt, end, optimizePlan(D, G, init, info, opt, end, guidePlan(D, kind), budget, w), kind, w), o = c.o;
       for (const stew of [false, true]) {
-        const r = stew ? planScore(D, G, init, info, { ...opt, stew }, endgame(D, G, info, { ...opt, stew }), o.plan).r : o.r;
-        scen.push({ key: kind + "-" + goal + (stew ? "-stew" : ""), swift, goal, stew, swiftAt: opt.swiftAt, ...r });
+        // with stew another of the search's good plans can be the best one
+        const endS = stew && endgame(D, G, info, { ...opt, stew });
+        const r = !stew ? o.r : c.opt.cap ? (quickest({ ...c.opt, stew }, endS, [...new Set([...o.was, ...pool])], w) || o).r
+          : o.was.map((p) => planScore(D, G, init, info, { ...opt, stew }, endS, p, null, w)).reduce((a, b) => (b.f <= a.f ? b : a)).r;
+        // nothing in the rest needs more Hitpoints after all: one route, no wait
+        const early = r.steps.filter((x) => x.safeNow), split = early.length && r.steps.some((x) => !x.buy && !x.safeNow && x.maxHit > now);
+        if (!split) for (const x of early) delete x.safeNow;
+        if (opts.onFirst && scen.length === 1) opts.onFirst({ ...report(D, G, init, info, now0, bank, stewOn, scen.map((x) => ({ ...x, steps: x.steps.map(copyStep), ranks: x.ranks.map((k) => ({ ...k })) }))), guide: { ...guide }, ...counted }); // the Plan's route: the rest follows
+        scen.push({ key: kind + "-" + goal + (stew ? "-stew" : ""), swift, goal, stew, swiftAt: opt.swiftAt, ...(split ? { safeTo: cap.to, safeHours: early.reduce((a, x) => a + x.hours, 0) } : {}), ...r });
       }
     }
   }
-  // Careful, with Hitpoints still low (opts.safeHit = the biggest hit auto-eat covers today): courses whose failed
-  // obstacles can't hit harder than that come first, as far as they take at most a quarter longer than the fast route over
-  // the same levels; from there the fast route takes over (its risky steps then wait for Hitpoints in the Plan)
-  const fast = scen.find((x) => x.key === "light-fast");
-  if (opts.safeHit != null && fast && fast.steps.some((x) => !x.buy && x.maxHit > opts.safeHit)) {
-    const end = endgame(D, G, info, {}), cap = { hitCap: opts.safeHit };
-    const xpAt = (L) => XP_T[Math.min(99, Math.max(1, L))];
-    // hours the fast route takes from today to level L (part of a step by its XP)
-    const fastTo = (L) => {
-      let h = 0;
-      for (const x of fast.steps) {
-        if (x.buy || !(x.hours > 0)) continue;
-        if (x.endLevel <= L) { h += x.hours; continue; }
-        if (x.startLevel < L) h += x.hours * (xpAt(L) - xpAt(x.startLevel)) / Math.max(1, xpAt(x.endLevel) - xpAt(x.startLevel));
-        break;
-      }
-      return h;
-    };
-    const safe = runRoute(D, G, init, info, cap, { end, improve: true, k: 3 });
-    // the cut is tested at every level, also inside a step (one step can run many levels: 66 to 80 once missed it by
-    // a quarter of an hour at its end, though most of the way was well inside)
-    let cutL = null, h = 0;
-    for (const x of safe.steps) {
-      if (!x.buy && x.hours > 0) for (let L = Math.max(x.startLevel + 1, now0.L + 1); L <= x.endLevel; L++) {
-        const hL = h + x.hours * (xpAt(L) - xpAt(x.startLevel)) / Math.max(1, xpAt(x.endLevel) - xpAt(x.startLevel));
-        if (hL <= SAFE_SLACK * fastTo(L) + 1e-9) cutL = L;
-      }
-      h += x.hours;
-    }
-    if (cutL) {
-      const A = runRoute(D, G, init, info, cap, { end, improve: true, k: 3, stopL: cutL, keepState: true });
-      const o = optimizePlan(D, G, A.state, info, {}, end, guidePlan(D, "light"), Math.round(budget / 2), 0.02);
-      const B = o.r;
-      scen.push({ key: "light-safe", swift: false, goal: "fast", stew: false, safeTo: A.final.L, safeHours: A.hours,
-        hours: A.hours + B.hours, marks: A.marks + B.marks, hp: A.hp + B.hp, gp: A.gp + B.gp, stews: 0, done: B.done, final: B.final,
-        steps: [...A.steps.map((x) => ({ ...x, safeNow: true })), ...B.steps], ranks: [...A.ranks, ...B.ranks.map((k) => ({ ...k, hours: k.hours + A.hours }))] });
-    }
-  }
-  const out = report(D, G, init, info, now0, bank, stewOn, scen);
+  const out = { ...report(D, G, init, info, now0, bank, stewOn, scen), ...counted };
   out.guide = guide;
   return out;
 }

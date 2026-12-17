@@ -33,7 +33,22 @@ const xpOf = (g, base) => (base + g("Experience", "FlatXPGained")) * (1 + g("Exp
 const valueOf = (O, items) => Object.entries(items || {}).reduce((a, [i, q]) => a + q * price(O, i), 0);
 
 // shared shell: rows from rate(r, extra) + a rerate hook + a lifetime sanity check
-function build(skill, O, recipes, rowOf, rate, opts = {}) {
+// opts.same: the rate doesn't depend on the level, so each recipe is worked out once per set of bonuses (opts.same = BON)
+const RATES = new WeakMap();
+const sameList = (a, b) => { if (a.length !== b.length) return false; for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false; return true; };
+function rateOnce(BON, skill, rate) {
+  const mine = RATES.get(BON) || RATES.set(BON, new Map()).get(BON), sets = mine.get(skill) || mine.set(skill, []).get(skill);
+  let cur = null;
+  return (r, extra) => {
+    if (!cur || !sameList(cur.ex, extra)) {
+      const at = sets.findIndex((x) => sameList(x.ex, extra));
+      cur = at >= 0 ? sets.splice(at, 1)[0] : { ex: extra.slice(), got: new Map() }; sets.unshift(cur); if (sets.length > 4) sets.pop();
+    }
+    let v = cur.got.get(r); if (!v) cur.got.set(r, v = rate(r, extra)); return v;
+  };
+}
+function build(skill, O, recipes, rowOf, rate0, opts = {}) {
+  const rate = opts.same ? rateOnce(opts.same, skill, rate0) : rate0;
   const rows = recipes.map((r) => { const s = rowOf(r); const x = rate(r, []); return { ...s, ...x, base: false }; });
   const costHr = (x) => (x.perHr / (x.successRate || 1)) * (x.inputs || []).reduce((a, i) => a + i.Quantity * price(O, i.Item), 0);
   const m = {
@@ -83,7 +98,7 @@ function artisan(O, comp, skill, level, BON) {
     id: r.Id, name: r.DisplayName, level: levelReq(r, skill), otherReqs: others(r, skill), unlocked: unlockedFor(r, skill, level, countMap.get(r.Id) > 0, BON),
     count: countMap.get(r.Id), baseMs: r.BaseInterval * Math.max(1, r.Steps || 1), baseXp: r.BaseExperience, inputsRaw: r.Ingredients?.Items || [],
     category: r.Category, subcategory: r.Subcategory, goalCategories: r.GoalCategories || [],
-  }), rate, { level, needsMaterials: true, timeMs: st[`MelvorBase:${skill}TotalTimeSpent`], countOf: (r) => countMap.get(r.Id) });
+  }), rate, { level, needsMaterials: true, timeMs: st[`MelvorBase:${skill}TotalTimeSpent`], countOf: (r) => countMap.get(r.Id), same: BON });
   const b = BON.bag(skill);
   m.calibration = `from your gear: ${pc(b.SkipStepChance)} skip a step, ${pc(b.PreservationChance)} keep materials, ${pc(b.DoublingChance)} double items, ${pc(-(b.PercentInterval || 0))} faster steps, ×${(1 + (b.PercentXPGained || 0)).toFixed(2)} XP (skill-wide; some bonuses only apply to certain recipes)`;
   m.note = "Time per item is steps × step time, minus skipped steps. Materials are shown after your keep-materials chance." + lifeNote(m);
@@ -160,7 +175,7 @@ function herblore(O, comp, level, BON) {
   const m = build("Herblore", O, O.HerbloreRecipe.filter(questPick), (r) => ({
     id: r.Id, name: r.DisplayName, level: levelReq(r, "Herblore"), otherReqs: others(r, "Herblore"), unlocked: unlockedFor(r, "Herblore", level, countOf(r) > 0, BON),
     count: countOf(r), baseXp: r.BaseExperience, inputsRaw: r.Ingredients?.Items || [], potionGroup: r.PotionGroup, potency: r.Potency, category: r.Category,
-  }), rate, { level, needsMaterials: true });
+  }), rate, { level, needsMaterials: true, same: BON });
   const b = BON.bag("Herblore");
   m.calibration = `from your gear: ${pc(b.PreservationChance)} keep ingredients, ${pc(b.DoublingChance)} double potions, ×${(1 + (b.PercentXPGained || 0)).toFixed(2)} XP (catalysts and upgrades may only apply to some potion types)`;
   m.note = "Each brew is prepare, heat and stir once, then bottle 10 times; time, ingredients and XP here are per bottle.";
@@ -193,7 +208,7 @@ function firemaking(O, comp, level, BON) {
   const m = build("Firemaking", O, recipesF, (r) => ({
     id: r.Id, name: r.DisplayName, level: levelReq(r, "Firemaking"), otherReqs: others(r, "Firemaking"), unlocked: unlockedFor(r, "Firemaking", level, countOf(r) > 0, BON),
     count: countOf(r), baseMs: r.BaseInterval, baseXp: r.BaseExperience, inputsRaw: r.Ingredients?.Items || [],
-  }), rate, { level, needsMaterials: true, timeMs: st["MelvorBase:FiremakingTotalTimeSpent"], countOf });
+  }), rate, { level, needsMaterials: true, timeMs: st["MelvorBase:FiremakingTotalTimeSpent"], countOf, same: BON });
   const b = BON.bag("Firemaking");
   m.calibration = `from your gear: ${pc(-(b.PercentInterval || 0))} faster burns, ${pc(b.PreservationChance)} keep logs, ${pc(b.DoublingChance)} double ash/charcoal, ×${(1 + (b.PercentXPGained || 0)).toFixed(2)} XP`;
   m.note = "A lit bonfire adds its own bonuses while it burns; those aren't included because they depend on the bonfire timer." + lifeNote(m);
@@ -451,6 +466,15 @@ function thieving(O, comp, level, BON, components) {
 // re-tries the trap or adds the animal's min steps back). Products and XP are × a size roll averaging 0.9 + journal
 // level/100.
 const JOURNAL_CAP = 25;
+// size roll m = mean of two uniforms on [0.5 + L/100, 1.3 + L/100]; amount = max(1, floor(q)), more on a rare one or a doubling
+const CATCH = new Map();
+function catchSize(Q, L, rare, dbl) {
+  const k = Q + "|" + L + "|" + rare + "|" + dbl; if (CATCH.has(k)) return CATCH.get(k);
+  let e = 0, n = 0; const lo = 0.5 + L / 100;
+  for (let i = 0; i < 24; i++) for (let j = 0; j < 24; j++) { const m = ((lo + 0.8 * (i + 0.5) / 24) + (lo + 0.8 * (j + 0.5) / 24)) / 2; const q = Math.max(1, Q * m);
+    e += (1 - dbl) * ((1 - rare) * Math.max(1, Math.floor(q)) + rare * Math.max(1, Math.floor(q * 2))) + dbl * ((1 - rare) * Math.max(1, Math.floor(q * 2)) + rare * Math.max(1, Math.floor(q * 4))); n++; }
+  if (CATCH.size > 20000) CATCH.clear(); CATCH.set(k, [e, n]); return CATCH.get(k);
+}
 function hunting(O, comp, level, BON, all) {
   const M = require("./mechanics");
   // trapless hunting: some animals, once you have the Hunting and Strength levels (or Agility techniques) it asks for
@@ -512,10 +536,7 @@ function hunting(O, comp, level, BON, all) {
     const items = {};
     for (const x of a.Products || []) {
       const Q = Math.max(1, Math.trunc((x.Quantity + H("FlatProductQuantity")) * (1 + H("PercentProductQuantity"))));
-      // size roll m = mean of two uniforms on [0.5 + L/100, 1.3 + L/100]; amount = max(1, floor(q))
-      let e = 0, n = 0; const lo = 0.5 + L / 100;
-      for (let i = 0; i < 24; i++) for (let j = 0; j < 24; j++) { const m = ((lo + 0.8 * (i + 0.5) / 24) + (lo + 0.8 * (j + 0.5) / 24)) / 2; const q = Math.max(1, Q * m);
-        e += (1 - dbl) * ((1 - rare) * Math.max(1, Math.floor(q)) + rare * Math.max(1, Math.floor(q * 2))) + dbl * ((1 - rare) * Math.max(1, Math.floor(q * 2)) + rare * Math.max(1, Math.floor(q * 4))); n++; }
+      const [e, n] = catchSize(Q, L, rare, dbl);
       items[x.Item] = (items[x.Item] || 0) + clamp(x.Chance ?? 1) * e / n;
     }
     const perHr = 3600e3 / cycleMs; // catches per hour

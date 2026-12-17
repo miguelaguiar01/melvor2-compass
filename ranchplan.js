@@ -76,12 +76,13 @@ function wholeOf(list) {
   return sum / 400;
 }
 
+const BY = new WeakMap(); // lists by id, once per game data
 function ranchPlan({ O, components, BON, levelOf, bank = {}, models = [], extra = [], extraSources = {} }) {
   const comp = components["MelvorBase:Ranching"];
   if (!comp) return null;
   const level = levelOf(comp.Experience || 0);
   const R = parseRanch(comp.Passive?._raw);
-  const by = (list) => Object.fromEntries((list || []).map((x) => [x.Id, x]));
+  const by = (list) => (list ? BY.get(list) || BY.set(list, Object.fromEntries(list.map((x) => [x.Id, x]))).get(list) : {});
   const A = by(O.RanchingAnimal), V = by(O.RanchingAnimalVariant), E = by(O.RanchingEnclosure), U = by(O.RanchingEnclosureUpgrade), LAND = by(O.RanchingLand), ITEM = by(O.Item);
   const have = (id) => bank["MelvorBase:" + short(id)] || 0;
   const P = (id) => price(O, "MelvorBase:" + short(id));

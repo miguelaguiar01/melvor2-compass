@@ -131,7 +131,40 @@ function bonusApplies(b, type, name, q) {
   for (const k of ["CombatStyle", "AttackStance", "CombatLevel", "CombatStat", "DamageType", "Element", "Effect"]) if (L[k] && short(L[k]) !== short(q[k])) return false;
   return true;
 }
-const sumBonus = (bonuses, type, name, q) => (bonuses || []).reduce((a, b) => a + (bonusApplies(b, type, name, q) ? b.value : 0), 0);
+// Each list of bonuses is sorted by name once (a list is never changed after it's first asked; a longer one is sorted again),
+// and what a bonus asks for is read once. Matches are added in the list's own order, so the sum is the same to the last bit.
+const CTX_NEED = ["CombatStyle", "AttackStance", "CombatLevel", "CombatStat", "DamageType", "Element", "Effect"];
+const ASKS = new WeakMap(), BY_NAME = new WeakMap();
+function asksOf(b) {
+  let a = ASKS.get(b);
+  if (!a) {
+    const L = b.ctx || {}, need = [];
+    for (const k of CTX_NEED) if (L[k]) need.push(k, short(L[k]));
+    ASKS.set(b, (a = { type: short(b.type), never: !!L.Component && short(L.Component.Entity) !== "Combat", comp: L.Component ? L.Component.Component : undefined, anyComp: !L.Component, need }));
+  }
+  return a;
+}
+function byName(bonuses) {
+  let x = BY_NAME.get(bonuses);
+  if (!x || x.n !== bonuses.length) {
+    const m = new Map();
+    for (const b of bonuses) { const l = m.get(b.name); if (l) l.push(b); else m.set(b.name, [b]); }
+    BY_NAME.set(bonuses, (x = { n: bonuses.length, m }));
+  }
+  return x.m;
+}
+function sumBonus(bonuses, type, name, q) {
+  if (!bonuses || !bonuses.length) return 0;
+  const l = byName(bonuses).get(name); if (!l) return 0;
+  let s = 0;
+  next: for (let i = 0; i < l.length; i++) {
+    const b = l[i], a = asksOf(b);
+    if (a.type !== type || a.never || (!a.anyComp && a.comp !== q.Component)) continue;
+    for (let j = 0; j < a.need.length; j += 2) { const v = q[a.need[j]]; if (v !== a.need[j + 1] && short(v) !== a.need[j + 1]) continue next; }
+    s += b.value;
+  }
+  return s;
+}
 function flattenBonuses(obj, source) {
   const out = [];
   const walk = (o) => {
@@ -173,6 +206,9 @@ function collectCombatBonuses(O, BON, opts = {}) {
     if (e) all.push(...flattenBonuses(e.Bonuses, "element " + e.Id));
   }
   for (const b of opts.extra || []) all.push(b);
+  return sortBonuses(all, BON, opts);
+}
+function sortBonuses(all, BON, opts = {}) {
   const keep = [], skipped = [];
   for (const b of all) {
     if (!(opts.types || ["Character", "Target", "CombatAction", "CombatFood", "Experience", "CombatEffect", "CombatLoot"]).includes(b.type)) continue;
@@ -190,13 +226,14 @@ function collectCombatBonuses(O, BON, opts = {}) {
 //   (equipment Stats / Enemy.Stats.Stats; SpellMaxHit from the selected spell for magic), powerRatings
 //   {DamageType: v}, protectionRatings {DamageType: v}, areaDarkness, bonuses (list from collectCombatBonuses) }
 // Implements CharacterStats..ctor's node graph.
+const STAT_DEF = new WeakMap();
 function buildCharacter(O, spec) {
   const B = spec.bonuses || [];
   const style = (O.CombatStyle || []).find((s) => s.Id === short(spec.style));
   const stance = (O.AttackStance || []).find((s) => s.Id === short(spec.stance));
   const q = { Component: spec.component, CombatStyle: style?.Id, AttackStance: stance?.Id, Element: spec.element };
   const sb = (type, name, extra = {}) => sumBonus(B, type, name, { ...q, ...extra });
-  const statDef = Object.fromEntries((O.CombatStat || []).map((s) => [s.Id, s]));
+  let statDef = STAT_DEF.get(O); if (!statDef) STAT_DEF.set(O, (statDef = Object.fromEntries((O.CombatStat || []).map((s) => [s.Id, s]))));
   // ModifiedCombatStatTotals (every combat stat, incl. ones only bonuses touch)
   const stats = {};
   for (const id of new Set([...Object.keys(statDef), ...Object.keys(spec.stats || {}).map(short)])) {
@@ -288,14 +325,13 @@ const meanOf = (dist) => { let m = 0; for (const [k, p] of dist) m += k * p; ret
 const KM = new Map();
 function killModel(att, def, perHit = null) {
   const ts = targetStats(att, def);
-  const key = perHit ? null : [ts.immune ? 1 : 0, ts.hitChance, ts.resistance, ts.percentDamageTaken, def.maxHp, def.armour, def.negationChance, att.minHit, att.maxHit, att.critChance, att.critMultiplier, att.percentDamageDealt].join("|");
+  const key = perHit && !perHit.key ? null : [perHit ? perHit.key : "", ts.immune ? 1 : 0, ts.hitChance, ts.resistance, ts.percentDamageTaken, def.maxHp, def.armour, def.negationChance, att.minHit, att.maxHit, att.critChance, att.critMultiplier, att.percentDamageDealt].join("|");
   const hit = key && KM.get(key);
   if (hit) return { ...hit, msPerKill: hit.attacksPerKill * att.interval, wardIgnored: def.maxWard > 0 };
   const p = ts.immune ? 0 : ts.hitChance, H = def.maxHp;
-  const dIntact = hitDamageDistribution(att, def, ts, { armourBroken: false });
+  const dIntact = def.armour > 0 ? hitDamageDistribution(att, def, ts, { armourBroken: false }) : null;
   const dBroken = hitDamageDistribution(att, def, ts, { armourBroken: true });
   const armourOn = def.armour > 0;
-  const g = perHit || (() => 0);
   // E[h] = (1 + sum_{k>0} q_k * E'[h-k]) / (1 - q_0);  G[h] = sum_{k>0} q_k * (g(min(k,h)) + G'[h-k]) / (1 - q_0)
   // q_k = p * P(final = k), q_0 = miss + negated; E' / G' = broken-armour tables once a hit breaks the armour
   // F = E[N^2]: N_h = 1 + N', so F[h](1 - q0) = 1 + 2(sum q_k E'[h-k] + q0 E[h]) + sum q_k F'[h-k]
@@ -303,15 +339,36 @@ function killModel(att, def, perHit = null) {
     const E = new Float64Array(H + 1), G = new Float64Array(H + 1), F = new Float64Array(H + 1);
     let q0 = 1 - p; for (const [k, pr] of dist) if (k <= 0) q0 += p * pr;
     // flat arrays, not Maps: this is the hot loop
-    const ks = [], qs = [], tabs = [];
-    for (const [k, pr] of dist) if (k > 0) { ks.push(k); qs.push(p * pr); const n = next ? next(k) : null; tabs.push(n || null); }
-    const nk = ks.length, useG = !!perHit;
+    let nk = 0; for (const k of dist.keys()) if (k > 0) nk++;
+    const ks = new Int32Array(nk), qs = new Float64Array(nk), tabs = new Array(nk).fill(null), useG = !!perHit;
+    { let i = 0; for (const [k, pr] of dist) if (k > 0) { ks[i] = k; qs[i] = p * pr; tabs[i++] = (next ? next(k) : null) || null; } }
+    if (!useG) { // no reward per hit: the same sums without it
+      const d = 1 - q0, dead = q0 >= 1;
+      // which table each hit goes on with: this one, or the broken-armour one
+      const brk = new Uint8Array(nk); let B = null; for (let i = 0; i < nk; i++) if (tabs[i]) { brk[i] = 1; B = tabs[i]; }
+      const BE = B ? B.E : E, BF = B ? B.F : F;
+      let top = 0; for (let i = 0; i < nk; i++) if (ks[i] > top) top = ks[i];
+      for (let h = 1; h <= H; h++) {
+        let s = 1, se = 0, sf = 0;
+        if (h > top && !B) for (let i = 0; i < nk; i++) { const j = h - ks[i], q = qs[i], x = q * E[j]; s += x; se += x; sf += q * F[j]; }
+        else for (let i = 0; i < nk; i++) {
+          const j = h - ks[i]; if (j <= 0) continue;
+          const q = qs[i];
+          if (brk[i]) { const x = q * BE[j]; s += x; se += x; sf += q * BF[j]; }
+          else { const x = q * E[j]; s += x; se += x; sf += q * F[j]; }
+        }
+        if (dead) { E[h] = F[h] = G[h] = Infinity; continue; }
+        const e = s / d; E[h] = e; F[h] = (1 + 2 * (se + q0 * e) + sf) / d;
+      }
+      return { E, G, F };
+    }
+    const gt = new Float64Array(H + 1); for (let h = 1; h <= H; h++) gt[h] = perHit(h); // the reward for each amount of HP
     for (let h = 1; h <= H; h++) {
       let s = 1, t = 0, se = 0, sf = 0;
       for (let i = 0; i < nk; i++) {
         const k = ks[i], q = qs[i];
-        if (useG) t += q * g(k < h ? k : h);
-        if (h > k) { const n = tabs[i], j = h - k; const e = (n ? n.E : E)[j]; s += q * e; se += q * e; sf += q * (n ? n.F : F)[j]; if (useG) t += q * (n ? n.G : G)[j]; }
+        t += q * gt[k < h ? k : h];
+        if (h > k) { const n = tabs[i], j = h - k, x = q * (n ? n.E : E)[j]; s += x; se += x; sf += q * (n ? n.F : F)[j]; t += q * (n ? n.G : G)[j]; }
       }
       E[h] = q0 >= 1 ? Infinity : s / (1 - q0); G[h] = q0 >= 1 ? Infinity : t / (1 - q0);
       F[h] = q0 >= 1 ? Infinity : (1 + 2 * (se + q0 * E[h]) + sf) / (1 - q0);
@@ -420,9 +477,12 @@ function playerSpec(O, components, opts = {}) {
   };
 }
 // Enemy stance is rolled from Enemy.Stances by weight at each spawn (EnemyComponent.Spawn)
+const STYLE_OF = new WeakMap();
 function enemyStyleOf(O, enemy, stanceId) {
   const st = stanceId || short((enemy.Stances || [])[0]?.Stance);
-  return short((O.AttackStance || []).find((s) => s.Id === st)?.CombatStyle);
+  let m = STYLE_OF.get(O); if (!m) STYLE_OF.set(O, (m = new Map()));
+  let v = m.get(st); if (v === undefined) m.set(st, (v = short((O.AttackStance || []).find((s) => s.Id === st)?.CombatStyle)));
+  return v;
 }
 // Enemy spec: Enemy.Levels / Enemy.Stats; playerBonuses whose context Component is "Enemy" (e.g. Penance
 // -20 enemy Armour) apply to it too.
@@ -498,7 +558,7 @@ module.exports = {
   strengthBonusMaxHit, damageBonusMaxHit, maxHit, minHit, attackInterval, maxHitpoints,
   powerRating, protectionRating, resistance, critChance, critMultiplier, modifyAttackDamage, spawnInterval,
   modifyXp, stanceXpPerDamage, killXpBase, prayerXpPerHit, slayerXpPerKill,
-  bonusApplies, sumBonus, flattenBonuses, collectCombatBonuses,
+  bonusApplies, sumBonus, flattenBonuses, collectCombatBonuses, sortBonuses,
   buildCharacter, targetStats, hitDamageDistribution, killModel, incomingDamage, swingsPerKill,
   equippedCombatItems, playerStanceFromSave, activePrayersFromSave, sumItemStats, playerSpec, enemySpec, enemyStyleOf, xpModsFromBonuses, fightEstimate,
 };

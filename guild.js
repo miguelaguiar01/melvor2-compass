@@ -809,8 +809,7 @@ function guildModel(O, components, models, combat, skills, levelOf, XP_TABLE, op
           }
         } else if (type === "PetUnlocked") {
           // ActivePet.ReadFrom: the pet's save record starts with its IsUnlocked byte ("0000" = not found)
-          const raw = components[D.Component?.Entity]?.Pets?.[D.Pet]?._raw;
-          done = typeof raw === "string" && raw.length >= 2 && raw.slice(0, 2) !== "00"; have = done ? 1 : 0; need = 1;
+          done = M.petFound(components[D.Component?.Entity]?.Pets?.[D.Pet]); have = done ? 1 : 0; need = 1;
           what = "Find the pet " + (byId(O, "Pet").get(D.Pet)?.DisplayName || short(D.Pet));
           rate = { why: "pets are random drops" };
         }

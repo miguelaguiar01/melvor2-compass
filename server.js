@@ -41,7 +41,7 @@ const LIVE_WINDOW_MS = 15 * 60 * 1000;
 const CHECKS = path.join(dataDir(), "checks.json");
 // ---- versions: the planner's own (with its changelog), the game's, and the save format the decoder knows
 const APP = (() => { let changelog = []; try { changelog = JSON.parse(fs.readFileSync(path.join(__dirname, "changelog.json"), "utf8")); } catch {} return { version: require("./package.json").version, changelog }; })();
-const KNOWN_SAVE_VERSION = 33; // melvor-save.js was reverse-engineered on this save format
+const KNOWN_SAVE_VERSION = 34, OLDEST_SAVE_VERSION = 33; // the save formats melvor-save.js knows (34 = game 0.11.9: only the pet records got longer)
 const SHAPE = path.join(dataDir(), "cache", "save-shape.json"); // the save's parts (components) when first seen
 let shape = null; try { shape = JSON.parse(fs.readFileSync(SHAPE, "utf8")); } catch {}
 let saveFormat = null;
@@ -49,7 +49,7 @@ function checkSaveFormat(parsed) {
   const names = Object.keys(parsed.components || {}).sort();
   if (!shape) { shape = { version: parsed.version, components: names }; try { fs.mkdirSync(path.dirname(SHAPE), { recursive: true }); fs.writeFileSync(SHAPE, JSON.stringify(shape)); } catch {} }
   const newParts = names.filter((n) => !shape.components.includes(n)).map((n) => n.replace(/^MelvorBase:/, ""));
-  saveFormat = { version: parsed.version, known: KNOWN_SAVE_VERSION, ok: parsed.version === KNOWN_SAVE_VERSION, newParts };
+  saveFormat = { version: parsed.version, known: KNOWN_SAVE_VERSION, ok: parsed.version >= OLDEST_SAVE_VERSION && parsed.version <= KNOWN_SAVE_VERSION, newParts };
 }
 let gameInfo = null;
 let dataWarning = null; // set when the game's data couldn't be read and the last good copy is in use (gamedata.js _stale)

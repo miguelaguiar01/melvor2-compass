@@ -1270,3 +1270,22 @@ test("a chest's bigger tasks wait for its key instead of using up hours of lockp
   const R = routePlan({ ...env, bestGpHr: 50000, only: "Thieving", noFast: true }).routes.Thieving, seen = R.segments.flatMap((s) => s.tasks).filter((t) => /^Locked .* Chest$/.test(t.how || ""));
   assert.ok(seen.length > 3); for (const t of seen) assert.ok((t.mats || []).filter((m) => m.item === "Lockpick").reduce((a, m) => a + m.h, 0) <= 1.01, t.what + ": " + JSON.stringify(t.mats));
 });
+
+// ---- game 0.11.9 (save format 34) ----
+
+test("pets: only the unlock byte says you've found one, in old and new saves", async () => {
+  const { petFound } = require(path.join(ROOT, "mechanics"));
+  const info = (xp, t, age) => { const b = Buffer.alloc(26); b[0] = 1; b.writeDoubleLE(xp, 1); b[9] = 1; b.writeDoubleLE(t, 10); b.writeBigInt64LE(BigInt(age), 18); return b.toString("hex"); };
+  assert.equal(petFound({ _raw: "0000" }), false); assert.equal(petFound({ _raw: "0100" }), true); // 0.11.8: unlocked, has a goal
+  assert.equal(petFound({ _raw: "000000" }), false); assert.equal(petFound({ _raw: "0100" + info(13034431, 5e5, 9e6) }), true);
+  assert.equal(petFound({ _raw: "0001" + "00".repeat(8) + "00" }), false); // a goal on its way isn't a pet
+  assert.equal(petFound(undefined), false);
+  // and its bonus counts from then on
+  const { game, c } = await ctxOf(), bon = (raw) => { const d = structuredClone(c), id = Object.keys(d["MelvorBase:Woodcutting"].Pets)[0]; d["MelvorBase:Woodcutting"].Pets[id] = { _raw: raw }; return JSON.stringify(require(path.join(ROOT, "planenv")).routeEnv(game, { components: d, xpTable: XPT }).base.models.find((m) => m.skill === "Woodcutting").rows); };
+  assert.equal(bon("000000"), bon("0001000000")); assert.notEqual(bon("000000"), bon("0100" + info(1, 1, 1)));
+});
+
+test("recipes show the item's own picture", async () => {
+  const { O } = await ctxOf(), item = new Map(O.Item.map((i) => [i.Id, i.Icon]));
+  for (const k of ["HerbloreRecipe", "CookingRecipe"]) for (const r of O[k]) if (item.get(r.Id)) assert.equal(r.Icon, item.get(r.Id), r.Id);
+});

@@ -520,7 +520,7 @@ function upgradePlan({ O, components, BON, models, extras, levelOf, gpBoard, bes
         const row = bySkill[skill].rows.find((r) => r.name === v.bestAfter);
         // one potion per trigger, unless a toolbelt preservation bonus saves it (game: ActiveToolbeltSlot.EquippedConsumesOnActivatedHandler)
         const keep = Math.min(1, BON.chance("MelvorBase:Toolbelt", "PreservationChance", { skill, Item: it.Id }) || 0);
-        const perHr = Math.max(0, ...(T.ConsumesOn || []).map((c) => eventsHr(c.Type, row) || 0)) * (1 - keep);
+        const perHr = Math.max(0, ...(T.ConsumesOn || []).map((c) => (eventsHr(c.Type, row) || 0) * (c.Data?.Chance ?? 1))) * (1 - keep);
         if (!(perHr > 0)) continue;
         const perBottle = (hr.items || {})["MelvorBase:" + it.Id] || 0;
         if (!(perBottle > 0)) continue;

@@ -227,7 +227,7 @@ async function parseSave(path) {
     r.p += size;
   }
   seen = new Map();
-  return { header: headerInfo(b, start), who: whoOf(b), version: b.readInt32LE(0), components: comps }; // version: the save format (this decoder knows 33)
+  return { header: headerInfo(b, start), who: whoOf(b), version: b.readInt32LE(0), components: comps }; // version: the save format (this decoder knows 33 and 34)
 }
 
 module.exports = { parseSave, loadRaw, wornFirst };

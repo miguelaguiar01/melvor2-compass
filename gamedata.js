@@ -181,6 +181,9 @@ function withCategoryLocks(g) {
   // the data but nowhere in the game (Bone Arrows in Beastcrafting)
   const offered = new Set(Object.values(g.EntityConfig || {}).flatMap((e) => [...(e?.Recipes || []), ...(e?.GrainMillRecipes || [])]).map((r) => short(r?.Id || r)));
   for (const k of Object.keys(O)) if (/Recipe$/.test(k) && Array.isArray(O[k]) && O[k].some((r) => offered.has(r?.Id))) O[k] = O[k].filter((r) => !r?.Id || offered.has(r.Id));
+  // some recipes point to a picture that isn't in the game (Illness Cure I since 0.11.9, Mullet Stew): show the item's own
+  const pic = new Map((O.Item || []).filter((i) => i.Icon).map((i) => [i.Id, i.Icon]));
+  for (const k of ["HerbloreRecipe", "CookingRecipe"]) for (const r of O[k] || []) if (pic.has(r.Id)) r.Icon = pic.get(r.Id);
   const key = (q) => q.Type === "MelvorBase:Level" ? "L|" + q.Data?.Component?.Entity : q.Type + "|" + JSON.stringify(q.Data);
   for (const k of Object.keys(O)) {
     if (!Array.isArray(O[k]) || !/Recipe$|PotionGroup$|Animal$/.test(k)) continue;

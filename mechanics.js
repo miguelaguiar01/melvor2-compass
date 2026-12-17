@@ -18,6 +18,8 @@ const STAT_REQ = {
   EnemyStatistic: ["Enemy", "Enemy", (n, v, stat) => (/TasksCompleted$/.test(stat) ? `finish ${v === 1 ? "a" : v} ${n} Slayer task${v > 1 ? "s" : ""}` : `kill ${v} ${n}`)],
   HuntingAnimalSpecies: ["Species", "HuntingAnimalSpecies", (n, v) => `trap ${v === 1 ? "a" : v} ${n}`],
 };
+// a pet's save record starts with its IsUnlocked byte (ActivePet.WriteTo)
+const petFound = (v) => typeof v?._raw === "string" && v._raw.length >= 2 && v._raw.slice(0, 2) !== "00";
 function statReq(O, q, statOf, components) {
   const t = short(q.Type), D = q.Data || {}, nameOf = (list, id) => { const x = (O[list] || []).find((y) => y.Id === short(id)); return x?.DisplayName?.Singular || x?.DisplayName || short(id).replace(/([a-z])([A-Z])/g, "$1 $2"); };
   if (t === "QuestComplete") {
@@ -154,8 +156,9 @@ function bonusEngine(O, components, astro, opts = {}) {
       const slots = c?.[key]; if (!slots || typeof slots !== "object") continue;
       for (const v of Object.values(slots)) if (v?._raw) for (const id of idsIn(v._raw)) equipped.add(short(id));
     }
-    // each skill lists its pet; any non-zero state byte means you've found it
-    for (const [id, v] of Object.entries(c?.Pets || {})) if (v?._raw && /[1-9a-f]/i.test(v._raw)) pets.add(short(id));
+    // each skill lists its pet: the record starts with its IsUnlocked byte (ActivePet.WriteTo). What follows is not the pet's
+    // state: a goal on its way and, since 0.11.9, your XP, training time and age when you found it
+    for (const [id, v] of Object.entries(c?.Pets || {})) if (petFound(v)) pets.add(short(id));
   }
   // the fishing bait you have picked works while at least one is left (FishingBaitComponent.AddBaitModifiers). Only for today's
   // rates (opts.bait): a plan of many hours would run out of it
@@ -267,4 +270,4 @@ function bonusEngine(O, components, astro, opts = {}) {
   };
 }
 
-module.exports = { statReq, techniqueXp, journalXp, levelFrom, astrologyState, journal, bonusEngine, reqStatus, collectBonuses, skillLevel };
+module.exports = { petFound, statReq, techniqueXp, journalXp, levelFrom, astrologyState, journal, bonusEngine, reqStatus, collectBonuses, skillLevel };

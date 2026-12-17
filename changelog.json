@@ -1,5 +1,15 @@
 [
   {
+    "version": "0.3.10",
+    "date": "2026-12-17",
+    "title": "Ready for game update 0.11.9",
+    "changes": [
+      "The app reads the new save format, so \"Your save looks different\" no longer shows after the update.",
+      "Settings has a Restart now button when a new version is ready.",
+      "Potions and dishes with a missing picture, like Illness Cure and Mullet Stew, show the right one."
+    ]
+  },
+  {
     "version": "0.3.9",
     "date": "2026-12-17",
     "title": "Quicker Prayer and food for stealing",

@@ -1,7 +1,7 @@
 // Turns /api/state into something comparable run to run, and lists the differences between two of them.
 
 // fields that change every run by nature (clock times, timings, thread counts, cache keys)
-const DROP_KEYS = new Set(["at", "updatedAt", "saveWrittenAt", "gameDataAt", "perf", "computeMs", "ms", "threads", "key", "cached", "computing", "lastMs",
+const DROP_KEYS = new Set(["at", "updatedAt", "saveWrittenAt", "saveSeenAt", "gameDataAt", "perf", "computeMs", "ms", "threads", "key", "cached", "computing", "lastMs",
   "simStats", // how many fight simulations ran: depends on how the work was split across threads, not on the plan
 ]);
 // top-level parts that depend on the moment, not on the save: XP history, rate checks, app/game version, errors

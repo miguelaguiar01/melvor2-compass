@@ -1289,3 +1289,13 @@ test("recipes show the item's own picture", async () => {
   const { O } = await ctxOf(), item = new Map(O.Item.map((i) => [i.Id, i.Icon]));
   for (const k of ["HerbloreRecipe", "CookingRecipe"]) for (const r of O[k]) if (item.get(r.Id)) assert.equal(r.Icon, item.get(r.Id), r.Id);
 });
+
+test("Live counts from when a new save is seen, so a PC clock that drifted doesn't make it look old", () => {
+  const { saveSeen } = require(path.join(ROOT, "session"));
+  const a = { p: "x/save_a.sav", m: 1000e3 }, now = 1030e3; // the game's stamp is 30 s behind this PC's clock
+  let s = saveSeen(null, a, now); assert.equal(s.at, 1000e3, "seen at start-up: its own stamp (the game may be closed)");
+  s = saveSeen(s, { ...a, m: 1010e3 }, 1041e3); assert.equal(s.at, 1041e3, "a new save: when it was seen");
+  assert.equal(saveSeen(s, { ...a, m: 1010e3 }, 1050e3), s, "the same save stays as it was");
+  assert.equal(saveSeen(s, { p: "x/save_b.sav", m: 900e3 }, 1060e3).at, 900e3, "another character's save: its own stamp");
+  assert.equal(saveSeen(null, { ...a, m: 2000e3 }, now).at, now, "never in the future");
+});

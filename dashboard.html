@@ -3640,7 +3640,7 @@ function updatingHtml() {
 const PLAN_NAMES = { master: "plan order", routes: "skill routes", combatPlan: "combat plan", agility: "Agility course" };
 function problemHtml() {
   const out = [], P = S?.problem, first = (x) => esc(String(x || "unknown").split("\n")[0]);
-  if (P) out.push(P.where === "save" ? `Your latest save couldn't be read (${first(P.msg)}). The page shows what was read ${dur(Date.now() - (S.saveWrittenAt || P.at))} ago and tries again every few seconds.`
+  if (P) out.push(P.where === "save" ? `Your latest save couldn't be read (${first(P.msg)}). The page shows what was read ${dur(Date.now() - (S.saveSeenAt || S.saveWrittenAt || P.at))} ago and tries again every few seconds.`
     : P.where === "bank" ? `Part of your bank couldn't be read (${first(P.msg)}), so some items may count as missing.`
     : P.where === "game update" ? `The game was updated but its new data couldn't be loaded (${first(P.msg)}). The app keeps using the old data.`
     : `Part of the page couldn't be updated (${esc(P.where)}: ${first(P.msg)}). It tries again with your next save.`);
@@ -5081,7 +5081,7 @@ document.addEventListener("change", (e) => {
 function setStatus() {
   const el = document.getElementById("status");
   if (!S) return;
-  const age = Date.now() - S.saveWrittenAt, stale = age > 60000;
+  const age = Date.now() - (S.saveSeenAt ?? S.saveWrittenAt), stale = age > 60000;
   el.innerHTML = `<span class="dot ${stale ? "stale" : ""}"></span><span class="txt">${stale ? "Not saving" : "Live · " + Math.max(0, Math.round(age / 1000)) + "s"}</span>`;
   el.title = stale ? "The game hasn't written a save for " + dur(age) + " (closed or paused?)" : "Live: save read " + Math.max(0, Math.round(age / 1000)) + "s ago. The game writes it every 10 seconds.";
 }

@@ -114,4 +114,12 @@ function expectedRate(run, now) {
   return ms > 0 ? sum / ms : now;
 }
 
-module.exports = { expectedRate, track, gained, goldFlow, watch, goldCheck, dropSpread };
+// when the app first saw this copy of the save, by this PC's clock. The game stamps a save with its own time, so a PC clock
+// that drifted made a save written 1 s ago look 30 s old. A save seen first at start-up (or another character's) keeps its
+// stamp: the game may have been closed for hours.
+function saveSeen(prev, save, now) {
+  if (prev && prev.p === save.p && prev.m === save.m) return prev;
+  return { p: save.p, m: save.m, at: prev && prev.p === save.p ? now : Math.min(now, save.m) };
+}
+
+module.exports = { saveSeen, expectedRate, track, gained, goldFlow, watch, goldCheck, dropSpread };

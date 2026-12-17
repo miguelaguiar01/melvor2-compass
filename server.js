@@ -16,7 +16,7 @@ const { extraModels, bankItems, stockItems, opensOf } = require("./skills2");
 const { autoEatShare, eatHeal, killRisk, rowRisk, safeHpLevel } = require("./danger");
 const { combatUse, slayerFor, prayerFor, makingHours } = require("./supply");
 const { questModel } = require("./quests");
-const { track: trackSession, gained, watch, goldCheck, dropSpread, expectedRate } = require("./session");
+const { saveSeen, track: trackSession, gained, watch, goldCheck, dropSpread, expectedRate } = require("./session");
 
 let PORT = Number(process.env.PORT) || 8765; // moves up by one while another program holds it (see the end of this file)
 const { saveRoot, dataDir, steamBuild } = require("./locate");
@@ -571,7 +571,7 @@ function gpBoard(models, extras, combat, BON) {
   }
   return out.sort((a, b) => b.net - a.net); // the page shows the top 40; goldRate() reads the whole list
 }
-let lastMtime = 0;
+let lastMtime = 0, seen = null; // seen: when this save was first noticed (session.js saveSeen)
 
 // ---- prediction check: the action you're on, its predicted XP/hr vs what the save shows over an unbroken stretch ----
 const CHECK_MIN_MS = 5 * 60e3;
@@ -675,7 +675,9 @@ function watchdog() {
 async function refresh() {
   checkGameUpdate(); watchdog();
   const save = findSave();
-  if (!save || save.m === lastMtime) return;
+  if (!save) return;
+  seen = saveSeen(seen, save, Date.now());
+  if (save.m === lastMtime) return;
   const perf = {}, pt0 = Date.now(); let pt = pt0; const mark = (k) => { const n = Date.now(); perf[k] = n - pt; pt = n; }; // where a refresh spends its time (state.perf)
   let parsed; const charId = path.basename(save.p, ".sav");
   // one failed read is normal (the game was mid-write: retry next tick); three in a row means something is wrong
@@ -857,7 +859,7 @@ async function refresh() {
   const hist = [...buckets.entries()].sort((a, b) => a[0] - b[0]).map(([t, sn]) => ({ t, xp: sn.xp }));
   state = {
     history: hist,
-    status: "ok", char: charId, updatedAt: now, saveWrittenAt: save.m, perf: (mark("ranch+rest"), { ...perf, total: Date.now() - pt0 }),
+    status: "ok", char: charId, updatedAt: now, saveWrittenAt: save.m, saveSeenAt: seen.at, perf: (mark("ranch+rest"), { ...perf, total: Date.now() - pt0 }),
     activity, gains,
     playtimeMs: cs["MelvorBase:TotalPlaytime"], trainingMs: cs["MelvorBase:TotalTrainingTime"], idleMs: cs["MelvorBase:TotalNothingTime"],
     skills, xpTable: XP_TABLE,

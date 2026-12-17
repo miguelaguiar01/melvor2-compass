@@ -76,6 +76,15 @@ const toggles = `(async () => {
     await click('.tg[data-set="alerts.on"]');
     said.length = 0; say("rank", "y"); if (said.length) bad.push("alerts off, but one showed");
   } finally { toast = real; }
+  // a new version can be had from Settings too, also after Later on the card (it once said "restart to update" with no button)
+  const up0 = S.app.update, seen0 = store.get("updSeen", null);
+  try {
+    store.set("updSeen", "ready9.9.9"); S.app.update = { state: "ready", version: "9.9.9" }; await show("#/settings");
+    const b = document.querySelector('#view .srow button[onclick*="installUpdate"]');
+    if (!b || !b.offsetWidth) bad.push("an update is ready, but Settings has no Restart now button");
+    S.app.update = { state: "available", version: "9.9.9", url: "https://github.com/x" }; await show("#/settings");
+    if (!document.querySelector('#view .srow a[href="https://github.com/x"]')) bad.push("an update is out, but Settings has no Download link");
+  } finally { S.app.update = up0; store.set("updSeen", seen0); await show("#/settings"); }
   // what was changed is back to how it started
   const S2 = await fetch("/api/settings").then((r) => r.json());
   const L = S2.settings.look, A = S2.settings.alerts;

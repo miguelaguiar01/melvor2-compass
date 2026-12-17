@@ -3653,19 +3653,25 @@ function problemHtml() {
 // new versions (main.js asks GitHub; nothing else is sent)
 function updTxt() {
   const u = S?.app?.update;
-  if (!u) return "Asks GitHub for a new version every few hours. Nothing else is sent.";
+  if (!u || ((u.state === "ready" || u.state === "available") && u.version)) return "Asks GitHub for a new version every few hours. Nothing else is sent."; // a version that's there has its own row (updRow)
   if (u.state === "checking") return "Checking…";
   if (u.state === "none") return "You have the latest version";
   if (u.state === "downloading") return `Downloading ${u.version || "a new version"}${u.pct ? ` (${u.pct}%)` : ""}`;
-  if (u.state === "ready") return `${u.version} is ready: restart to update`;
-  if (u.state === "available") return `${u.version} is out`;
   return "Couldn't check: " + (u.msg || "no answer");
+}
+// the button that gets it: on the card and in Settings (where it stays after Later)
+const updBtn = () => `<button type="button" class="btn sm primary" onclick="doAct('installUpdate', ['Restarting to update', ''])">Restart now</button>`;
+function updRow(row) {
+  const u = S?.app?.update; if (!u?.version) return "";
+  if (u.state === "ready") return row(`Version ${u.version} is ready`, "Or it updates the next time you close the app", updBtn());
+  if (u.state === "available") return row(`Version ${u.version} is out`, "", `<a class="btn sm primary" href="${esc(u.url)}" target="_blank" rel="noopener">Download</a>`);
+  return "";
 }
 function updNews() {
   const u = S?.app?.update;
   if (!u || !u.version || (u.state !== "ready" && u.state !== "available") || store.get("updSeen", null) === u.state + u.version) return "";
   const later = `<button class="btn sm" onclick="newsSeen('updSeen', ${esc(JSON.stringify(u.state + u.version))})">Later</button>`;
-  if (u.state === "ready") return note("good", `<div class="news-h"><b>Melvor Compass ${esc(u.version)} is ready</b><span><button class="btn sm primary" onclick="doAct('installUpdate', ['Restarting to update', ''])">Restart now</button> ${later}</span></div><div class="tiny">Or it updates the next time you close the app.</div>`);
+  if (u.state === "ready") return note("good", `<div class="news-h"><b>Melvor Compass ${esc(u.version)} is ready</b><span>${updBtn()} ${later}</span></div><div class="tiny">Or it updates the next time you close the app.</div>`);
   return note("info", `<div class="news-h"><b>Melvor Compass ${esc(u.version)} is out</b>${later}</div><div class="tiny"><a href="${esc(u.url)}" target="_blank" rel="noopener">Download it from GitHub ›</a></div>`);
 }
 function newsHtml() {
@@ -3758,8 +3764,9 @@ function viewSettings() {
     row("Start with Windows", "", tg("app.startWithWindows", C.app.startWithWindows, "Start with Windows")),
     row("Keep running when closed", "Sits in the taskbar tray for alerts and quick switching", tg("app.keepRunning", C.app.keepRunning, "Keep running when closed")),
     row("Use less CPU", "One thread only: plans take longer, the PC stays quicker", tg("app.lessCpu", C.app.lessCpu, "Use less CPU")),
+    updRow(row),
     row("Check for updates", esc(updTxt()), tg("app.autoUpdate", C.app.autoUpdate, "Check for updates")),
-  ], `<div class="sbtns"><button type="button" class="btn" onclick="doAct('checkUpdate', ['Checking for a new version', ''])">Check now</button><button type="button" class="btn" onclick="doAct('clearPlans', ['Saved plans cleared', 'The app is working everything out again.'])">Clear saved plans</button><button type="button" class="btn" onclick="doAct('rereadGame', ['Reading the game data again', 'This takes a minute. The plan updates after.'])">Read game data again</button><button type="button" class="btn" onclick="doAct('openData')">Open data folder</button></div><div class="sfoot"><span class="tiny">Version ${esc(S.app?.version || "")}</span><span><a class="more" href="#/report">Report a problem ›</a> · <a class="more" href="#/about">About ›</a></span></div>`);
+  ], `<div class="sbtns">${S.app?.update?.state === "ready" ? "" : `<button type="button" class="btn" onclick="doAct('checkUpdate', ['Checking for a new version', ''])">Check now</button>`}<button type="button" class="btn" onclick="doAct('clearPlans', ['Saved plans cleared', 'The app is working everything out again.'])">Clear saved plans</button><button type="button" class="btn" onclick="doAct('rereadGame', ['Reading the game data again', 'This takes a minute. The plan updates after.'])">Read game data again</button><button type="button" class="btn" onclick="doAct('openData')">Open data folder</button></div><div class="sfoot"><span class="tiny">Version ${esc(S.app?.version || "")}</span><span><a class="more" href="#/report">Report a problem ›</a> · <a class="more" href="#/about">About ›</a></span></div>`);
   return ph("Settings", "Saved on this PC. Changes apply at once.") + `<div class="sec">${chars}</div><div class="sgrid"><div class="scol">${look}${plan}</div><div class="scol">${alerts}${time}${app}</div></div>`;
 }
 // ---------- Report a problem (#/report): a GitHub issue filled in with the app's details ----------

@@ -422,4 +422,13 @@ function farmPlan({ O, components, BON, levelOf, bank, models = [] }) {
   };
 }
 
-module.exports = { farmPlan, parsePlots, ownedPlotsIn, plotCare, careBonuses };
+// the Grain Mill's XP while it runs (it grinds next to anything else; one Mill farm plot keeps it going): null when it's off
+function millOf(O, comp, BON) {
+  try {
+    const b = Buffer.from(comp?.GrainMill?._raw || "", "hex"); if (b.length < 15 || !b[0] || !b[14]) return null;
+    const id = short(readStr(b, 15)[0]), r = (O.GrainMillRecipe || []).find((x) => x.Id === id); if (!r || !ownedPlotsIn(O, comp)["MelvorBase:MillFarm"]) return null;
+    const S = statsFor(BON, "Farming", { Recipe: "MelvorBase:" + r.Id }, []), ms = Math.floor((300000 + S("GrainMill", "FlatInterval")) * (1 + S("GrainMill", "PercentInterval")));
+    return { name: r.DisplayName, xpHr: (r.BaseExperience * (1 + S("Experience", "PercentXPGained")) * 3600000) / ms };
+  } catch { return null; }
+}
+module.exports = { farmPlan, parsePlots, ownedPlotsIn, plotCare, careBonuses, millOf };

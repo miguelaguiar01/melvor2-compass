@@ -30,6 +30,9 @@ const unlockedFor = (r, skill, level, done, BON) => {
   return st.every((x) => x === true) || done;
 };
 const xpOf = (g, base) => (base + g("Experience", "FlatXPGained")) * (1 + g("Experience", "PercentXPGained"));
+// A doubling gives two at once, so it doesn't make the first one come sooner. `items` counts it (the long-run average); for the
+// next n of something the wait is this many times longer (n = 1: 1 + chance; many: 1). Drops needed for n: n/(1+d) + d(1-(-d)^n)/(1+d)^2
+const firstN = (d, n) => (d > 0 && n >= 1 ? 1 + (d * (1 - Math.pow(-d, Math.ceil(n)))) / ((1 + d) * Math.ceil(n)) : 1);
 const valueOf = (O, items) => Object.entries(items || {}).reduce((a, [i, q]) => a + q * price(O, i), 0);
 
 // shared shell: rows from rate(r, extra) + a rerate hook + a lifetime sanity check
@@ -73,7 +76,9 @@ const lifeNote = () => "";
 function skipTicks(n, p) { const E = [0, 1]; for (let k = 2; k <= n; k++) E[k] = 1 + p * E[k - 2] + (1 - p) * E[k - 1]; return E[n]; }
 function artisan(O, comp, skill, level, BON) {
   const st = stats(comp), gained = st[`MelvorBase:${skill}ItemGained`] || {};
-  const recipes = O.ArtisanRecipe.filter((r) => levelReq(r, skill) != null && questPick(r));
+  // rune packs ask for a guild rank and no level: the rank's own skill is theirs
+  const ofRank = (r) => (r.Requirements || []).some((q) => short(q.Type) === "MasteryGuildRank" && short(q.Data?.Component?.Entity) === skill) && !(r.Requirements || []).some((q) => short(q.Type) === "Level");
+  const recipes = O.ArtisanRecipe.filter((r) => (levelReq(r, skill) != null || ofRank(r)) && questPick(r));
   const seen = new Set(), countMap = new Map();
   for (const r of recipes) { const p = (r.Products || [])[0]; const first = p && !seen.has(p.Item); if (p) seen.add(p.Item); countMap.set(r.Id, first ? (gained[p.Item] || 0) / p.Quantity : 0); }
   const rate = (r, extra) => {
@@ -92,10 +97,10 @@ function artisan(O, comp, skill, level, BON) {
     }
     const inputs = (r.Ingredients?.Items || []).map((i) => ({ Item: i.Item, Quantity: Math.max(1, Math.trunc(i.Quantity * (1 + ing))) * (1 - pres), keep: pres }));
     const perHr = 3600e3 / msPer;
-    return { msPer, perHr, xpPerHr: perHr * xpOf(g, r.BaseExperience), items, inputs, gpPerHr: perHr * valueOf(O, items), steps };
+    return { msPer, perHr, dbl, xpPerHr: perHr * xpOf(g, r.BaseExperience), items, inputs, gpPerHr: perHr * valueOf(O, items), steps };
   };
   const m = build(skill, O, recipes, (r) => ({
-    id: r.Id, name: r.DisplayName, level: levelReq(r, skill), otherReqs: others(r, skill), unlocked: unlockedFor(r, skill, level, countMap.get(r.Id) > 0, BON),
+    id: r.Id, name: r.DisplayName, level: levelReq(r, skill) ?? 1, otherReqs: others(r, skill), unlocked: unlockedFor(r, skill, level, countMap.get(r.Id) > 0, BON),
     count: countMap.get(r.Id), baseMs: r.BaseInterval * Math.max(1, r.Steps || 1), baseXp: r.BaseExperience, inputsRaw: r.Ingredients?.Items || [],
     category: r.Category, subcategory: r.Subcategory, goalCategories: r.GoalCategories || [],
   }), rate, { level, needsMaterials: true, timeMs: st[`MelvorBase:${skill}TotalTimeSpent`], countOf: (r) => countMap.get(r.Id), same: BON });
@@ -183,6 +188,21 @@ function herblore(O, comp, level, BON) {
 }
 
 // ---- Firemaking ----
+// what burning one log (or core) gives in prayer points: FiremakingActionStats.ModifyCurrencyReward = max(1, (long)(quantity x
+// (1 + PercentCurrencyReward) + FlatCurrencyReward)), doubled on a doubling (AddRecipeRewards). A preserved one is burned again.
+function burnPoints(O, BON) {
+  const out = new Map();
+  for (const r of O.FiremakingRecipe || []) {
+    const q = r.CurrencyReward, ing = r.Ingredients?.Items || [];
+    if (short(q?.Currency) !== "PrayerPoints" || ing.length !== 1 || !questPick(r)) continue;
+    const ctx = { Category: r.Category, Subcategory: r.Subcategory, Recipe: r.Id }, g = statsFor(BON, "Firemaking", ctx), F = (n) => g("FiremakingAction", n), c = statsFor(BON, "Firemaking", { ...ctx, Currency: q.Currency });
+    const ms = Math.max(1, Math.floor((r.BaseInterval + F("FlatInterval")) * (1 + F("PercentInterval")))), again = 1 / Math.max(0.05, 1 - clamp(F("PreservationChance")));
+    const pts = Math.max(1, Math.floor(q.Quantity * (1 + c("FiremakingAction", "PercentCurrencyReward")) + c("FiremakingAction", "FlatCurrencyReward"))) * (1 + clamp(F("DoublingChance")));
+    const needs = Object.fromEntries((r.Requirements || []).filter((x) => short(x.Type) === "Level").map((x) => [short(x.Data.Component.Entity), x.Data.Level]));
+    out.set(short(ing[0].Item), { id: ing[0].Item, name: r.DisplayName, pts: (pts * again) / ing[0].Quantity, h: ((ms / 3600e3) * again) / ing[0].Quantity, needs, other: (r.Requirements || []).some((x) => short(x.Type) !== "Level" && lockState(x, BON) !== true) });
+  }
+  return out;
+}
 // interval floor((B + flat) × (1 + %)); ash/charcoal each roll clamp(Chance + flat + Chance × increased) for
 // Quantity + flat, ×2 on doubling; one preservation roll per log; XP per log.
 function firemaking(O, comp, level, BON) {
@@ -211,7 +231,7 @@ function firemaking(O, comp, level, BON) {
   }), rate, { level, needsMaterials: true, timeMs: st["MelvorBase:FiremakingTotalTimeSpent"], countOf, same: BON });
   const b = BON.bag("Firemaking");
   m.calibration = `from your gear: ${pc(-(b.PercentInterval || 0))} faster burns, ${pc(b.PreservationChance)} keep logs, ${pc(b.DoublingChance)} double ash/charcoal, ×${(1 + (b.PercentXPGained || 0)).toFixed(2)} XP`;
-  m.note = "A lit bonfire adds its own bonuses while it burns; those aren't included because they depend on the bonfire timer." + lifeNote(m);
+  m.note = lifeNote(m).trim(); // bonfires: not in the game yet (the shop only shows them at Firemaking 121)
   return m;
 }
 
@@ -364,13 +384,45 @@ function astrology(O, comp, level, BON) {
   return m;
 }
 
-module.exports = { artisan, cooking, herblore, firemaking, woodcutting, fishing, astrology, build, xpOf, clamp, others, unlockedFor, valueOf, skipTicks };
+module.exports = { burnPoints, firstN, artisan, cooking, herblore, firemaking, woodcutting, fishing, astrology, build, xpOf, clamp, others, unlockedFor, valueOf, skipTicks };
 
 // ---- Thieving ----
 // attempt every floor((B + flat) × (1 + %)); success = min(1, (100 + stealth) / (100 + perception)) with
 // stealth = floor((level + flat) × (1 + %)), perception = floor((Perception + flat) × (1 + %)); a fail stuns you for
 // floor((2000 + flat) × (1 + %)) unless avoided; each success rolls gold, common and rare loot and advances a stage
 // (2 on a skip-stage roll); XP and the completion table only when all stages are done.
+// The food a Thieving plan eats: the fish that gives the most healing for its hours (your selected one unless another is a quarter
+// better), and every sushi you can cook by then, for its stealth. `h` = hours to catch and cook one at today's rates, only used to
+// choose: the plan times the real thing. Food grown in plots is left out.
+const FOODS = new WeakMap();
+function thievingFoods(O, BON, components) {
+  const M = require("./mechanics"), D = require("./danger"), lv = (s) => M.skillLevel(components?.["MelvorBase:" + s]?.Experience || 0), cook = lv("Cooking"), fish = lv("Fishing"), raw = components?.["MelvorBase:Thieving"]?.Food?._raw, key = [cook, fish, raw].join("|");
+  const had = FOODS.get(BON); if (had?.key === key) return had.out;
+  const item = new Map((O.Item || []).map((x) => ["MelvorBase:" + x.Id, x])), plots = new Set([...(O.FarmingRecipe || []), ...(O.RanchingAnimal || []), ...(O.RanchingAnimalVariant || [])].flatMap((r) => [r.Product, ...(r.Products || [])].map((p) => p?.Item)));
+  const eff = Math.max(0.01, 1 + D.autoEatEff(O, BON)), b = raw ? Buffer.from(raw, "hex") : null, sel = b && b[0] === 1 ? b.toString("latin1", 2, 2 + b[1]) : null;
+  const of = (id, h) => { const it = item.get(id), F = it?.Capabilities?.["MelvorBase:Food"]; return F?.BaseHealing > 0 ? { id, name: it.DisplayName?.Singular || it.DisplayName, heal: Math.max(1, Math.trunc(F.BaseHealing * eff)), h, add: {}, bonus: false } : null; };
+  const rowsOf = (m) => m.rows.filter((r) => r.unlocked && r.perHr > 0), raws = new Map(), cooks = new Map();
+  for (const r of rowsOf(fishing(O, components["MelvorBase:Fishing"], fish, BON))) for (const [i, q] of Object.entries(r.items || {})) if (q > 0) raws.set(i, Math.min(raws.get(i) ?? Infinity, 1 / (r.perHr * q)));
+  for (const [i, L] of require("./skills2").opensOf(O)) for (const c of L) if (raws.has(c.id)) raws.set(i, Math.min(raws.get(i) ?? Infinity, raws.get(c.id) / c.qty)); // Seaweed: from the clumps you fish up
+  for (const r of rowsOf(cooking(O, components["MelvorBase:Cooking"], cook, BON))) cooks.set(r.id, r);
+  const makes = new Map((O.CookingRecipe || []).filter(questPick).map((r) => [r.Products?.[0]?.Item, r]));
+  // hours for one: cooking it, what it's made of (grain for the base comes from plots and chests: not your time)
+  const hoursOf = (id, d = 0) => { if (raws.has(id)) return raws.get(id); const c = makes.get(id), r = c && cooks.get(c.Id); if (!r || !(r.items?.[id] > 0) || d > 3) return 0; const per = r.perHr * r.items[id], att = r.perHr / (r.successRate || 1); return 1 / per + (r.inputs || []).reduce((a, i) => a + (att * i.Quantity / per) * hoursOf(i.Item, d + 1), 0); };
+  const out = []; let plain = null, mine = null;
+  for (const r of O.CookingRecipe || []) {
+    const id = r.Products?.[0]?.Item, F = item.get(id)?.Capabilities?.["MelvorBase:Food"], ing = (r.Ingredients?.Items || []).map((i) => i.Item);
+    if (!F || !cooks.has(r.Id) || ing.some((i) => plots.has(i))) continue;
+    if (!F.Bonuses) { const x = ing.length === 1 && raws.has(ing[0]) ? of(id, hoursOf(id)) : null; if (x && id === sel) mine = x; if (x && (!plain || x.h / x.heal < plain.h / plain.heal)) plain = x; continue; }
+    if (F.Bonuses.Component?.Entity !== "MelvorBase:Thieving") continue;
+    const x = of(id, hoursOf(id)); if (!x) continue;
+    for (const y of M.collectBonuses(F.Bonuses.Modifiers)) if (short(y.type) === "ThievingAction" && !y.condition) x.add[y.name] = (x.add[y.name] || 0) + y.value;
+    if (Object.keys(x.add).length) { x.bonus = true; out.push(x); }
+  }
+  if (mine && mine.h / mine.heal <= 1.25 * (plain.h / plain.heal)) plain = mine;
+  out.sort((a, b) => a.h - b.h); // the easiest sushi wins when a better one adds nothing
+  if (plain) out.unshift(plain);
+  FOODS.set(BON, { key, out }); return out;
+}
 function thieving(O, comp, level, BON, components) {
   const M = require("./mechanics");
   const st = stats(comp), succ = st["MelvorBase:ThievingSuccessfulAction"] || {}, fail = st["MelvorBase:ThievingFailedAction"] || {};
@@ -421,8 +473,25 @@ function thieving(O, comp, level, BON, components) {
     }
     return out;
   };
+  // a plan counts the food a target makes you eat and picks the one that leaves the most XP after catching and cooking it
+  const foods = BON.live ? [] : thievingFoods(O, BON, components);
   const rate = (r, extra) => {
-    const g = statsFor(BON, "Thieving", { Category: r.Category, Recipe: r.Id, RecipeType: r.RecipeType }, [...localBonuses(r), ...takenOff(r), ...extra]), T = (n) => g("ThievingAction", n);
+    const g = statsFor(BON, "Thieving", { Category: r.Category, Recipe: r.Id, RecipeType: r.RecipeType }, [...localBonuses(r), ...takenOff(r), ...extra]);
+    if (!foods.length) return rateWith(r, g, null);
+    let best = null;
+    for (const f of foods) {
+      const x = pace(r, g, f.bonus ? f.add : null), att = x.perHr / (x.s || 1), eaten = x.hpPerHr / f.heal, net = x.xpPerHr / (1 + eaten * f.h);
+      if (!best || net > best.net * 1.01) best = { f, net, att, eaten };
+    }
+    best.x = rateWith(r, g, best.f.bonus ? best.f.add : null);
+    if (!best.f.bonus && !(best.eaten > 0)) return best.x;
+    // one has to stay in your bank for its bonus, even when you never need to eat
+    const perHr = Math.max(best.eaten, best.f.bonus ? 0.2 : 0);
+    return { ...best.x, food: { id: best.f.id, name: best.f.name, heal: best.f.heal, perHr: best.eaten, bonus: best.f.bonus }, inputs: [...(best.x.inputs || []), { Item: best.f.id, Quantity: perHr / best.att, food: true }] };
+  };
+  // how fast a target goes and how much it hurts; what it gives is worked out after that (rateWith), for the food that won only
+  const pace = (r, g, plus) => {
+    const T = (n) => g("ThievingAction", n) + (plus?.[n] || 0);
     const I = Math.max(1, Math.floor((r.BaseInterval + T("FlatInterval")) * (1 + T("PercentInterval"))));
     const stealth = Math.max(0, Math.floor((level + T("FlatStealth")) * (1 + T("PercentStealth"))));
     const perc = Math.max(0, Math.floor(((r.Perception || 0) + T("FlatPerception")) * (1 + T("PercentPerception"))));
@@ -430,6 +499,12 @@ function thieving(O, comp, level, BON, components) {
     const stun = Math.max(0, Math.floor((2000 + T("FlatStunInterval")) * (1 + T("PercentStunInterval"))));
     const msPer = I + (1 - s) * (1 - clamp(T("StunAvoidanceChance"))) * stun; // per attempt
     const stages = skipTicks(Math.max(1, (r.Stages || 1) + Math.trunc(T("FlatStages"))), clamp(T("SkipStageChance")));
+    const attHr = 3600e3 / msPer, perHr = attHr * s; // successes per hour
+    const hitsHr = attHr * (1 - s) * (1 - clamp(T("DamageAvoidanceChance"))); // each fail hits for 1 to Damage unless avoided
+    return { msPer, perHr, s, stealth, perc, stages, xpPerHr: (perHr / stages) * xpOf(g, r.BaseExperience), hitsHr, hpPerHr: hitsHr * ((1 + (r.Damage || 1)) / 2) };
+  };
+  const rateWith = (r, g, plus) => {
+    const T = (n) => g("ThievingAction", n) + (plus?.[n] || 0), { msPer, perHr, s, stealth, perc, stages, xpPerHr, hitsHr, hpPerHr } = pace(r, g, plus);
     const F = T("FlatFortune") + (s < 1 ? T("FlatFortuneUnderSuccess") : 0), dbl = clamp(T("DoublingChance"));
     const items = {};
     const add = (o, k = 1) => { for (const [i, q] of Object.entries(o)) items[i] = (items[i] || 0) + q * k; };
@@ -442,9 +517,7 @@ function thieving(O, comp, level, BON, components) {
       const hi = Math.max(lo, Math.floor((r.CurrencyReward.MaxQuantity + T("FlatCurrencyReward")) * (1 + T("PercentCurrencyReward"))));
       gold = clamp((r.BaseCurrencyLootChance || 0) * (1 + T("PercentCurrencyLootChance"))) * (lo + hi) / 2;
     }
-    const attHr = 3600e3 / msPer, perHr = attHr * s; // successes per hour
-    const hitsHr = attHr * (1 - s) * (1 - clamp(T("DamageAvoidanceChance"))); // each fail hits for 1 to Damage unless avoided
-    return { msPer, perHr, inputs: picks(r), successRate: s, stealth, perception: perc, stages, xpPerHr: (perHr / stages) * xpOf(g, r.BaseExperience), items, gold, gpPerHr: perHr * (valueOf(O, items) + gold), maxHit: r.Damage || 1, hitsHr, hpPerHr: hitsHr * ((1 + (r.Damage || 1)) / 2) };
+    return { msPer, perHr, dbl, food: null, inputs: picks(r), successRate: s, stealth, perception: perc, stages, xpPerHr, items, gold, gpPerHr: perHr * (valueOf(O, items) + gold), maxHit: r.Damage || 1, hitsHr, hpPerHr };
   };
   const m = build("Thieving", O, O.ThievingRecipe.filter(questPick), (r) => {
     const n = (succ["MelvorBase:" + r.Id] || 0) + (fail["MelvorBase:" + r.Id] || 0);
@@ -600,6 +673,7 @@ function farming(O, comp, level, BON, plotsIn) {
   const m = build("Farming", O, O.FarmingRecipe, (r) => ({ id: r.Id, name: r.DisplayName, level: levelReq(r, "Farming"), otherReqs: others(r, "Farming"), category: r.Category,
     unlocked: unlockedFor(r, "Farming", level, (harvested["MelvorBase:" + r.Id] || 0) > 0, BON) }), rate, { level });
   m.passive = true;
+  m.mill = require("./farmplan").millOf(O, comp, BON);
   const b = BON.bag("Farming");
   m.calibration = `using all your plots in each category; +${b.FlatPestProtection || 0} pest protection, ${pc(b.DoublingChance)} double harvest, ×${(1 + (b.PercentXPGained || 0)).toFixed(2)} XP from your gear`;
   m.note = "Yield is reduced by pests and disease unless protected (game rule). The compost and water you give your plots are counted, as long as you can keep the compost coming.";

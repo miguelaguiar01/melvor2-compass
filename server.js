@@ -12,9 +12,9 @@ const { Worker } = require("worker_threads");
 const M = require("./mechanics");
 const { combatModel } = require("./combat");
 const { guildModel, decodeGuild, liveDone } = require("./guild");
-const { extraModels, bankItems, stockItems } = require("./skills2");
+const { extraModels, bankItems, stockItems, opensOf } = require("./skills2");
 const { autoEatShare, eatHeal, killRisk, rowRisk, safeHpLevel } = require("./danger");
-const { combatUse, slayerFor, makingHours } = require("./supply");
+const { combatUse, slayerFor, prayerFor, makingHours } = require("./supply");
 const { questModel } = require("./quests");
 const { track: trackSession, gained, watch, goldCheck, dropSpread, expectedRate } = require("./session");
 
@@ -282,7 +282,9 @@ let mAsked = null; // which routes and combat numbers the newest whole-game plan
 function routesKey(c, BON) {
   const lv = Object.entries(c).filter(([, v]) => v && typeof v.Experience === "number").map(([k, v]) => short(k) + levelOf(v.Experience)).join(",");
   const set = (x) => [...(x || [])].sort().join(",");
-  return [lv, set(BON.ownedShop), set(BON.ranks), set(BON.equipped), set(BON.nodes), SET.planSig(settings), Math.floor(Date.now() / 1800e3)].join("|");
+  // finished guild tasks too: what's left of a guild changes with each one
+  let done = 0; for (const [cid, comp] of Object.entries(c)) if (comp?.MasteryGuild?._raw) try { for (const [id, r] of Object.entries(decodeGuild(comp.MasteryGuild._raw))) if (liveDone(game.Objects, id, r)) done++; } catch {}
+  return [lv, done, set(BON.ownedShop), set(BON.ranks), set(BON.equipped), set(BON.nodes), set(BON.pets), SET.planSig(settings), Math.floor(Date.now() / 1800e3)].join("|");
 }
 // materials a step uses: their icons, and names for what each gathered item is made from
 function decoUse(list) {
@@ -389,7 +391,7 @@ function combatPlanKey(c, BON) {
   const set = (x) => [...(x || [])].sort().join(",");
   // finished combat guild tasks: the route must drop them (and re-plan) as soon as one completes
   const gdone = ["Attack", "Strength", "Defence", "Hitpoints", "Ranged", "Magic", "Prayer", "Slayer"].map((k) => { try { const r = c["MelvorBase:" + k]?.MasteryGuild?._raw; return r ? Object.entries(decodeGuild(r)).filter(([id, x]) => liveDone(game.Objects, id, x)).length : 0; } catch { return 0; } }).join("."); // equip tasks count too, so finishing one re-plans combat
-  return [lv, gdone, Object.values(cb.Equipment || {}).map(raw).join(""), ids(cb.Areas), stances(cb.Player), ids(cb.Prayer), ids(cb.MagicSpells), gearCount, set(BON.ownedShop), set(BON.nodes), Math.floor(Date.now() / 1800e3)].join("|");
+  return [lv, gdone, Object.values(cb.Equipment || {}).map(raw).join(""), ids(cb.Areas), stances(cb.Player), ids(cb.Prayer), ids(cb.MagicSpells), gearCount, set(BON.ownedShop), set(BON.nodes), String(cb.Food?._raw || "").slice(0, 2 + 2 * (1 + parseInt(String(cb.Food?._raw || "").slice(2, 4) || "0", 16))), Math.floor(Date.now() / 1800e3)].join("|"); // the food you have selected: what it heals and gives
 }
 function decorateCombatPlan(r) {
   const icons = {}, eicons = {}, names = {};
@@ -473,7 +475,7 @@ function kickCombatPlan(c, BON, rows, again) {
     w.on("message", (m) => {
       if (w !== cpWorker) return; // stopped meanwhile: its answer is about another character or older data
       combatPlanS = m.ok ? { status: "ok", key: m.key, at: Date.now(), ...decorateCombatPlan(m.r) } : keepOk(combatPlanS, m.error, m.key);
-      if (m.ok) combatPlanS.slayer = slayerFor(combatPlanS.slayer, SET.skipped(settings)); // the page and the whole-game plan use the same Slayer route
+      if (m.ok) combatPlanS.slayer = slayerFor(combatPlanS.slayer, SET.skipped(settings)), combatPlanS.prayer = prayerFor(combatPlanS.prayer, SET.skipped(settings)); // the page and the whole-game plan use the same Slayer and Prayer routes
       if (m.ok) combatPlanS.useSig = useOf(combatPlanS).sig; // which numbers a whole-game plan must be made with to match it
       state.combatPlan = combatPlanS;
       // the GP list uses the plan's per-enemy rates: refresh it as soon as a new plan lands
@@ -593,8 +595,8 @@ function matchRow(act, models, extras, combat, prayers) {
   const m = [...models, ...extras].find((x) => x.skill === act.skill && x.rows?.length);
   if (m) {
     const rows = m.rows.filter((r) => r.xpPerHr > 0);
-    const pre = rows.filter((r) => String(r.name).toLowerCase().startsWith(a + " "));
-    const hit = rows.find((r) => String(r.name).toLowerCase() === a) || (pre.length === 1 ? pre[0] : null);
+    // whole names only; the save names an Agility course without its path (agilityPath reads that)
+    const hit = rows.find((r) => String(r.name).toLowerCase() === a || (act.path && String(r.name).toLowerCase() === a + " " + act.path.toLowerCase()));
     return hit ? { name: hit.name, xpPerHr: hit.xpPerHr, gold: { perHr: hit.perHr || 0, items: hit.items || {}, gold: hit.gold || 0, spread: act.skill === "Thieving" ? spreadOf("Thieving", hit.id) : null }, uses: !!hit.inputs?.length, msPer: hit.msPer || (hit.perHr ? 3600e3 / hit.perHr : null), unlocked: hit.unlocked } : null;
   }
   // combat: the combat planner's model of your exact fight (gear, stance, prayers), checked on the skills that stance trains
@@ -689,8 +691,9 @@ async function refresh() {
   for (const [k, v] of Object.entries(c)) if (v && typeof v.Experience === "number") xp[short(k)] = v.Experience;
   const actTag = parsed.header?.skill ? parsed.header.skill + "|" + parsed.header.action : null;
   let cst = null; try { cst = combatState(game.Objects, c); } catch {}
+  const activity = parsed.header?.skill === "Agility" ? { ...parsed.header, path: agilityPath(c, parsed.header.action) } : parsed.header;
   // a fight's rate depends on stance, weapon and prayers too: the rate check starts over when one of them changes
-  const setup = parsed.header?.skill === "Combat" ? [cst?.stance?.stance, cst?.equipment?.Weapon?.item, ...[...(cst?.prayers?.active || []), ...(cst?.prayers?.idle || [])].sort()].join("|") : undefined;
+  const setup = parsed.header?.skill === "Combat" ? [cst?.stance?.stance, cst?.equipment?.Weapon?.item, ...[...(cst?.prayers?.active || []), ...(cst?.prayers?.idle || [])].sort()].join("|") : activity?.path || undefined; // (an Agility course: its two paths have their own rates)
 
   // each character keeps its own history: snapshots carry the save's id (save_<guid>.sav); older lines have none and
   // count for whoever is played first, until another character's save shows up
@@ -802,7 +805,7 @@ async function refresh() {
   let gp = [], goldHr = null;
   try { const all = gpBoard(models, extras, combat, BON); gp = gpTop(all); goldHr = goldRate(all); gpArgs = [models, extras, combat, BON]; } catch (e) { noteErr("gp list", e); }
   let check = null;
-  try { check = updateCheck(parsed.header, matchRow(parsed.header, models, extras, combat, cst?.prayers?.active), now, c); } catch (e) { noteErr("rate check", e); }
+  try { check = updateCheck(parsed.header, matchRow(activity, models, extras, combat, cst?.prayers?.active), now, c); } catch (e) { noteErr("rate check", e); }
   // (after the rate check, so the line carries what the maths said: p)
   if (now - lastHistoryWrite >= 60e3) { lastHistoryWrite = now; try { fs.appendFileSync(HISTORY, JSON.stringify(snapshots[snapshots.length - 1]) + "\n"); } catch {} } // a locked or full disk must not stop the page updating
   if (!newRanks) try { kickAgility(c); } catch (e) { agility = keepOk(agility, e); }
@@ -855,12 +858,13 @@ async function refresh() {
   state = {
     history: hist,
     status: "ok", char: charId, updatedAt: now, saveWrittenAt: save.m, perf: (mark("ranch+rest"), { ...perf, total: Date.now() - pt0 }),
-    activity: parsed.header?.skill === "Agility" ? { ...parsed.header, path: agilityPath(c, parsed.header.action) } : parsed.header, gains,
+    activity, gains,
     playtimeMs: cs["MelvorBase:TotalPlaytime"], trainingMs: cs["MelvorBase:TotalTrainingTime"], idleMs: cs["MelvorBase:TotalNothingTime"],
     skills, xpTable: XP_TABLE,
     models, extras, combat, guild, quests, gpBoard: gp, agility, upgrades, farm, ranch, routes, master, combatPlan: combatPlanS, combatLive,
     check, checks: Object.values(checks).sort((a, b) => b.at - a.at), gameDataAt: gameLoadedAt,
     health, // max HP and where auto-eat starts, for the "can kill you" warnings
+    opens: Object.fromEntries([...opensOf(game.Objects)].map(([id, L]) => [id, L.map((x) => ({ ...x, name: game.Objects.Item.find((i) => "MelvorBase:" + i.Id === x.id)?.DisplayName?.Plural || short(x.id) }))])), // what you get by opening something (100 Seaweed in a Seaweed Clump)
     bank: stockItems(c), // live counts (bank, plus lockpicks and sightings logs on your toolbelts), for the route materials tracker
     // [progress, done] for every task; a condition task has no progress of its own in the save, so it gets the guild page's: [have, done, target]
     guildLive: (() => { const o = {}; for (const [cid, comp] of Object.entries(c)) { if (!comp?.MasteryGuild?._raw) continue; try { for (const [id, r] of Object.entries(decodeGuild(comp.MasteryGuild._raw))) o[id] = [r.progress ?? null, liveDone(game.Objects, id, r)]; } catch {} }
@@ -895,7 +899,7 @@ function setSettings(patch) {
   if (SET.planSig(now) !== SET.planSig(old)) { routes = { ...routes, key: null }; lastMtime = null; } // re-plan with them
   const sk = (s) => [...SET.skipped(s)].sort().join();
   if (sk(now) !== sk(old)) lastMtime = null; // the Agility route counts on the Hitpoints these fights give: a new one, even with the game closed
-  if (sk(now) !== sk(old) && combatPlanS.status === "ok") { combatPlanS.slayer = slayerFor(combatPlanS.slayer, SET.skipped(now)); combatPlanS.useSig = useOf(combatPlanS).sig; state.combatPlan = combatPlanS; kickMaster(); }
+  if (sk(now) !== sk(old) && combatPlanS.status === "ok") { combatPlanS.slayer = slayerFor(combatPlanS.slayer, SET.skipped(now)); combatPlanS.prayer = prayerFor(combatPlanS.prayer, SET.skipped(now)); combatPlanS.useSig = useOf(combatPlanS).sig; state.combatPlan = combatPlanS; kickMaster(); }
   if (now.app.lessCpu !== old.app.lessCpu) { applyCpu(); restartWorkers(); }
   try { hooks.onSettings?.(now, old); } catch (e) { noteErr("settings", e); }
   return now;

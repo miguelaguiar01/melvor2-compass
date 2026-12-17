@@ -192,7 +192,7 @@ function ranchPlan({ O, components, BON, levelOf, bank = {}, models = [], extra 
         for (const [i, q] of Object.entries(x.items)) g.items[i] = (g.items[i] || 0) + q;
         g.dieH = Math.min(g.dieH, a.lifeMin / 60);
         if (child && a.growMin > 0) g.growH = Math.min(g.growH ?? Infinity, a.growMin / 60);
-        if (an.RequiresPets) { if (a.wantsPets) g.wantPets++; else g.petH = Math.min(g.petH ?? Infinity, a.petMin / 60); if (!a.pets) g.unpetted++; }
+        if (an.RequiresPets) { if (a.wantsPets) g.wantPets++; else g.petH = Math.min(g.petH ?? Infinity, a.petMin / 60); if (!a.pets) g.unpetted++; (g.petIn = g.petIn || []).push(a.wantsPets ? 0 : a.petMin / 60); }
         for (const [t, on] of Object.entries(a.treats)) g.treats[t] = g.treats[t] || on;
       }
       for (const g of Object.values(groups)) { g.happy /= g.count; g.treats = Object.entries(g.treats).map(([t, on]) => ({ id: t, name: nm(t), on })); }
@@ -361,8 +361,8 @@ function ranchPlan({ O, components, BON, levelOf, bank = {}, models = [], extra 
       sub: fix.map((f) => `${f.l.name} ${f.when}: ${f.need.map((c) => c.qty + " " + c.name).join(", ")}`).join(" · ") });
   }
   for (const f of out.food) if (f.hours != null && f.hours < 24) tips.push({ kind: f.hours < 6 ? "bad" : "warn", icon: icI(f.id), title: `Get more ${f.name}`, sub: `runs out in ${H(f.hours)} · ${f.perHr.toFixed(0)}/hr · ${f.eaters.join(", ")}${f.sources[0] ? " · " + (/^Grain Mill/.test(f.sources[0].how) ? "Grain Mill" : f.sources[0].how.replace(/^[^:]+: /, "")) : ""}` });
-  // treats worth keeping in the bank, as one tip
-  const tr = out.treats.filter((t) => t.active < t.count && t.xpHr >= 1).slice(0, 3);
+  // treats worth keeping in the bank, as one tip: only the ones you have or can get now
+  const tr = out.treats.filter((t) => t.active < t.count && t.xpHr >= 1 && (t.have >= t.perDay || t.sources.length)).slice(0, 3);
   if (tr.length > 1) tips.push({ kind: "info", icon: icI(tr[0].id), title: `${tr.every((t) => t.have >= t.perDay) ? "Give" : "Get"} ${andList(tr.map((t) => t.name))} for your animals`, sub: tr.map((t) => `${t.name} ${t.perDay}/day for ${t.animal}`).join(" · "), gain: "+" + tr.reduce((a, t) => a + t.xpHr, 0).toFixed(0) + " XP/hr" });
   else for (const t of tr)
     tips.push({ kind: "info", icon: icI(t.id), title: t.have >= t.perDay ? `Give ${t.name} to your ${t.animal}` : `Get ${t.name} for your ${t.animal}`, sub: `${t.perDay}/day · you have ${K(t.have)}`, gain: "+" + t.xpHr.toFixed(0) + " XP/hr" });
@@ -387,7 +387,7 @@ function ranchModel(O, comp, level, BON, components, levelOf, bank) {
     const foodGp = n * a.foodGp, rebuy = n * a.rebuyHr;
     return { id: a.id, name: a.name, level: a.level, otherReqs: a.reqs, unlocked: a.unlocked, owned: n, category: a.id, cost: a.buy,
       perHr: n ? 1 : 0, items: n ? Object.fromEntries(Object.entries(items).map(([i, v]) => [i, v])) : Object.fromEntries(a.items.map((i) => ["MelvorBase:" + i.id, i.perHr])),
-      xpPerHr: xp, gpPerHr: gp, costHr: foodGp + rebuy, slotXp: a.xpSlot, aliveHrPerHr: n,
+      ...(mine.some((g) => g.petIn) ? { petIn: mine.flatMap((g) => g.petIn || []) } : {}), xpPerHr: xp, gpPerHr: gp, costHr: foodGp + rebuy, slotXp: a.xpSlot, aliveHrPerHr: n,
       room: encl.filter((l) => l.enclosure.fitIds.includes(a.id)).reduce((s, l) => s + l.enclosure.limit, 0),
       singleRoom: Math.max(0, ...encl.filter((l) => l.enclosure.fitIds.includes(a.id)).map((l) => l.enclosure.limit)),
       free: encl.filter((l) => l.enclosure.fitIds.includes(a.id)).reduce((s, l) => s + Math.max(0, l.enclosure.limit - l.count), 0) };

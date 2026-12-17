@@ -20,8 +20,9 @@ function supplyPlanner({ O, comps, levelOf, XP_TABLE, bestGpHr, build, pool, did
     if (E && sig === at) return E;
     const b = build(), by = new Map(), rows = [];
     const share = autoEatShare(O, b.BON), maxHp = 10 * lv("Hitpoints"), heal = eatHeal(O, b.BON, comps, "Thieving");
-    for (const m of [...b.models, ...b.extras]) if (!m.error) for (const r of m.rows || []) {
-      const x = { r, skill: m.skill, pas: !!m.passive, risk: r.maxHit ? killRisk({ maxHit: r.maxHit, hitsHr: r.hitsHr, maxHp, share, heal }) : null };
+    for (const m of [...b.models, ...b.extras]) if (!m.error) for (const r0 of m.rows || []) {
+      const r = r0.food ? { ...r0, inputs: r0.inputs.filter((i) => !i.food) } : r0; // what you eat while thieving is in the Thieving route, not here
+      const x = { r, skill: m.skill, pas: !!m.passive, risk: r.maxHit ? killRisk({ maxHit: r.maxHit, hitsHr: r.hitsHr, maxHp, share, heal: r.food?.heal || heal }) : null };
       rows.push(x);
       for (const it of Object.keys(r.items || {})) { if (!by.has(it)) by.set(it, []); by.get(it).push(x); }
     }
@@ -172,6 +173,11 @@ function makingHours(O, models, extras) {
 function slayerFor(sl, skip) {
   return sl?.today && skip?.has("Melee") && sl.afterMelee ? { ...sl, ...sl.today, after: null, afterMelee: false, full: { route: sl.route, stuck: sl.stuck, after: sl.after } } : sl?.full && !skip?.has("Melee") ? { ...sl, ...sl.full, afterMelee: true, full: undefined } : sl;
 }
+// the same for Prayer: after the other fights, or from today when one of them is left out
+function prayerFor(pr, skip) {
+  const out = ["Melee", "Ranged", "Magic"].some((s) => skip?.has(s));
+  return pr?.today && out && pr.afterFights ? { ...pr, route: pr.today, along: null, afterFights: false, fullP: { route: pr.route, along: pr.along } } : pr?.fullP && !out ? { ...pr, ...pr.fullP, afterFights: true, fullP: undefined } : pr;
+}
 // what master.js needs from a combat plan: per style its fight hours, what each step and guild stop uses, and the
 // combat XP the route gives. `sig` tells whether a whole-game plan was made with this combat plan's numbers.
 // skip: styles you left out of the plan (Settings); they and anything waiting on them are dropped
@@ -183,12 +189,13 @@ function combatUse(cp, skip) {
       steps: R.steps.map((s) => ({ uses: s.uses || [], stops: (s.detours || []).map((d) => d.uses || []) })) });
   }
   // Slayer (its tasks, with the gear the plan has by then) and Prayer, which counts on the prayers the other fights keep on
-  const route = (style, steps, after) => { if (steps?.length) styles.push({ style, skills: [style], to: Math.max(...steps.map((s) => s.to)), hours: steps.reduce((a, s) => a + s.hours + (s.buy?.hours || 0), 0), hpXp: 0, after, steps: steps.map((s) => ({ uses: s.uses || [], stops: [] })) }); };
+  const route = (style, steps, after) => { if (steps?.length) styles.push({ style, skills: [style], to: Math.max(...steps.map((s) => s.to)), hours: steps.reduce((a, s) => a + s.hours + (s.buy?.hours || 0) + (s.burnHours || 0), 0), burns: steps.some((s) => s.burn?.length) || undefined, hpXp: 0, after, steps: steps.map((s) => ({ uses: s.uses || [], stops: [] })) }); };
   const SL = slayerFor(cp?.slayer, skip); // planned with the levels and gear the Melee route ends on, so it comes after it
   route("Slayer", SL?.route, SL?.afterMelee ? styles.filter((s) => s.style === "Melee").map((s) => s.style) : []);
-  route("Prayer", cp?.prayer?.route?.steps, cp?.prayer?.along?.gained > 0 ? styles.filter((s) => s.style !== "Slayer").map((s) => s.style) : []);
+  const PR = prayerFor(cp?.prayer, skip);
+  route("Prayer", PR?.route?.steps, PR?.afterFights || PR?.along?.gained > 0 ? styles.filter((s) => s.style !== "Slayer").map((s) => s.style) : []);
   if (skip?.size) { styles = styles.filter((s) => !skip.has(s.style)); for (const s of styles) if (s.after) s.after = s.after.filter((x) => !skip.has(x)); }
   const sig = styles.map((s) => [s.style, s.hours.toFixed(3), s.steps.length, Math.round(s.steps.reduce((a, q) => a + [...q.uses, ...q.stops.flat()].reduce((b, u) => b + u.qty, 0), 0))].join(":")).join("|");
   return { sig, styles };
 }
-module.exports = { supplyPlanner, combatUse, slayerFor, makingHours };
+module.exports = { supplyPlanner, combatUse, slayerFor, prayerFor, makingHours };

@@ -19,7 +19,7 @@ const SLOW = ["Crafting", "Mining", "Smithing", "Ranching", "Hunting", "Herblore
 
 // a route's steps, trimmed to what the checklist shows (in order: buy, gather, guild tasks, train)
 const segsOut = (segs) => (segs || []).map((sg) => ({
-  from: sg.from, to: sg.to, action: sg.action, actionId: sg.actionId, xpPerHr: sg.xpPerHr, hours: sg.hours, risk: sg.risk || null, icon: sg.icon || null,
+  from: sg.from, to: sg.to, action: sg.action, actionId: sg.actionId, xpPerHr: sg.xpPerHr, hours: sg.hours, risk: sg.risk || null, foods: sg.foods?.length ? sg.foods : undefined, icon: sg.icon || null,
   opens: sg.opens?.length ? sg.opens : undefined,
   gather: (sg.gather || []).map((g) => ({ id: g.id, item: g.item, how: g.how, qty: g.qty, h: g.h, plots: !!g.plots, risk: g.risk || null, gp: g.gp || 0 })),
   // what the step uses up in all, so the page can count your bank against it
@@ -30,7 +30,7 @@ const segsOut = (segs) => (segs || []).map((sg) => ({
     // what it uses up (a chest key's lockpicks), and for a key how to tell from your bank that you have it
     use: u.use?.length ? u.use.map((x) => ({ id: x.id, item: x.item, need: Math.ceil(x.need), gather: x.gather || 0, how: x.how })) : undefined, id: u.id, keyItem: u.keyItem, gh: u.gh || undefined, along: u.along })),
   // a guild task's own materials (the whole amount): the Plan counts your bank against them, like the route page
-  tasks: (sg.tasks || []).map((t) => ({ task: t.task, what: t.what, points: t.points, mode: t.mode, hours: t.hours, how: t.how, note: t.note, mats: t.mats || null, use: t.use?.length ? t.use.map((u) => ({ id: u.id, item: u.item, need: Math.ceil(u.need) })) : undefined, wait: t.wait || null, waitH: t.waitH || 0, ahead: t.ahead || 0, risk: t.risk || null, have: t.have, need: t.need, type: t.type, level: t.level })),
+  tasks: (sg.tasks || []).map((t) => ({ task: t.task, what: t.what, points: t.points, mode: t.mode, hours: t.hours, how: t.how, note: t.note, mats: t.mats || null, use: t.use?.length ? t.use.map((u) => ({ id: u.id, item: u.item, need: Math.ceil(u.need) })) : undefined, wait: t.wait || null, waitH: t.waitH || 0, ahead: t.ahead || 0, risk: t.risk || null, food: t.food || undefined, have: t.have, need: t.need, type: t.type, level: t.level })),
 }));
 
 function masterPlan({ game, components, guildRanks, xpTable, levelOf, bestGpHr, combat, routes0, agilityHours, agilityHits, agilitySplit, agilityTechs, combatUse, plan, pool = null }) {
@@ -94,6 +94,7 @@ function masterPlan({ game, components, guildRanks, xpTable, levelOf, bestGpHr, 
   const supply = fights.size ? supplyPlanner({ O, comps, levelOf, XP_TABLE: xpTable, bestGpHr, build, pool: pool0, did: addActs }) : null;
   for (const [k, x] of fights) {
     hard.set(k, new Set((x.after || []).map((s) => "c:" + s).filter((s) => fights.has(s))));
+    if (x.burns && todo.includes("Firemaking") && levelOf(xpOf("Firemaking")) < TARGET) hard.get(k).add("Firemaking"); // its prayer points come from burning what the enemies drop
     soft.set(k, new Set([...supply.feeders(x.steps.flatMap((s) => [...s.uses, ...s.stops.flat()]).map((u) => u.id))].filter((s) => todo.includes(s))));
   }
 
@@ -137,7 +138,7 @@ function masterPlan({ game, components, guildRanks, xpTable, levelOf, bestGpHr, 
     for (const [id, v] of Object.entries(comps)) if (v && typeof v.Experience === "number") { xp0[id] = v.Experience; levels[id.replace(/^MelvorBase:/, "")] = Math.min(TARGET, levelOf(v.Experience)); }
     const sup = x.steps.map((s) => ({ stops: s.stops.map((u) => (u.length ? supply.forStep(u) : null)), main: s.uses.length ? supply.forStep(s.uses) : null }));
     const supplyHours = sup.reduce((a, s) => a + [...s.stops, s.main].reduce((b, q) => b + (q?.hours || 0), 0), 0);
-    const gained = Object.entries(xp0).filter(([id, v]) => comps[id].Experience > v + 1).map(([id, v]) => ({ skill: id.replace(/^MelvorBase:/, ""), xp: comps[id].Experience - v, from: levelOf(v), to: levelOf(comps[id].Experience) }));
+    const gained = Object.entries(xp0).filter(([id, v]) => comps[id].Experience > v + 1).map(([id, v]) => ({ skill: id.replace(/^MelvorBase:/, ""), xp: comps[id].Experience - v, from: Math.min(99, levelOf(v)), to: Math.min(99, levelOf(comps[id].Experience)) }));
     // the fights themselves: this style at 99, and the Hitpoints they give (more HP makes more Thieving targets safe)
     for (const sk of x.skills) { const c = comps["MelvorBase:" + sk]; if (c) c.Experience = Math.max(c.Experience || 0, xpTable[x.to || TARGET]); }
     const hp = comps["MelvorBase:Hitpoints"]; if (hp) hp.Experience += x.hpXp;
@@ -178,7 +179,7 @@ function masterPlan({ game, components, guildRanks, xpTable, levelOf, bestGpHr, 
       const c = comps["MelvorBase:" + src]; if (!c || !(x > 0)) continue;
       const before = levelOf(c.Experience);
       c.Experience += x; const after = levelOf(c.Experience);
-      gained.push({ skill: src, xp: x, from: before, to: after });
+      gained.push({ skill: src, xp: x, from: Math.min(99, before), to: Math.min(99, after) });
     }
     comps["MelvorBase:" + sk].Experience = Math.max(xpOf(sk), xpTable[TARGET]);
     // the course route trains the techniques too (every one to 40 on the live save): phase 2 starts from there
@@ -199,13 +200,14 @@ function masterPlan({ game, components, guildRanks, xpTable, levelOf, bestGpHr, 
   const env2 = build(), { models, extras } = env2;
   const points0 = {}, all = guildsAlone(env2); for (const [s, r] of Object.entries(all)) if (r.startPoints != null) points0[s] = r.startPoints;
   const guildHours = (s) => Math.max(0, all[s].hours - (all[s].hoursTo99 || 0));
-  for (const s of order.filter((x) => !fights.has(x) && !PASSIVE.has(x) && all[x] && !all[x].error).sort((a, b) => guildHours(a) - guildHours(b))) {
+  const turns = order.filter((x) => !fights.has(x) && !PASSIVE.has(x) && all[x] && !all[x].error).sort((a, b) => guildHours(a) - guildHours(b)); // listed in this same order: each one counts on what the ones before left
+  for (const s of turns) {
     const r = routeOf(s, env2, { points0 }); if (!r || r.error) continue;
     all[s] = r; keepLeft(r.left); addActs(r.acts);
   }
   const skillOrder = order.filter((s) => !fights.has(s) && s !== "Agility:safe");
   const p2 = skillOrder.filter((s) => !PASSIVE.has(s) && all[s] && !all[s].error).map((s) => ({ skill: s, hours: guildHours(s), points: all[s].finalPoints, total: all[s].totalPoints, start: all[s].startPoints, rank: all[s].finalRank, alone: Math.max(0, (routes0[s].hours || 0) - (routes0[s].hoursTo99 || 0)), outside: all[s].outsidePoints, outsideTasks: all[s].outside }))
-    .sort((a, b) => a.hours - b.hours);
+    .sort((a, b) => turns.indexOf(a.skill) - turns.indexOf(b.skill));
   // Plots grow all the time, not only while a task waits for them: a phase 2 task that waits for herbs or crops can have
   // them grown ahead, in plot time earlier steps left free. Each kind of plot (herbs, allotments, trees..., and animals)
   // keeps its own free time; a chain whose plots aren't named ("Cooking: Carrot Cake") counts against every kind, so it
@@ -225,6 +227,13 @@ function masterPlan({ game, components, guildRanks, xpTable, levelOf, bestGpHr, 
     const L = [...new Set((x.r.inputs || []).flatMap((i) => kindsOfItem(i.Item)).filter((k) => k !== "none"))]; return L.length ? L : ["*"];
   };
   const kindOf = (how) => kindsOf(how);
+  // the Farming level it takes: the crop's own, or for a chain ("Cooking: Carrot Cake") the highest of the crops behind it
+  const lvOfItem = (id, d = 0) => { const x = makerOf.get(id); return !x || d > 4 || x.sk === "Ranching" ? 0 : x.sk === "Farming" ? x.r.level || 0 : Math.max(0, ...(x.r.inputs || []).map((i) => lvOfItem(i.Item, d + 1))); };
+  const cropLv = (how) => {
+    const c = cropOf(how); if (c) return c.level || 0;
+    const s = String(how || ""), x = allRows.find((y) => y.sk === s.split(": ")[0] && y.r.name === s.split(": ").slice(1).join(": ").replace(/ \(grows in your plots\)$/, ""));
+    return x ? Math.max(0, ...(x.r.inputs || []).map((i) => lvOfItem(i.Item))) : 0;
+  };
   const plotUse = []; // {at, h, k}: plot hours of kind k already spoken for, from that clock on ("*" = any kind)
   for (const st of steps) for (const sg of st.segments || []) {
     const at = (st.clock || 0) - (st.hours || 0);
@@ -242,7 +251,7 @@ function masterPlan({ game, components, guildRanks, xpTable, levelOf, bestGpHr, 
     for (const sg of all[p.skill].segments || []) for (const t of sg.tasks || []) {
       const pm = (t.mats || []).filter((m) => m.plots);
       if (!(t.waitH > 0) || !pm.length) { now += t.hours || 0; continue; }
-      const lv = Math.max(0, ...pm.map((m) => cropOf(m.how)?.level || 0)), ks = [...new Set(pm.flatMap((m) => kindOf(m.how)))];
+      const lv = Math.max(0, ...pm.map((m) => cropLv(m.how))), ks = [...new Set(pm.flatMap((m) => kindOf(m.how)))];
       const from = farmAt(lv);
       const free = Number.isFinite(from) ? freeOf(now, from, ks) : 0;
       const cut = Math.min(t.waitH, free);

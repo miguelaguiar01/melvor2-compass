@@ -367,4 +367,14 @@ function stockItems(components) {
   return out;
 }
 
-module.exports = { extraModels, bankItems, stockItems, countIds, agility, ranching, plotsInOf };
+// items you get by opening another one, always the same number: item -> [{id, qty}] (a Seaweed Clump holds 100 Seaweed).
+// What a chest rolls from its table is left out
+const OPENS = new WeakMap();
+function opensOf(O) {
+  if (OPENS.has(O)) return OPENS.get(O);
+  const m = new Map();
+  for (const it of O.Item || []) for (const d of it.Capabilities?.["MelvorBase:Openable"]?.AlwaysDrops || []) if (d.Quantity > 0) m.set(d.Item, [...(m.get(d.Item) || []), { id: "MelvorBase:" + it.Id, qty: d.Quantity }]);
+  OPENS.set(O, m); return m;
+}
+
+module.exports = { extraModels, bankItems, stockItems, opensOf, countIds, agility, ranching, plotsInOf };

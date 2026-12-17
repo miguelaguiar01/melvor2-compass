@@ -3,7 +3,7 @@
 const { stats, short } = require("./models");
 const { enemyLevel, enemyStyle } = require("./combat");
 const M = require("./mechanics");
-const { skipTicks } = require("./gearskills");
+const { skipTicks, firstN } = require("./gearskills");
 
 // ---- lookups by id (guildModel runs once per level in every route) ----
 const IDX = new WeakMap();
@@ -209,7 +209,8 @@ function guildModel(O, components, models, combat, skills, levelOf, XP_TABLE, op
     const OR = { ItemStatistic: "finding an item first", ShopPurchase: "a shop upgrade", DungeonStatistic: "a dungeon clear", EnemyStatistic: "enemy kills", SkillStatistic: "a skill milestone" };
     // "Trap a Tame Elk" and the like are things to do, not things to have: they get their own words
     const todo = (r.otherReqs || []).filter((x) => /^(Trap|Kill|Finish|Clear) /.test(x)), then = todo.map((x) => x[0].toLowerCase() + x.slice(1)).join(", ") + " first";
-    const other = [...new Set((r.otherReqs || []).filter((x) => !todo.includes(x)).map((x) => OR[x] || (/\d/.test(x) ? x : /^Quest/.test(x) ? "a quest" : x.replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase())))].join(", ");
+    const worn = (r.otherReqs || []).filter((x) => / on your toolbelt$/.test(x)), wear = worn.length ? "the " + worn.map((x) => x.replace(/ on your toolbelt$/, "")).join(" and ") + " on your toolbelt" : null;
+    const other = [...(wear ? [wear] : []), ...new Set((r.otherReqs || []).filter((x) => !todo.includes(x) && !worn.includes(x)).map((x) => OR[x] || (/\d/.test(x) ? x : /^Quest/.test(x) ? "a quest" : x.replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase())))].join(", ");
     if (todo.length) return "locked: " + r.name + (r.level > lv ? " needs " + skill + " " + r.level + ";" : ":") + " " + then;
     return "locked: " + r.name + " needs " + (r.level > lv ? skill + " " + r.level + (other ? " and " + other : "") : other || "an unlock");
   };
@@ -358,7 +359,7 @@ function guildModel(O, components, models, combat, skills, levelOf, XP_TABLE, op
     const row = bySkill.Hunting?.rows.find((r) => r.id === aid);
     if (!row?.unlocked || !(row.perHr > 0) || !a?.LogToJournal) return null;
     if (!(row.journalPerCatch > 0)) return null;
-    return { hours: (target - xp) / (row.perHr * row.journalPerCatch), how: "trap " + row.name, row: aid };
+    return { hours: (target - xp) / (row.perHr * row.journalPerCatch), amt: target - xp, how: "trap " + row.name, row: aid };
   }
   const rowHow = (b) => b.r.name + (b.r.base ? " (base rate: no history yet)" : "") + matNote(b.r);
 
@@ -375,7 +376,7 @@ function guildModel(O, components, models, combat, skills, levelOf, XP_TABLE, op
       // passive skills: everything you own produces at once
       const per = {}; for (const r of m.rows) if (r.unlocked && r.xpPerHr > 0 && (skill !== "Farming" || canSow(r))) { const k = r.category || r.id; if (!per[k] || r.xpPerHr > per[k]) per[k] = r.xpPerHr; }
       const tot = sum(per);
-      if (tot > 0) return { perHr: tot, how: skill === "Ranching" ? "your current animals" : "best crop you can get seeds for in every plot" };
+      if (tot > 0) return { perHr: tot + (m.mill?.xpHr || 0), how: skill === "Ranching" ? "your current animals" : "best crop you can get seeds for in every plot" };
     } else {
       const b = bestRow(skill, () => true, (r) => r.xpPerHr);
       if (b) return { perHr: b.v, how: rowHow(b), matRow: b.r.id, matSkill: skill };
@@ -690,9 +691,11 @@ function guildModel(O, components, models, combat, skills, levelOf, XP_TABLE, op
         } else if (type === "RanchingPetAnimal") {
           // one pet per animal every 48 hours (ActiveRanchingAnimal: _petCooldown = 172,800,000 ms), for the animals that want it
           const kinds = (O.RanchingAnimal || []).filter((a) => a.RequiresPets && (!D.Animal || "MelvorBase:" + a.Id === D.Animal)).map((a) => a.Id);
-          const n = (bySkill.Ranching?.rows || []).filter((r) => kinds.includes(r.id)).reduce((a, r) => a + (r.owned || 0), 0);
+          const at = (bySkill.Ranching?.rows || []).filter((r) => kinds.includes(r.id)).flatMap((r) => r.petIn || Array(r.owned || 0).fill(0)).sort((a, b) => a - b), n = at.length, now = at.filter((h) => h <= 0).length;
           what = "Pet " + (D.Animal ? itemless(D.Animal) : "animals");
-          rate = n > 0 ? { perHr: n / 48, how: "pet your animals: " + n + " want it, each one every 48 hours" } : { why: "you have no animals that want petting" };
+          // the last one needed: whole rounds of 48 hours, then that animal's own timer
+          const left = Math.max(1, need - (have || 0)), T = n ? 48 * Math.floor((left - 1) / n) + at[(left - 1) % n] : 0;
+          rate = !n ? { why: "you have no animals that want petting" } : { perHr: T > 0 ? left / T : Infinity, how: "pet your animals: " + (now ? now + " want" + (now > 1 ? "" : "s") + " it now" : "the next one wants it in " + (at[0] < 1 ? "under an hour" : Math.round(at[0]) + " h")) + ", each one every 48 hours" };
         } else rate = { why: "not modelled" };
       } else if (t.ConditionGoal) {
         if (type === "Level") {
@@ -729,13 +732,22 @@ function guildModel(O, components, models, combat, skills, levelOf, XP_TABLE, op
           have = Object.values(astro).reduce((q, a) => q + (major ? a.majors.length : a.minors.length), 0); need = D.Value; done = have >= need;
           what = "Unlock " + need + (major ? " major" : " minor") + " nodes in total";
           if (!done) {
-            const plans = O.AstrologyConstellation.map((K) => { const a = astro[K.Id]; return a ? { K, p: astroPlan(K, major ? 4 * (a.majors.length + 1) : a.minors.length + 1, major) } : null; }).filter((x) => x && !x.p.why);
-            const now = plans.filter((x) => x.p.hours === 0).length;
-            const slow = plans.filter((x) => x.p.hours > 0).sort((x, y) => x.p.hours - y.p.hours);
-            const left = need - have - now;
-            if (left <= 0) rate = { perHr: Infinity, how: "unlock " + (need - have) + " node" + (need - have > 1 ? "s" : "") + " you already qualify for in Astrology" };
-            else if (slow.length < left) rate = { why: "locked: not enough constellations with nodes you can reach" };
-            else { const hrs = slow.slice(0, left).reduce((q, x) => q + x.p.hours, 0); rate = { perHr: (need - have) / hrs, how: slow.slice(0, left).map((x) => "study " + x.K.DisplayName).join(", ") + (now ? " (" + now + " you can unlock now)" : ""), ...(left === 1 ? { row: slow[0].K.Id, rowSkill: "Astrology" } : { specific: true }) }; }
+            // every node you can still reach, constellation by constellation: the quickest ones first, as many as it asks for
+            const name = new Map(O.AstrologyConstellation.map((K) => [K.Id, K.DisplayName])), of = [], waits = [];
+            for (const K of O.AstrologyConstellation) {
+              const a = astro[K.Id]; if (!a) continue;
+              const steps = [];
+              for (let n = (major ? a.majors : a.minors).length + 1; n <= (major ? K.MajorNodes : K.MinorNodes).length; n++) {
+                const p = astroPlan(K, major ? 4 * n : n, major);
+                if (p.why) { waits.push(p.why.replace(/^locked: /, "")); break; }
+                steps.push({ amt: p.hours > 0 ? p.need - p.have : 0, h: p.hours });
+              }
+              if (steps.length) of.push({ row: K.Id, steps });
+            }
+            const parts = { count: need - have, of }, w = partsLeft(parts), now = of.reduce((q, x) => q + x.steps.filter((y) => y.h === 0).length, 0);
+            if (!w) rate = { why: "locked: " + (waits.length ? waits[0] : "not enough nodes left") + (waits.length > 1 ? ", and " + (waits.length - 1) + " more constellation" + (waits.length > 2 ? "s wait" : " waits") + " for levels too" : "") };
+            else if (!(w.hours > 0)) rate = { perHr: Infinity, how: "unlock " + (need - have) + " node" + (need - have > 1 ? "s" : "") + " you already qualify for in Astrology" };
+            else { const go = w.rows.filter((x) => x.h > 0); rate = { perHr: (need - have) / w.hours, how: go.map((x) => "study " + name.get(x.row)).join(", ") + (now ? " (" + now + " you can unlock now)" : ""), parts, ...(go.length === 1 ? { row: go[0].row, rowSkill: "Astrology" } : { specific: true }) }; }
           }
         } else if (type === "AgilityTechniqueLevel") {
           const p = techniquePlan(D.Technique, D.Level);
@@ -753,8 +765,9 @@ function guildModel(O, components, models, combat, skills, levelOf, XP_TABLE, op
           what = "Get " + D.Count + " journal animal" + (D.Count > 1 ? "s" : "") + " to level " + D.Level;
           const plans = (O.HuntingAnimal || []).map((a) => journalPlan(a.Id, D.Level)).filter(Boolean);
           have = plans.filter((p) => p.hours === 0).length; need = D.Count; done = have >= need;
-          const ok = plans.filter((p) => p.hours > 0).sort((x, y) => x.hours - y.hours).slice(0, need - have);
-          if (!done) rate = ok.length < need - have ? { why: "nothing unlocked to trap" } : need - have === 1 ? { perHr: 1 / ok[0].hours, how: ok[0].how, row: ok[0].row, rowSkill: "Hunting" } : { perHr: (need - have) / ok.reduce((a, p) => a + p.hours, 0), how: ok.map((p) => p.how).join(", "), specific: true };
+          const can = plans.filter((p) => p.hours > 0).sort((x, y) => x.hours - y.hours), ok = can.slice(0, need - have);
+          const parts = { count: need - have, of: can.map((p) => ({ row: p.row, steps: [{ amt: p.amt, h: p.hours }] })) };
+          if (!done) rate = ok.length < need - have ? { why: "nothing unlocked to trap" } : need - have === 1 ? { perHr: 1 / ok[0].hours, how: ok[0].how, row: ok[0].row, rowSkill: "Hunting", parts } : { perHr: (need - have) / ok.reduce((a, p) => a + p.hours, 0), how: ok.map((p) => p.how).join(", "), specific: true, parts };
         } else if (type === "HuntingUniqueRareSpeciesFound" || type === "HuntingUniqueCollectablesFound" || type === "HuntingAnimalSpecies") {
           // as the game counts them (HuntingJournalComponent.OnSaveLoaded): a rare species counts once its HuntingAnimalSpeciesTrapped
           // statistic is >= 1; a collectable (a rare species' IsCollectable extra product) once you've found >= 1 of it
@@ -772,7 +785,8 @@ function guildModel(O, components, models, combat, skills, levelOf, XP_TABLE, op
           const statSkill = (short(D.Statistic).match(/^(Woodcutting|Mining|Fishing|Firemaking|Smithing|Cooking|Crafting|Runecrafting|Fletching|Farming|Ranching|Hunting|Beastcrafting|Agility|Herblore|Thieving|Slayer|Astrology|Combat|Prayer)/) || [])[1] || skill;
           const label = short(D.Statistic).replace(statSkill, "").replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase();
           const kn = key ? (D.Item ? itemName(key) : words(short(key))) : "";
-          what = D.Item && /^s*items? gained$/.test(label) ? "Collect " + Number(need).toLocaleString("en-GB") + " " + plural(kn, need) : key ? label + ": " + kn : label;
+          const ev = D.Event && evDef(D.Event);
+          what = D.Course ? "Finish the " + (byId(O, "AgilityCourse").get(D.Course)?.DisplayName || words(short(D.Course))) + " course" : D.Event && statSkill === "Astrology" ? "See " + (ev?.DisplayName?.Singular || words(short(D.Event))) : D.Item && /^s*items? gained$/.test(label) ? "Collect " + Number(need).toLocaleString("en-GB") + " " + plural(kn, need) : key ? label + ": " + kn : label;
           what = what.trim().replace(/^./, (c) => c.toUpperCase());
           if (type === "AgilityCourseStatistic") {
             const row = courseRow((r) => "MelvorBase:" + r.id === D.Course);
@@ -786,7 +800,7 @@ function guildModel(O, components, models, combat, skills, levelOf, XP_TABLE, op
             if (seen && [...seen.values()].some((p) => p > 0)) {
               rate = anyRow("Astrology", (r) => r.perHr * seen.get(r.id), (b) => "study " + b.r.name + " (about 1 in " + gp(1 / seen.get(b.r.id)) + " studies, so this is an average)");
               if (!rate.perHr) rate = { why: lockedWhy("Astrology", (r) => seen.get(r.id) > 0) || rate.why };
-            } else if (prod && !noMats(prod)) rate = { perHr: prod.v, how: rowHow(prod) + (pk > 1 ? " (set it as your priority fish)" : ""), prioK: pk, row: prod.r.id, rowSkill: statSkill };
+            } else if (prod && !noMats(prod)) rate = { perHr: prod.v / firstN(prod.r.dbl, need - have), how: rowHow(prod) + (pk > 1 ? " (set it as your priority fish)" : ""), prioK: pk, row: prod.r.id, rowSkill: statSkill };
             else if (prod) rate = { why: "needs " + prod.r.inputs.map((i) => itemName(i.Item)).join(" + ") + " (none in your bank)" };
             else if (D.Item && !have && lockedWhy(statSkill, (r) => (r.items || {})[D.Item] > 0)) rate = { why: lockedWhy(statSkill, (r) => (r.items || {})[D.Item] > 0) };
             else if (have > 0 && skillTimeHr(statSkill) > 0.1) rate = { perHr: have / skillTimeHr(statSkill), how: statSkill + " at your past pace" };
@@ -812,7 +826,7 @@ function guildModel(O, components, models, combat, skills, levelOf, XP_TABLE, op
           else {
             let best = null;
             for (const m of Object.values(bySkill)) for (const r of makersOf(m.rows, it)) if (r.unlocked && r.items[it] > 0 && r.perHr > 0 && (!best || r.perHr > best.r.perHr)) best = { r, skill: m.skill };
-            rate = best && !noMats(best) ? { perHr: best.r.perHr * best.r.items[it], how: "make one with " + best.skill + " (" + best.r.name + ")" + matNote(best.r) } : { why: best ? "make it with " + best.skill + ": needs " + best.r.inputs.map((i) => itemName(i.Item)).join(" + ") : "you don't have " + nm };
+            rate = best && !noMats(best) ? { perHr: (best.r.perHr * best.r.items[it]) / firstN(best.r.dbl, 1), how: "make one with " + best.skill + " (" + best.r.name + ")" + matNote(best.r) } : { why: best ? "make it with " + best.skill + ": needs " + best.r.inputs.map((i) => itemName(i.Item)).join(" + ") : "you don't have " + nm };
             have = 0; need = 1;
           }
           if (rate.perHr === Infinity) { have = 0; need = 1; }
@@ -831,7 +845,7 @@ function guildModel(O, components, models, combat, skills, levelOf, XP_TABLE, op
       if (have != null && type !== "Level") { have1[t.Id] = have; if (!t.Goal) need1[t.Id] = need; } // its target too: a node task counts knowledge, then nodes
       if (!rate?.perHr) { unknown++; rows.push({ skill, task: t.Id, category: short(t.Category), points: pts, what, have, need, hours: null, why: rate?.why, type }); continue; }
       const hours = rate.perHr === Infinity ? 0 : Math.max(0, (need ?? 0) - (have ?? 0)) / rate.perHr, risk = riskOf(rate);
-      rows.push({ ...(risk ? { risk } : {}), skill, task: t.Id, category: short(t.Category), points: pts, what, have, need, hours, how: rate.how, row: rate.row || null, rowSkill: rate.rowSkill || null, rowFrac: rate.rowFrac || null, prioK: rate.prioK > 1 ? rate.prioK : undefined, bait: rate.bait, onTask: (D.Conditions || []).some((c) => short(c.Type) === "FightingSlayerTask") || undefined, prayMin: (D.Conditions || []).find((c) => short(c.Type) === "TotalPrayerCostActive")?.Data.MinBaseTotalCost, specific: !!rate.specific, needsBuy: rate.needsBuy || null, rateHr: rate.perHr, matUse: useOf(rate, hours), type, item: D.Item || null, cost: rate.cost || null, pointsPerHr: hours > 0 ? pts / hours : Infinity, cands: rate.cands || null, enemy: rate.best?.id || null });
+      rows.push({ ...(risk ? { risk } : {}), skill, task: t.Id, category: short(t.Category), points: pts, what, have, need, hours, how: rate.how, row: rate.row || null, rowSkill: rate.rowSkill || null, rowFrac: rate.rowFrac || null, prioK: rate.prioK > 1 ? rate.prioK : undefined, bait: rate.bait, onTask: (D.Conditions || []).some((c) => short(c.Type) === "FightingSlayerTask") || undefined, prayMin: (D.Conditions || []).find((c) => short(c.Type) === "TotalPrayerCostActive")?.Data.MinBaseTotalCost, specific: !!rate.specific, ...(rate.parts && opts.only ? { parts: rate.parts } : {}), needsBuy: rate.needsBuy || null, rateHr: rate.perHr, matUse: useOf(rate, hours), type, item: D.Item || null, cost: rate.cost || null, pointsPerHr: hours > 0 ? pts / hours : Infinity, cands: rate.cands || null, enemy: rate.best?.id || null });
     }
     if (extra) continue;
     const i0 = O.MasteryGuildRank.findIndex((r) => r.Id === (skill === "Attack" ? "Melee" : skill) + "Initiate");
@@ -902,10 +916,25 @@ function guildModel(O, components, models, combat, skills, levelOf, XP_TABLE, op
     tasks: est, buyable: buyable.slice(0, 20),
     totalEstimated: est.length + buyable.length, pointsEstimated: [...est, ...buyable].reduce((a, r) => a + r.points, 0), pointsUnestimated: rows.filter((r) => r.hours == null).reduce((a, r) => a + r.points, 0),
     activities: Object.values(acts).map((a) => ({ ...a, skills: [...a.skills] })).sort((a, b) => b.points - a.points).slice(0, 10),
-    notEstimated: rows.length - est.length,
+    notEstimated: rows.filter((r) => r.hours == null).length,
     unestimated: rows.filter((r) => r.hours == null).map((r) => ({ skill: r.skill, task: r.task, what: r.what, why: r.why, points: r.points, have: r.have, need: r.need })),
     note: "Each task uses the quickest way the app knows: the skill's own rates, or for combat the Combat planner's safe fights with your current gear. Chance tasks (preserve, skip step, instant cut) use the bonuses you have, or the cheapest shop upgrade if you have none.",
   };
 }
 
-module.exports = { guildModel, decodeGuild, liveDone };
+// A goal met by any `count` of many things ("48 major nodes", "15 journal animals at level 20"): what's left of it, the
+// quickest ones first. parts.of = [{row, steps: [{amt, h}]}]: each step is the next thing that row gives, amt = the
+// knowledge or journal XP it takes from today and h its hours. known[row] = what you've gained there since.
+function partsLeft(parts, known = {}) {
+  const left = (r, i) => { const s = r.steps[i], k = known[r.row] || 0; return s.amt > k ? (s.h * (s.amt - k)) / s.amt : 0; };
+  const at = parts.of.map(() => 0), was = parts.of.map(() => 0); let hours = 0;
+  for (let n = 0; n < parts.count; n++) {
+    let b = -1, c = Infinity;
+    parts.of.forEach((r, i) => { if (at[i] < r.steps.length) { const x = Math.max(0, left(r, at[i]) - was[i]); if (x < c) { c = x; b = i; } } });
+    if (b < 0) return null; // fewer left than it asks for
+    was[b] = left(parts.of[b], at[b]); at[b]++; hours += c;
+  }
+  return { hours, rows: parts.of.map((r, i) => ({ row: r.row, h: was[i], amt: at[i] ? r.steps[at[i] - 1].amt : 0 })).filter((x) => x.amt > 0) };
+}
+
+module.exports = { guildModel, decodeGuild, liveDone, partsLeft };

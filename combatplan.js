@@ -50,6 +50,8 @@ function makeCtx(O, c, BON) {
   // only count in the fight you're in now (beltNow)
   const belt = Object.values(St.toolbelt || {}).map((t) => t?.item).filter(Boolean), usesUp = (id) => (item.get(id)?.Capabilities?.["MelvorBase:Toolbelt"]?.ConsumesOn || []).length > 0;
   const beltB = belt.filter((id) => !usesUp(id)), beltNow = belt.filter(usesUp);
+  // a sandwich, cake or pie selected as your food counts the same way, while one is left (FoodComponent.LoadBonuses)
+  if (St.food?.item && St.food.inBank >= 1 && (O.Item.find((x) => x.Id === St.food.item)?.Capabilities?.["MelvorBase:Food"]?.Bonuses?.Component?.Entity) === "MelvorBase:Combat") beltNow.push(St.food.item);
   const baseB = CM.collectCombatBonuses(O, baseBON, { belt: beltB });
   const S = statsOf(c["MelvorBase:Combat"]);
   const ctx = {
@@ -310,7 +312,7 @@ function guildRankState(ctx, c, earnedNow) {
       const cg = t.ConditionGoal, lvSk = cg && short(cg.Type) === "Level" ? short(cg.Data?.Component?.Entity) : null;
       if (lvSk) { // condition tasks: the save's flag means nothing, check the level (guild.js does the same)
         if ((ctx.lv[lvSk] || 1) >= cg.Data.Level) earned += p;
-        else if (COMBAT.includes(lvSk)) levelTasks.push({ id: t.Id, skill: sk, lvSkill: lvSk, level: cg.Data.Level, points: p, what: `Reach ${lvSk} level ${cg.Data.Level}` });
+        else if (COMBAT.includes(lvSk) || lvSk === "Prayer" || lvSk === "Slayer") levelTasks.push({ id: t.Id, skill: sk, lvSkill: lvSk, level: cg.Data.Level, points: p, what: `Reach ${lvSk} level ${cg.Data.Level}` });
       } else if (liveDone(O, t.Id, state[t.Id])) earned += p;
     }
     // the Guild page also counts other condition tasks (items collected, pets...): use its total when we have it
@@ -320,6 +322,19 @@ function guildRankState(ctx, c, earnedNow) {
     out[sk] = { total, earned, ranks, levelTasks };
   }
   return out;
+}
+// Slayer and Prayer ranks along their own routes: the points you have, plus the tasks the fights before them finish
+// (`done`, from fightTasks), plus the "reach level N" tasks of that skill as the route gets there
+const fightTasks = (routes) => { const m = new Map(); for (const R of routes) for (const s of R?.steps || []) for (const t of [...(s.guild || []), ...(s.detours || []).flatMap((d) => d.tasks || [])]) if (!m.has(t.id)) m.set(t.id, t); return [...m.values()]; };
+function rankWalk(ctx, skill, done = []) {
+  const RS = ctx.guildRanks || {}, pts = Object.fromEntries(Object.entries(RS).map(([k, v]) => [k, v.earned])), have = new Set(ctx.baseRanks), seen = new Set();
+  const lvTasks = Object.entries(RS).flatMap(([k, R]) => (R.levelTasks || []).filter((t) => t.lvSkill === skill).map((t) => ({ ...t, skill: k })));
+  const got = () => { const rows = []; for (const [k, R] of Object.entries(RS)) for (const r of R.ranks) if (!have.has(r.id) && pts[k] >= r.at) { have.add(r.id); rows.push({ id: r.id, name: r.name, skill: k, rewards: rankRewards(ctx, r.id), gives: rankGives(ctx, r.id) }); } return rows; };
+  const credit = (list) => { for (const t of list) if (!seen.has(t.id) && pts[t.skill] != null) { seen.add(t.id); pts[t.skill] += t.points || 0; } };
+  // level `lvl` reached: its tasks, and the ranks they bring (switched on at once)
+  const at = (lvl) => { credit(lvTasks.filter((t) => t.level <= lvl)); const rows = got(); setRanks(ctx, have); return rows; };
+  credit(done); got();
+  return { at };
 }
 const rankRewards = (ctx, rankId) => (ctx.O.MasteryGuildBonus || []).filter((g) => (g.Requirements || []).some((r) => short(r.Type) === "MasteryGuildRank" && short(r.Data?.Rank) === rankId) && /Value/.test(JSON.stringify(g.Rewards?.Bonuses || {}))).map((g) => g.DisplayName);
 // what a rank's rewards do, in plain words ("+10% Strength XP", "enemies: -10% evasion")
@@ -408,7 +423,7 @@ function playerChar(ctx, L, setup, enemy, enemyStance, area) {
 }
 function beltBonuses(ctx, belt) { // potions, charms and lures on your combat toolbelt (the fight you're in)
   if (!belt?.length) return [];
-  return belt.flatMap((id) => keepB(ctx, CM.flattenBonuses(ctx.item.get(id)?.Capabilities?.["MelvorBase:Toolbelt"]?.Bonuses, "belt " + id)));
+  return belt.flatMap((id) => { const cp = ctx.item.get(id)?.Capabilities; return keepB(ctx, CM.flattenBonuses((cp?.["MelvorBase:Toolbelt"] || cp?.["MelvorBase:Food"])?.Bonuses, "belt " + id)); });
 }
 function prayerBonuses(ctx, prayers) {
   if (!prayers?.length) return [];
@@ -957,12 +972,12 @@ function guildDetours(ctx, L, style, setups, specs, prog, natural) {
     const pre = { ...prog }, ap = guildApply(ctx, specs, prog, style, best.c.stance, best.c.x.e, best.c.f, best.h);
     spent += best.h;
     out.push({ enemy: best.c.x.e.Id, enemyName: enemyName(ctx, best.c.x.e.Id), area: best.c.x.area.id, areaName: best.c.x.area.name, stance: best.c.stance,
-      stanceName: ctx.stance.get(best.c.stance)?.DisplayName || best.c.stance, hours: best.h, pts: ap.done.reduce((a, x) => a + x.points, 0), tasks: ap.done, moves: ap.moved, xpHr: best.c.f.xpHr,
+      stanceName: ctx.stance.get(best.c.stance)?.DisplayName || best.c.stance, hours: best.h, pts: ap.done.reduce((a, x) => a + x.points, 0), tasks: ap.done.map((t) => ({ ...t, atH: best.tasks.find((q) => q.g.id === t.id)?.t ?? best.h })), moves: ap.moved, xpHr: best.c.f.xpHr,
       weapon: { id: best.c.su.items.Weapon || null, name: nameOf(ctx, best.c.su.items.Weapon) || "no weapon" }, uses: usesFor(ctx, best.c.su, best.c.f, best.h), _su: best.c.su, _pre: pre });
   }
   // one stop per enemy + stance: a task the merged stop finishes counts from where it stood before the first of them
   const merged = [];
-  for (const d of out) { const m = merged.find((x) => x.enemy === d.enemy && x.stance === d.stance); if (m) { m.xp = m.xp || {}; m.uses = addUses(m.uses, d.uses); m.hours += d.hours; m.pts += d.pts; m.tasks.push(...d.tasks.map((t) => ({ ...t, from: m._pre[t.id] ?? t.from }))); m.moves = mergeMoves(m.moves, d.moves, m.tasks); } else merged.push(d); }
+  for (const d of out) { const m = merged.find((x) => x.enemy === d.enemy && x.stance === d.stance); if (m) { m.xp = m.xp || {}; m.uses = addUses(m.uses, d.uses); m.pts += d.pts; m.tasks.push(...d.tasks.map((t) => ({ ...t, from: m._pre[t.id] ?? t.from, atH: m.hours + t.atH }))); m.hours += d.hours; m.moves = mergeMoves(m.moves, d.moves, m.tasks); } else merged.push(d); }
   for (const d of merged) { d.same = d.enemy === setup._enemy && d.stance === setup.stance; delete d._su; delete d._pre; }
   return merged;
 }
@@ -1201,7 +1216,7 @@ function slayerPlan1(ctx, styles) {
       const xpKill = CM.modifyXp(pk.slayerXp, xm.flat, xm.pct), coinsKill = taskCoins(ctx, pk.hp, m.id, setupItems(b.setup));
       const st = areaState(area, L.Slayer);
       rows.push({
-        enemy: pk.enemy, name: enemyName(ctx, pk.enemy), area: area.id, areaName: area.name, areaObj: area,
+        enemy: pk.enemy, name: enemyName(ctx, pk.enemy), area: area.id, areaName: area.name, areaObj: area, xp0: pk.slayerXp, su: b.setup,
         areaLocked: st !== "open", lockText: st !== "open" ? (area.unlock || []).filter((r) => reqOk(ctx, r, L) !== true).map(reqText).join(", ") : null,
         areaEffect: !!area.hasEffect,
         style: b.style, killsHr: b.f.killsHr, slayerXpKill: xpKill, slayerXpHr: xpKill * b.f.killsHr, coinsKill, coinsHr: coinsKill * b.f.killsHr,
@@ -1318,19 +1333,22 @@ function slayerPlan1(ctx, styles) {
   // ends on. `today` is the same walk with what you have now, for when Melee is left out of the plan (Settings)
   const mSteps = styles.Melee?.route?.steps || [];
   const endM = mSteps.length ? (() => { const q = mSteps[mSteps.length - 1], lv = { ...q._L }; for (const s of mSteps) if (s.to > (lv[s.skill] || 1)) lv[s.skill] = s.to; if (q.hpTo > (lv.Hitpoints || 1)) lv.Hitpoints = q.hpTo; return { _L: lv, _setup: q._setup }; })() : null;
-  let melee = endM;
+  let melee = endM; const sig0 = ctx.rankSig;
   const atT = () => melee;
   const projRows = (mm, T) => {
-    const st = atT(T); if (!st) return mm.rows;
+    const st = atT(T); if (!st && ctx.rankSig === sig0) return mm.rows;
+    const xm = CM.xpModsFromBonuses(ctx.baseB).Slayer || {}; // with the ranks the route has by now
     return mm.rows.map((r) => {
-      const e = ctx.enemy.get(r.enemy); const f = evalFight(ctx, st._L, { ...st._setup, onTask: true }, e, r.areaObj, true);
-      return { ...r, killsHr: f.killsHr, safe: f.safe, foodLight: f.foodLight, makeHr: f.makeHr || 0, usesKill: f.killsHr > 0 ? usesFor(ctx, st._setup, f, 1 / f.killsHr) : [] };
+      const su = st ? st._setup : r.su, e = ctx.enemy.get(r.enemy), f = evalFight(ctx, st ? st._L : L, { ...su, onTask: true }, e, r.areaObj, true);
+      return { ...r, slayerXpKill: CM.modifyXp(r.xp0, xm.flat, xm.pct), killsHr: f.killsHr, safe: f.safe, foodLight: f.foodLight, makeHr: f.makeHr || 0, usesKill: f.killsHr > 0 ? usesFor(ctx, su, f, 1 / f.killsHr) : [] };
     });
   };
-  const walk = () => {
+  const walk = (done) => { try { return walk1(rankWalk(ctx, "Slayer", done)); } finally { setRanks(ctx, ctx.baseRanks); } };
+  const walk1 = (ranks) => {
     const route = [], slow = new Map(); // each master's enemies at the levels of this walk
     const rowsOf = (mm) => { if (!slow.has(mm.id)) slow.set(mm.id, projRows(mm, 0)); return slow.get(mm.id); };
     let lvl = L.Slayer || 1, x = ctx.xp.Slayer || 0, T = 0;
+    ranks.at(lvl);
     const purse = { coins: ctx.wallet.slayerCoins || 0, blocked: {}, tasks: {}, permits: new Set() };
     const marks = [...new Set([...masters.map((m) => m.level), ...areaList(ctx).flatMap((a) => (a.unlock || []).filter((r) => r.type === "Level" && r.skill === "Slayer").map((r) => r.level))])].sort((a, b) => a - b);
     while (lvl < 99 && route.length < 16) {
@@ -1353,11 +1371,13 @@ function slayerPlan1(ctx, styles) {
       if (last && !buy && last.master === best.mm.id && Math.abs(last.xpHr - best.r.xpHr) < 1 && last.permits.join() === best.r.permits.join() && last.blocks === best.blocks) { last.to = to; last.hours += h; last.coins += best.coins; last.short += short1; last.uses = addUses(last.uses, best.r.uses.map((u) => ({ id: u.id, qty: u.qty * h }))); }
       else route.push({ from: lvl, to, uses: best.r.uses.map((u) => ({ id: u.id, qty: u.qty * h })), master: best.mm.id, masterName: best.mm.name, xpHr: best.r.xpHr, coinsHr: best.r.coinsHr, coins: best.coins, rerolls: best.rerolls, reroll: best.mm.reroll, blocks: best.blocks, heavy: best.heavy, short: short1, hours: h, buy, permits: best.r.permits, skip: best.mm.rows.filter((q) => !best.r.ok.some((o) => o.enemy === q.enemy)).map((q) => q.name), melee: st ? { Attack: st._L.Attack, Strength: st._L.Strength, Defence: st._L.Defence } : null });
       lvl = to; x = XP[to]; T += h + (buy?.hours || 0);
+      // tasks for reaching this level can bring a guild rank: on from the next step
+      const up = ranks.at(lvl); if (up.length) { slow.clear(); const q = route[route.length - 1]; q.ranks = [...(q.ranks || []), ...up]; }
     }
     return { route, stuck: lvl >= 99 ? null : { level: lvl, why: route.length ? "no Slayer task above this level is safe with the gear you can make" : "every Slayer task hits too hard or eats too much food for now: train Attack, Strength and Defence first" } };
   };
-  const main = walk(); melee = null;
-  const today = endM ? walk() : main;
+  const main = walk(endM ? fightTasks([styles.Melee.route]) : []); melee = null;
+  const today = endM ? walk([]) : main;
   // too weak for any task today: the melee step that has to be done first
   let after = null;
   if (endM && !today.route.length && main.route.length) for (const q of mSteps) {
@@ -1366,7 +1386,7 @@ function slayerPlan1(ctx, styles) {
     after = { skill: q.skill, level: q.from, levels: { Attack: q._L.Attack, Strength: q._L.Strength, Defence: q._L.Defence } };
     if (masters.some((mm) => mm.level <= lv && rateAt({ ...mm, rows: projRows(mm, 0) }, lv, false, true).netHr > 0)) break;
   }
-  for (const mm of masters) { delete mm.m; for (const r of mm.rows) { delete r.areaObj; delete r.usesKill; } }
+  for (const mm of masters) { delete mm.m; for (const r of mm.rows) { delete r.areaObj; delete r.usesKill; delete r.xp0; delete r.su; } }
   const now1 = today.route[0] || main.route[0];
   return { task: taskOut, after, stuck: main.stuck, afterMelee: !!endM, today, masters, best: masters.find((m) => m.unlocked && m.id === now1?.master)?.id || usable[0]?.id || null, route: main.route, level: L.Slayer || 1, coins: ctx.wallet.slayerCoins };
 }
@@ -1390,12 +1410,18 @@ function prayerEffect(p) {
   }
   return [...groups.values()].map((g) => (g.v ? g.v + " " : "") + (g.tail ? [...new Set(g.words)].join(" / ") + " " + g.tail : g.what)).slice(0, 4);
 }
-function prayerPlan(ctx, styles) {
-  const L = { ...ctx.lv };
+// your prayer points, and what the bones in your bank would give
+function prayerStock(ctx) {
   const pts = ctx.c["MelvorBase:Combat"] ? ctx.St.prayerPoints || 0 : 0;
   const bones = [];
   for (const [id, q] of Object.entries(ctx.bank)) { const it = ctx.item.get(short(id)); const b = it?.Capabilities?.["MelvorBase:Bury"]; if (b && q > 0) bones.push({ id: short(id), name: nice(id), qty: q, each: buryPts(ctx, id, Object.values(ctx.equipped)) }); }
-  const bonePts = bones.reduce((a, b) => a + b.qty * b.each, 0);
+  return { pts, bones, bonePts: bones.reduce((a, b) => a + b.qty * b.each, 0) };
+}
+const routeOr = (...a) => { try { return prayerRoute(...a); } catch (e) { return { error: String(e && e.stack || e) }; } };
+// the Prayer route with what you have now, for when a style is left out of the plan (a part of its own: it takes as long as the other one)
+function prayerToday(ctx, styles) { if (!fightEnds(ctx, styles)) return null; const { pts, bonePts } = prayerStock(ctx); return routeOr(ctx, styles, pts + bonePts); }
+function prayerPlan(ctx, styles) {
+  const L = { ...ctx.lv }, { pts, bones, bonePts } = prayerStock(ctx);
   const unlocked = new Set(ctx.St.prayers?.unlocked || []);
   const slots = (ctx.A.prayerSlots || []).filter((s) => s.type === "CombatPrayer").map((s) => ({ id: s.id, open: reqsOk(ctx, s.unlock, L) === true, needs: (s.unlock || []).map(reqText).join(", ") }));
   const byStyle = {};
@@ -1425,13 +1451,16 @@ function prayerPlan(ctx, styles) {
   let route;
   let along = null;
   try { along = prayerAlong(ctx, styles, pts + bonePts); } catch (e) { along = { error: String(e && e.stack || e) }; }
-  try { route = along && !along.error ? (along.to >= 99 ? { steps: [], totalHours: 0, pointsNow: along.points } : prayerRoute(ctx, styles, along.points, along.xp)) : prayerRoute(ctx, styles, pts + bonePts); } catch (e) { route = { error: String(e && e.stack || e) }; }
-  return { points: pts, bones, bonePoints: bonePts, level: L.Prayer || 1, xp: ctx.xp.Prayer || 0, active: ctx.St.prayers?.active || [], idle: ctx.St.prayers?.idle || [], slots, byStyle, along, route };
+  // the route comes after the Melee, Ranged and Magic routes, so it fights with the levels, gear and ranks they end on;
+  // `today` (prayerToday) is the same with what you have now, for when one of them is left out of the plan (Settings)
+  const ends = fightEnds(ctx, styles), after = !!(ends && along && !along.error);
+  route = !after ? routeOr(ctx, styles, pts + bonePts) : along.to >= 99 ? { steps: [], totalHours: 0, pointsNow: along.points } : routeOr(ctx, styles, along.points, along.xp, ends);
+  return { afterFights: after, today: null, points: pts, bones, bonePoints: bonePts, level: L.Prayer || 1, xp: ctx.xp.Prayer || 0, active: ctx.St.prayers?.active || [], idle: ctx.St.prayers?.idle || [], slots, byStyle, along, route };
 }
 
 // Prayer route to 99. Prayer XP only comes from your hits while a prayer is on (combatstate XP_RULES), and points only
 // from burying bones. Each band (a new prayer or slot unlocks) takes the fight + prayer with the most Prayer XP/hr that
-// your points (now + bank bones) and that enemy's bones can pay for. Gear and combat levels are today's, so it is a floor.
+// your points (now + bank bones) and that enemy's bones can pay for. It comes after the other styles' routes (fightEnds).
 // What a prayer really costs and what a bone really gives, with your bonuses (game code):
 //  PrayerStats.ModifyCost: cost = max(1, (long)(base x (1 + PercentPrayerCost) + FlatPrayerCost)); each time it is due,
 //  CostPreservationChance rolls to skip paying (ActivePrayerSlot.ActivatedConsumesOnBufferStartedHandler). Prayer XP
@@ -1439,15 +1468,17 @@ function prayerPlan(ctx, styles) {
 //  ItemBuryingStats.GetRewardPerBury: points = max(0, (long)(base x (1 + PercentReward) + FlatReward)).
 // Sources: shop, Astrology, pets, guild ranks (the ones in force) and the gear worn for that fight (`gear`).
 const PRAY_TYPES = ["Prayer", "ItemBurying", "SlayerTasks"];
-function prayMods(ctx, gear = [], types = PRAY_TYPES) {
-  const ids = [...new Set(gear.filter(Boolean).map(short))].sort();
-  const key = (types === PRAY_TYPES ? "" : types[0] + "|") + ctx.rankSig + "|" + ids.join(",");
+// belt: what only counts in the fight you're in (a potion); the rest of your toolbelt (ctx.belt) always does
+function prayMods(ctx, gear = [], types = PRAY_TYPES, belt = null) {
+  const ids = [...new Set(gear.filter(Boolean).map(short))].sort(), on = [...(ctx.belt || []), ...(belt || [])];
+  const key = (types === PRAY_TYPES ? "" : types[0] + "|") + ctx.rankSig + "|" + ids.join(",") + (belt?.length ? "|" + belt.join(",") : "");
   ctx.prayModC = ctx.prayModC || new Map();
   if (!ctx.prayModC.has(key)) {
     // the same list collectCombatBonuses gives (worn pieces, sets, then the rest), from parts worked out once each
     const P = modParts(ctx, types), worn = new Set([...(ctx.baseBON.equipped || []), ...ids]), keep = [], skipped = [];
     const put = (x) => { keep.push(...x); skipped.push(...x.skipped); };
     for (const id of worn) put(P.item(id));
+    for (const id of on) put(P.belt(id));
     for (const s of P.sets) { let have = 0; for (const i of s.items) if (worn.has(i)) have++; for (const t of s.tiers) if (have >= t.n) put(t.list); }
     put(P.rest(ctx.rankSig));
     keep.skipped = skipped;
@@ -1459,10 +1490,11 @@ function modParts(ctx, types) {
   ctx.modPartC = ctx.modPartC || new Map();
   let P = ctx.modPartC.get(types); if (P) return P;
   const sort = (bonuses, src) => CM.sortBonuses(CM.flattenBonuses(bonuses, src), ctx.baseBON, { types });
-  const items = new Map(), rests = new Map();
+  const items = new Map(), rests = new Map(), belts = new Map();
   const sets = (ctx.O.EquipmentSetBonus || []).map((set) => ({ items: (set.Items || []).map(short), tiers: (set.Bonuses || []).map((t) => ({ n: t.ItemCount, list: sort(t.Modifiers, "set " + set.Id) })).filter((t) => t.list.length || t.list.skipped.length) })).filter((s) => s.tiers.length);
   P = {
     sets,
+    belt: (id) => { if (!belts.has(id)) belts.set(id, sort(ctx.item.get(short(id))?.Capabilities?.["MelvorBase:Toolbelt"]?.Bonuses, "belt " + id)); return belts.get(id); },
     item: (id) => { if (!items.has(id)) items.set(id, sort(ctx.item.get(short(id))?.Capabilities?.["MelvorBase:Equipment"]?.Bonuses, "item " + id)); return items.get(id); },
     rest: (sig) => { if (!rests.has(sig)) rests.set(sig, CM.collectCombatBonuses(ctx.O, { ...ctx.baseBON, ranks: new Set(sig ? sig.split(",") : []), equipped: new Set() }, { types })); return rests.get(sig); },
   };
@@ -1480,14 +1512,14 @@ function usePerAttack(ctx, setup) {
   // thrown weapons (javelins, boomerangs, throwing hammers) are their own ammo
   const ammo = !need ? null : w.ammoType === need ? setup.items.Weapon : setup.items.Ammo || null;
   if (!sp && !ammo) return [];
-  const key = ctx.rankSig + "|" + wornOf(setup).raw + "|" + (setup.spell || "") + "|" + setup.stance + "|" + (setup.prayers || []).join("+");
+  const key = ctx.rankSig + "|" + wornOf(setup).raw + "|" + (setup.spell || "") + "|" + setup.stance + "|" + (setup.prayers || []).join("+") + "|" + (setup.belt || []).join(",");
   ctx.useC = ctx.useC || new Map();
   const known = ctx.useC.get(key); if (known) return known;
   ctx.useC.set(key, usePerAttack1(ctx, setupItems(setup), sp, ammo, setup));
   return ctx.useC.get(key);
 }
 function usePerAttack1(ctx, ids, sp, ammo, setup) {
-  const m0 = prayMods(ctx, ids, USE_TYPES), fc = { stance: setup.stance, prayers: setup.prayers, items: setup.items, twoH: twoHanded(ctx, setup.items?.Weapon), spell: setup.spell };
+  const m0 = prayMods(ctx, ids, USE_TYPES, setup.belt), fc = { stance: setup.stance, prayers: setup.prayers, items: setup.items, twoH: twoHanded(ctx, setup.items?.Weapon), spell: setup.spell };
   const m = [...m0, ...(m0.skipped || []).filter((b) => FIGHT_COND.has(short(b.condition?.Type || "")) && condOk(b.condition, fc))];
   const sum = (type, name, q) => m.reduce((a, b) => a + (b.type === type && b.name === name && ["Spell", "Element", "Rune", "AmmoType"].every((k) => !b.ctx?.[k] || short(b.ctx[k]) === short(q[k] || "")) ? b.value : 0), 0);
   const chance = (x) => 1 - Math.max(0, Math.min(1, x));
@@ -1524,8 +1556,18 @@ function buryPts(ctx, itemId, gear) {
   const m = prayMods(ctx, gear), fits = (c) => !c.Item || short(c.Item) === short(itemId);
   return Math.max(0, Math.trunc(q * (1 + modSum(m, "ItemBurying", "PercentReward", fits)) + modSum(m, "ItemBurying", "FlatReward", fits)));
 }
-function prayerKit(ctx) {
+// burnLv: the Firemaking and Smithing levels you have by then. A blessed log or core you can burn pays points too (burnPoints)
+function prayerKit(ctx, burnLv = null) {
   const L = { ...ctx.lv };
+  const burns = ctx.burns = ctx.burns || require("./gearskills").burnPoints(ctx.O, ctx.BON);
+  const canBurn = (id) => { const b = burnLv && burns.get(short(id)); return b && !b.other && Object.entries(b.needs).every(([sk, l]) => (burnLv[sk] ?? L[sk] ?? 1) >= l) ? b : null; };
+  // logs and cores one kill drops: the points they burn for, and the hours that takes
+  const burnKill = (e) => {
+    let pts = 0, h = 0, log = null, qty = 0;
+    const add = (id, q) => { const b = canBurn(id); if (b) { pts += b.pts * q; h += b.h * q; qty += q; log = log || b; } };
+    for (const d of e.Drops?.FixedItems || []) add(d.Item, (d.MinQuantity + d.MaxQuantity) / 2);
+    return { pts, h, qty, log };
+  };
   const boneKill = (e, gear) => {
     let v = 0, name = null;
     for (const d of e.Drops?.FixedItems || []) { const b = buryPts(ctx, d.Item, gear); if (b) { v += b * ((d.MinQuantity + d.MaxQuantity) / 2); name = name || nice(d.Item); } }
@@ -1541,11 +1583,12 @@ function prayerKit(ctx) {
   const slotsAt = (lvl) => slotDefs.filter((s) => reqsOk(ctx, s.unlock, { ...L, Prayer: lvl }) === true).length;
   // points a prayer set drains per hour: its cost on each of your attacks, or each of the enemy's (Prayer.ConsumesOn)
   const ptsHrOf = (f, ids, gear) => ids.reduce((a, id) => { const p = pById.get(id); return a + prayPay(ctx, p, gear) * (/Enemy/.test(p?.consumedOn || "") ? f.enemyAttacksHr || 0 : f.attacksHr || 0); }, 0);
-  return { boneKill, prayers, pById, slotsAt, ptsHrOf };
+  return { boneKill, burnKill, prayers, pById, slotsAt, ptsHrOf };
 }
 
 // Keep a prayer on while training Melee / Ranged / Magic. Walks every combat route step in Plan order (shortest style
-// first, as buildChecklist slots them) and gives each the prayer (or pair) with the most Prayer XP/hr it can afford for
+// first, as master.js orders them: by fight hours. Making runes and arrows trains other skills that go to 99 anyway, and
+// counting it made the whole game 300 h longer) and gives each the prayer (or pair) with the most Prayer XP/hr it can afford for
 // the whole step, else the most XP per point until the points run out. The step's own hours stay as they are.
 function prayerAlong(ctx, styles, pointsNow) {
   const K = prayerKit(ctx);
@@ -1558,29 +1601,53 @@ function prayerAlong(ctx, styles, pointsNow) {
       const e = ctx.enemy.get(q.enemy); if (!e) continue;
       const dark = areaList(ctx).find((a) => a.id === q.area) || 0;
       const lvl = levelOfXp(x), open = K.prayers.filter((p) => (p.level || 1) <= lvl);
-      const ev = (ids) => { const f = evalFight(ctx, q._L, { ...q._setup, prayers: ids }, e, dark, true); return f.safe && f.killsHr > 0 && f.xpHr.Prayer > 0 ? { ids, xpHr: f.xpHr.Prayer, ptsHr: K.ptsHrOf(f, ids, setupItems(q._setup)), boneHr: K.boneKill(e, setupItems(q._setup)).pts * f.killsHr } : null; };
+      const plain = evalFight(ctx, q._L, { ...q._setup, prayers: [] }, e, dark, true).killsHr || 0;
+      // H: the step's time with it on (the same kills, quicker when the prayer adds damage)
+      const ev = (ids) => { const f = evalFight(ctx, q._L, { ...q._setup, prayers: ids }, e, dark, true); return f.safe && f.killsHr > 0 && f.xpHr.Prayer > 0 ? { ids, H: q.hours * (plain > 0 ? plain / f.killsHr : 1), xpHr: f.xpHr.Prayer, ptsHr: K.ptsHrOf(f, ids, setupItems(q._setup)), boneHr: K.boneKill(e, setupItems(q._setup)).pts * f.killsHr } : null; };
       let opts = open.map((p) => ev([p.id])).filter(Boolean);
       if (K.slotsAt(lvl) >= 2) { const s3 = opts.slice().sort((a, b) => b.xpHr - a.xpHr).slice(0, 3); for (let i = 0; i < s3.length; i++) for (let j = i + 1; j < s3.length; j++) { const o = ev([s3[i].ids[0], s3[j].ids[0]].sort()); if (o) opts.push(o); } }
       let best = null;
-      for (const o of opts) if (P + (o.boneHr - o.ptsHr) * q.hours >= 0 && (!best || o.xpHr > best.xpHr)) best = { ...o, h: q.hours };
+      for (const o of opts) if (P + (o.boneHr - o.ptsHr) * o.H >= 0 && (!best || o.xpHr > best.xpHr)) best = { ...o, h: o.H };
       if (!best) { // nothing lasts the whole step: the most XP per point, until the points run out
-        for (const o of opts) { const net = o.ptsHr - o.boneHr, h = Math.min(q.hours, P / net); if (h > 0.05 && (!best || o.xpHr / net > best.xpHr / (best.ptsHr - best.boneHr))) best = { ...o, h }; }
+        for (const o of opts) { const net = o.ptsHr - o.boneHr, h = Math.min(o.H, P / net); if (h > 0.05 && (!best || o.xpHr / net > best.xpHr / (best.ptsHr - best.boneHr))) best = { ...o, h }; }
       }
       if (!best) { q.prayer = null; continue; }
       const gain = best.xpHr * best.h;
       // the Prayer level it takes (its own level, and a second slot for a pair): the page says so until you're there
       let need = Math.max(1, ...best.ids.map((id) => K.pById.get(id)?.level || 1)); while (need < lvl && K.slotsAt(need) < best.ids.length) need++;
-      q.prayer = { need, ids: best.ids, names: best.ids.map((id) => K.pById.get(id)?.name || nice(id)), xpHr: best.xpHr, hours: best.h, partial: best.h < q.hours - 0.01, ptsHr: best.ptsHr, boneHr: best.boneHr, xp: gain, levelFrom: lvl, levelTo: levelOfXp(x + gain) };
+      q.prayer = { need, ids: best.ids, names: best.ids.map((id) => K.pById.get(id)?.name || nice(id)), xpHr: best.xpHr, hours: best.h, partial: best.h < best.H - 0.01, ptsHr: best.ptsHr, boneHr: best.boneHr, xp: gain, levelFrom: lvl, levelTo: levelOfXp(x + gain) };
       P += (best.boneHr - best.ptsHr) * best.h; x += gain;
     }
   }
   return { order, from, xp: x, gained: x - (ctx.xp.Prayer || 0), to: levelOfXp(x), points: P };
 }
 
-function prayerRoute(...a) { try { return prayerRoute1(...a); } finally { a[0].countMaking = 0; } }
-function prayerRoute1(ctx, styles, pointsNow, xpStart = ctx.xp.Prayer || 0) {
-  const L = { ...ctx.lv, Prayer: levelOfXp(xpStart) };
-  const { boneKill, prayers, pById, slotsAt, ptsHrOf } = prayerKit(ctx);
+// how you stand once the styles' routes are done: combat levels, the setups each style trained its skills with last, tasks done
+function fightEnds(ctx, styles) {
+  const lv = { ...ctx.lv }, setups = {}, routes = []; let hp = ctx.xp.Hitpoints || 0;
+  for (const [style, st] of Object.entries(styles)) {
+    const R = st.route; if (!R?.steps?.length || R.error) continue;
+    const sets = new Map(); routes.push(R);
+    for (const s of R.steps) {
+      for (const [k, v] of Object.entries({ ...s._L, [s.skill]: s.to })) if (k !== "Hitpoints" && k !== "Prayer" && COMBAT.includes(k) && v > (lv[k] || 1)) lv[k] = v;
+      hp += (s.hpXpHr || 0) * (s.hours || 0) + (s.stopXp?.Hitpoints || 0);
+      if (s._setup) sets.set(s.skill, s._setup);
+    }
+    for (const [k, v] of Object.entries(R.endLevels || {})) if (v > (lv[k] || 1)) lv[k] = v;
+    setups[style] = [...sets.values()];
+  }
+  if (!routes.length) return null;
+  lv.Hitpoints = Math.max(lv.Hitpoints || 1, Math.min(99, levelOfXp(hp)));
+  return { lv, setups, done: fightTasks(routes) };
+}
+const addBurn = (a, b) => { const out = (a || []).map((x) => ({ ...x })); for (const q of b) { const o = out.find((x) => x.id === q.id); if (o) { o.qty += q.qty; o.pts += q.pts; o.hours += q.hours; } else out.push({ ...q }); } return out; };
+function prayerRoute(...a) { try { return prayerRoute1(...a); } finally { a[0].countMaking = 0; setRanks(a[0], a[0].baseRanks); } }
+function prayerRoute1(ctx, styles, pointsNow, xpStart = ctx.xp.Prayer || 0, ends = null) {
+  const L = { ...ctx.lv, ...(ends?.lv || {}), Prayer: levelOfXp(xpStart) };
+  const ranks = rankWalk(ctx, "Prayer", ends?.done || []); ranks.at(L.Prayer);
+  // after the other fights Firemaking goes first (master.js), so the logs its trees drop can be burned for points
+  const made = Object.values(ctx.craftAll || {}), burnLv = ends ? { Firemaking: 99, Smithing: Math.max(ctx.lv.Smithing || 1, ...made.map((x) => x?.Smithing || 1)) } : { Firemaking: ctx.lv.Firemaking || 1, Smithing: ctx.lv.Smithing || 1 };
+  const { boneKill, burnKill, prayers, pById, slotsAt, ptsHrOf } = prayerKit(ctx, burnLv);
   const cheapest = prayers.filter((p) => (p.level || 1) <= (L.Prayer || 1)).sort((a, b) => (a.cost?.qty || 0) - (b.cost?.qty || 0))[0] || prayers[0];
   if (!cheapest) return { steps: [], totalHours: 0, stuck: "no combat prayers" };
   // fights: the setup you own per style, on every enemy you can reach; keep the best few for Prayer XP and for bones
@@ -1588,33 +1655,38 @@ function prayerRoute1(ctx, styles, pointsNow, xpStart = ctx.xp.Prayer || 0) {
   // what counts is Prayer XP per hour with the making of the runes or ammo the fight uses
   ctx.countMaking = ctx.making ? 1 : 0;
   for (const [style, st] of Object.entries(styles)) {
-    if (!st.now?.setup || st.now.fromPlan) continue;
+    const own = !st.now?.setup || st.now.fromPlan ? [] : [st.now.setup, ...Object.values(st.perSkill || {}).map((p) => p?._setup)];
+    const try_ = [...(ends?.setups[style] || []), ...own]; if (!try_.length) continue;
     // every setup you own that's best for something: the one for the most XP isn't always the one for Prayer
-    const sets = new Map(); for (const su of [st.now.setup, ...Object.values(st.perSkill || {}).map((p) => p?._setup)]) if (su) { const k = su.stance + "|" + Object.entries(su.items || {}).filter(([, v]) => v).map(([a, b]) => a + ":" + b).sort().join(",") + "|" + (su.spell || ""); if (!sets.has(k)) sets.set(k, su); }
+    const sets = new Map(); for (const su of try_) if (su) { const k = su.stance + "|" + Object.entries(su.items || {}).filter(([, v]) => v).map(([a, b]) => a + ":" + b).sort().join(",") + "|" + (su.spell || ""); if (!sets.has(k)) sets.set(k, su); }
     for (const [k, su] of sets) for (const { e, area } of enemyPool(ctx, L)) {
       const f = evalFight(ctx, L, { ...su, prayers: [cheapest.id] }, e, area, true);
       if (!(f.killsHr > 0) || !f.safe) continue;
       const bk = boneKill(e, setupItems(su));
-      fights.push({ style, su, key: e.Id + "|" + style + "|" + k, e, area, xp1: (f.xpHr.Prayer || 0) / (1 + (f.makeHr || 0)), boneHr: bk.pts * f.killsHr, bone: bk.name });
+      fights.push({ style, su, key: e.Id + "|" + style + "|" + k, e, area, xp1: (f.xpHr.Prayer || 0) / (1 + (f.makeHr || 0)), boneHr: bk.pts * f.killsHr, bone: bk.name, burnHr: burnKill(e).pts * f.killsHr });
     }
   }
   if (!fights.length) return { steps: [], totalHours: 0, stuck: "no safe fight" };
   const top = (k, fn) => fights.slice().sort((a, b) => fn(b) - fn(a)).slice(0, k);
-  const short_ = [...new Set([...top(6, (x) => x.xp1), ...top(6, (x) => x.boneHr), ...top(6, (x) => Math.min(x.xp1, x.boneHr * 3))])];
+  const short_ = [...new Set([...top(6, (x) => x.xp1), ...top(6, (x) => x.boneHr), ...top(6, (x) => Math.min(x.xp1, x.boneHr * 3)), ...top(6, (x) => (x.burnHr > 0 ? x.xp1 : 0)).filter((x) => x.burnHr > 0)])];
   // one (fight, prayer set) -> Prayer XP/hr, points spent/hr, bone points/hr
   const memo = new Map();
   const rate = (fx, ids) => {
-    const k = fx.key + "|" + ids.join("+");
+    const k = ctx.rankSig + "|" + fx.key + "|" + ids.join("+");
     if (memo.has(k)) return memo.get(k);
     const f = evalFight(ctx, L, { ...fx.su, prayers: ids }, fx.e, fx.area, true);
     const pts = ptsHrOf(f, ids, setupItems(fx.su));
     const r = f.safe && f.killsHr > 0 ? { xpHr: f.xpHr.Prayer || 0, ptsHr: pts, boneHr: boneKill(fx.e, setupItems(fx.su)).pts * f.killsHr, killsHr: f.killsHr, mk: 1 + (f.makeHr || 0) } : null;
+    if (r) { const b = burnKill(fx.e); r.burnHr = b.pts * f.killsHr; r.burnH = b.pts > 0 ? b.h / b.pts : 0; }
     if (r) r.netHr = r.xpHr / r.mk;
     memo.set(k, r); return r;
   };
   const marks = [...new Set([...prayers.map((p) => p.level || 1), ...[...Array(99).keys()].filter((l) => l > 1 && slotsAt(l) > slotsAt(l - 1))])].sort((a, b) => a - b);
   const steps = [];
   let lvl = L.Prayer || 1, x = xpStart, P = pointsNow, T = 0, stuck = null;
+  let kept = { pts: 0, h: 0, qty: 0, log: null }; // logs from earlier steps you haven't burned: their points, and the hours that takes
+  // points a step of h hours is short after your points and its bones -> hours of burning, or null when nothing covers it
+  const burnFor = (r, h) => { const need = (r.ptsHr - r.boneHr) * h - P; if (need <= 1e-6) return 0; const own = r.burnHr * h; if (need > own + kept.pts) return null; const a = Math.min(need, own); return a * r.burnH + (need - a > 0 ? (need - a) * (kept.h / kept.pts) : 0); };
   while (lvl < 99 && steps.length < 40) {
     const to = Math.min(99, marks.find((l) => l > lvl) || 99);
     const open = prayers.filter((p) => (p.level || 1) <= lvl);
@@ -1626,8 +1698,9 @@ function prayerRoute1(ctx, styles, pointsNow, xpStart = ctx.xp.Prayer || 0) {
       if (nSlots >= 2) { const s4 = singles.slice().sort((a, b) => b.r.xpHr - a.r.xpHr).slice(0, 4); for (let i = 0; i < s4.length; i++) for (let j = i + 1; j < s4.length; j++) { const ids = [s4[i].ids[0], s4[j].ids[0]].sort(); const r = rate(fx, ids); if (r && r.xpHr > 0) opts = [...opts, { ids, r }]; } }
       for (const o of opts) {
         const h = (XP[to] - x) / o.r.xpHr;
-        if (P + (o.r.boneHr - o.r.ptsHr) * h < 0) continue; // your points and the bones you'd bury can't pay for it
-        if (!best || o.r.netHr > best.r.netHr) best = { fx, ids: o.ids, r: o.r, h };
+        const bh = burnFor(o.r, h); if (bh == null) continue; // your points, the bones you'd bury and the logs you'd burn can't pay for it
+        const net = (XP[to] - x) / (h * o.r.mk + bh);
+        if (!best || net > best.net) best = { fx, ids: o.ids, r: o.r, h, bh, net };
       }
     }
     if (!best) { stuck = { level: lvl, points: Math.max(0, P) }; break; }
@@ -1636,20 +1709,29 @@ function prayerRoute1(ctx, styles, pointsNow, xpStart = ctx.xp.Prayer || 0) {
     if (prev && !(prev._key === best.fx.key && prev.prayers.join() === best.ids.join())) {
       const fx = short_.find((q) => q.key === prev._key), r = fx && rate(fx, prev.prayers);
       // switching must save at least an hour and 10% of the step
-      if (r && r.xpHr > 0 && prev.prayers.every((id) => (pById.get(id)?.level || 1) <= lvl)) { const h = (XP[to] - x) / r.xpHr; if (P + (r.boneHr - r.ptsHr) * h >= 0 && h * r.mk - best.h * best.r.mk < Math.max(1, 0.1 * h * r.mk)) best = { fx, ids: prev.prayers, r, h }; }
+      if (r && r.xpHr > 0 && prev.prayers.every((id) => (pById.get(id)?.level || 1) <= lvl)) { const h = (XP[to] - x) / r.xpHr, bh = burnFor(r, h); if (bh != null && h * r.mk + bh - best.h * best.r.mk - best.bh < Math.max(1, 0.1 * h * r.mk)) best = { fx, ids: prev.prayers, r, h, bh }; }
     }
     // the step shown uses the full fight simulation, not the search estimate
     const f = evalFight(ctx, L, { ...best.fx.su, prayers: best.ids }, best.fx.e, best.fx.area);
     const xpHr = f.xpHr.Prayer > 0 ? f.xpHr.Prayer : best.r.xpHr;
     const h = (XP[to] - x) / xpHr, ptsHr = best.r.ptsHr * (f.killsHr / Math.max(1e-9, best.r.killsHr)), boneHr = boneKill(best.fx.e, setupItems(best.fx.su)).pts * f.killsHr;
     const last = steps[steps.length - 1], uses = usesFor(ctx, best.fx.su, f, h);
-    if (last && last._key === best.fx.key && last.prayers.join() === best.ids.join()) { last.to = to; last.hours += h; last.uses = addUses(last.uses, uses); last.pointsAfter = P + (boneHr - ptsHr) * h; }
+    // what's short is burned: this step's logs first, then the ones you kept; the rest is kept
+    const bk = burnKill(best.fx.e), kills = f.killsHr * h, own = { pts: bk.pts * kills, h: bk.h * kills, qty: bk.qty * kills, log: bk.log };
+    let burn = null;
+    { const need = Math.max(0, (ptsHr - boneHr) * h - P), a = Math.min(need, own.pts), b = Math.min(need - a, kept.pts), fa = own.pts > 0 ? a / own.pts : 0, fb = kept.pts > 0 ? b / kept.pts : 0;
+      if (a + b > 0.5) burn = [[own, fa], [kept, fb]].filter(([, k]) => k > 0).map(([o, k]) => ({ id: o.log.id, item: o.log.name, qty: o.qty * k, pts: o.pts * k, hours: o.h * k }));
+      P += a + b; kept = { pts: own.pts * (1 - fa) + kept.pts * (1 - fb), h: own.h * (1 - fa) + kept.h * (1 - fb), qty: own.qty * (1 - fa) + kept.qty * (1 - fb), log: own.log || kept.log }; }
+    const burnHours = (burn || []).reduce((s, q) => s + q.hours, 0); T += burnHours;
+    if (last && last._key === best.fx.key && last.prayers.join() === best.ids.join()) { last.to = to; last.hours += h; last.uses = addUses(last.uses, uses); last.pointsAfter = P + (boneHr - ptsHr) * h; if (burn) { last.burnHours = (last.burnHours || 0) + burnHours; last.burn = addBurn(last.burn, burn); } }
     else steps.push({
       _key: best.fx.key, from: lvl, to, hours: h, uses, xpHr, style: best.fx.style, enemy: best.fx.e.Id, enemyName: enemyName(ctx, best.fx.e.Id), area: best.fx.area.id, areaName: best.fx.area.name,
       stance: best.fx.su.stance, weapon: setupOut(ctx, best.fx.su).items?.Weapon?.name || null, prayers: best.ids, prayerNames: best.ids.map((id) => pById.get(id)?.name || nice(id)),
-      ptsHr, boneHr, bone: boneKill(best.fx.e, setupItems(best.fx.su)).name, pointsAfter: P + (boneHr - ptsHr) * h,
+      ptsHr, boneHr, bone: boneKill(best.fx.e, setupItems(best.fx.su)).name, pointsAfter: P + (boneHr - ptsHr) * h, burn: burn || undefined, burnHours: burnHours || undefined,
     });
     P += (boneHr - ptsHr) * h; T += h; x = XP[to]; lvl = to;
+    steps[steps.length - 1].keep = own.log && kept.qty >= 1 ? { id: kept.log.id, item: kept.log.name, qty: Math.round(kept.qty) } : undefined; // for the steps after
+    const up = ranks.at(lvl); if (up.length) { const q = steps[steps.length - 1]; q.ranks = [...(q.ranks || []), ...up]; } // on from the next step
   }
   for (const q of steps) delete q._key;
   return { steps, totalHours: T, pointsNow, stuck };
@@ -1779,7 +1861,7 @@ function combatPlan(O, c, BON, opts = {}) {
   try { parts = (opts.parts && opts.parts(PARTS, ctx, styles)) || {}; } catch (e) { parts = {}; }
   for (const k of PARTS) if (!parts[k]) parts[k] = planPart(ctx, styles, k);
   for (const [s, l] of Object.entries(parts.prayer.marks || {})) l.forEach((x, i) => { if (x !== undefined) styles[s].route.steps[i].prayer = x; });
-  slayer = parts.slayer.v; prayer = parts.prayer.v; const guild = parts.guild.v; guildXp(guild, prayer, slayer);
+  slayer = parts.slayer.v; prayer = parts.prayer.v; if (prayer?.afterFights) prayer.today = parts.prayerToday.v; const guild = parts.guild.v; guildXp(guild, prayer, slayer);
   mark("slayer+prayer+guild");
   for (const st of Object.values(styles)) { if (st.now) delete st.now.setup; for (const p of Object.values(st.perSkill || {})) if (p) delete p._setup; for (const q of st.route?.steps || []) { delete q._setup; delete q._L; delete q._T; } } // internal
   return {
@@ -1870,12 +1952,13 @@ function guildXp(guild, prayer, slayer) {
 }
 // The parts that come after the routes don't need each other, so they can run side by side (combat-worker.js). Each starts
 // from the same fight corrections (ctx.simF) and keeps its own, so it doesn't matter where or in what order they run.
-const PARTS = ["slayer", "prayer", "guild"];
+const PARTS = ["prayer", "slayer", "guild", "prayerToday"];
 function planPart(ctx, styles, name) {
   const base = ctx.simF; ctx.simF = new Map(base || []);
   try {
     if (name === "slayer") return { v: slayerPlan(ctx, styles) };
     if (name === "guild") return { v: guildFights(ctx, styles) };
+    if (name === "prayerToday") return { v: prayerToday(ctx, styles) };
     const v = prayerPlan(ctx, styles); // it also writes the prayer to use on the routes' steps
     return { v, marks: Object.fromEntries(Object.entries(styles).map(([s, st]) => [s, (st.route?.steps || []).map((q) => q.prayer)])) };
   } catch (e) { return { v: { error: String(e && e.stack || e) } }; } finally { ctx.simF = base; }

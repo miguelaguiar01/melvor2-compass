@@ -12,7 +12,7 @@ const { short, price } = require("./models");
 const MD = require("./models");
 const GS = require("./gearskills");
 const S2 = require("./skills2");
-const { guildModel } = require("./guild");
+const { guildModel, partsLeft } = require("./guild");
 const { wallet, goldRate } = require("./upgrades");
 const { autoEatShare, eatHeal, killRisk } = require("./danger");
 const { anyOf } = require("./gamedata");
@@ -78,6 +78,7 @@ function builders(O, components, BON, levelOf) {
   };
 }
 
+const MODEL_IX = new WeakMap(); // a skill model -> what each of its actions gives
 function routePlan(opts) {
   const { O, components, BON, models, extras, levelOf, XP_TABLE, gpBoard, combat, skills, only } = opts;
   const B = builders(O, components, BON, levelOf);
@@ -96,7 +97,9 @@ function routePlan(opts) {
   // deadly at the Hitpoints you have now, when the whole-game plan is already past them: you may do this step sooner, so
   // such a target is never picked just for its extra XP
   const deadlyNow = (r) => !!(careful && opts.now && r.maxHit && killRisk({ maxHit: r.maxHit, hitsHr: r.hitsHr, ...opts.now }));
-  const riskOf = (r) => (r.maxHit ? killRisk({ maxHit: r.maxHit, hitsHr: r.hitsHr, maxHp, share: eatShare, heal: heals[r.eats || "Thieving"] }) : null);
+  const riskOf = (r) => (r.maxHit ? killRisk({ maxHit: r.maxHit, hitsHr: r.hitsHr, maxHp, share: eatShare, heal: r.food?.heal || heals[r.eats || "Thieving"] }) : null);
+  // a chest whose key you wear takes no lockpicks any more, but you still eat
+  const noPick = (ins) => { const l = (ins || []).filter((i) => i.food); return l.length ? l : undefined; };
   // the rows to choose from: the safe ones, unless every open one can kill you
   const safeRows = (rows) => { if (!careful) return rows; const s = rows.filter((r) => !r.risk); return s.some((r) => r.unlocked && r.xpPerHr > 0) ? s : rows; };
   const ITEM_BY = new Map(); for (const x of O.Item || []) { if (!ITEM_BY.has("MelvorBase:" + x.Id)) ITEM_BY.set("MelvorBase:" + x.Id, x); if (!ITEM_BY.has(x.Id)) ITEM_BY.set(x.Id, x); }
@@ -202,7 +205,10 @@ function routePlan(opts) {
     const did = (as, n) => { for (const [k, v] of Object.entries(as || {})) acts[k] = (acts[k] || 0) + v * n; };
     const REQ = REQof(skill);
     const beltReqs = (id) => ITEM_BY.get(id)?.Capabilities?.["MelvorBase:Toolbelt"]?.Requirements || [];
-    const produced = { ...(opts.bag?.produced || {}) }; // items made so far, by this route or the plan's earlier steps (for "make 1,000 of X first" unlocks)
+    const produced = { ...(opts.bag?.produced || {}) }; // items got so far, by this route or the plan's earlier steps (for "make 1,000 of X first" unlocks)
+    // "HerbloreItemGained" only counts what Herblore made, never the potions you steal: each skill's own count sits under "HerbloreItemGained|item"
+    const got = (it, n, sk) => { produced[it] = (produced[it] || 0) + n; if (sk) { const k = short(sk) + "ItemGained|" + it; produced[k] = (produced[k] || 0) + n; } };
+    const madeBy = (stat, it) => (/ItemGained$/.test(stat || "") ? produced[short(stat) + "|" + it] : produced[it]) || 0;
     const reqMet = (q, L, own) => {
       const ty = short(q.Type), D = q.Data || {};
       if (ty === "Level") { const sk = short(D.Component?.Entity); return (sk === skill ? L : lvl(sk)) >= D.Level; }
@@ -212,7 +218,7 @@ function routePlan(opts) {
       if (ty === "AstrologyMajorNodeUnlocked") return BON.nodes.has(short(D.MajorNode));
       // worn now, or yours (in the bank, or made by the plan) with the levels to wear it: the step that uses it says to put it on
       if (ty === "ToolbeltItemEquipped") return BON.equipped.has(short(D.Item)) || (((stock[D.Item] || 0) > 0 || (produced[D.Item] || 0) > 0) && beltReqs(D.Item).every((x) => reqMet(x, L, own)));
-      if (ty === "ItemStatistic") return statVal(D.Statistic, D.Item) + (produced[D.Item] || 0) >= D.Value;
+      if (ty === "ItemStatistic") return statVal(D.Statistic, D.Item) + madeBy(D.Statistic, D.Item) >= D.Value - 1e-6;
       if (ty === "AgilityCourseStatistic") return statVal(D.Statistic, D.Course) >= D.Value;
       if (ty === "AstrologyEventStatistic") return statVal(D.Statistic, D.Event) >= D.Value;
       return null; // anything else: keep what the model says
@@ -241,16 +247,17 @@ function routePlan(opts) {
       const rows = m.rows.map((r) => {
         const x = by.get(keyOf(r)) || r;
         // the whole row with what the route has bought and ranked up to: how many it makes, what it uses and keeps
-        if (x.full) return { ...r, ...x, inputs: keyed.has(r.id) ? undefined : x.inputs, unlocked: unlockedNow(r, L), actHr: (x.perHr || 0) / (x.successRate || 1), risk: riskOf({ ...r, ...x }) };
+        if (x.full) return { ...r, ...x, inputs: keyed.has(r.id) ? noPick(x.inputs) : x.inputs, unlocked: unlockedNow(r, L), actHr: (x.perHr || 0) / (x.successRate || 1), risk: riskOf({ ...r, ...x }) };
         const f = r.xpPerHr > 0 ? x.xpPerHr / r.xpPerHr : 1;
-        return { ...r, inputs: keyed.has(r.id) ? undefined : r.inputs, unlocked: unlockedNow(r, L), xpPerHr: x.xpPerHr, gpPerHr: x.gpPerHr, perHr: (r.perHr || 0) * f, actHr: ((r.perHr || 0) * f) / (r.successRate || 1), risk: riskOf(r), ...(r.bait ? { bait: { ...r.bait, perHr: r.bait.perHr * f } } : {}) };
+        return { ...r, inputs: keyed.has(r.id) ? noPick(r.inputs) : r.inputs, unlocked: unlockedNow(r, L), xpPerHr: x.xpPerHr, gpPerHr: x.gpPerHr, perHr: (r.perHr || 0) * f, actHr: ((r.perHr || 0) * f) / (r.successRate || 1), risk: riskOf(r), ...(r.bait ? { bait: { ...r.bait, perHr: r.bait.perHr * f } } : {}) };
       });
       return { m, rows, c2 };
     };
+    const millHr = skill === "Farming" && BON ? require("./farmplan").millOf(O, components["MelvorBase:Farming"], BON)?.xpHr || 0 : 0; // the Grain Mill grinds next to the crops
     // the rate a set of rows gives: best single action, or every plot/pen at once for passive skills
     const rateOf = (rows) => {
       if (!passive) { let b = null; for (const r of safeRows(rows)) if (r.unlocked && r.xpPerHr > 0 && (!b || r.xpPerHr > b.xpPerHr)) b = r; return b ? b.xpPerHr : 0; }
-      if (skill === "Farming") return sown(rows).reduce((a, r) => a + r.xpPerHr, 0);
+      if (skill === "Farming") { const x = sown(rows).reduce((a, r) => a + r.xpPerHr, 0); return x > 0 ? x + millHr : 0; }
       const per = {}; for (const r of rows) if (r.unlocked && r.xpPerHr > 0) { const k = r.category || r.id; per[k] = Math.max(per[k] || 0, r.xpPerHr); }
       return Object.values(per).reduce((a, b) => a + b, 0);
     };
@@ -270,7 +277,7 @@ function routePlan(opts) {
     const grow = (rows, dXP, take) => {
       const have = { ...pool }, got = new Map(), name = "Best crop in every plot"; let left = dXP, h = 0;
       for (let i = 0; i < 60 && left > 1e-6; i++) {
-        const set = sown(rows, have), rate = set.reduce((a, r) => a + r.xpPerHr, 0); if (!(rate > 0)) return null;
+        const set = sown(rows, have), crops = set.reduce((a, r) => a + r.xpPerHr, 0), rate = crops + millHr; if (!(crops > 0)) return null;
         const need = new Map(); for (const r of set) for (const s of sownHr(r)) need.set(s.id, (need.get(s.id) || 0) + s.hr);
         let dt = left / rate; for (const [id, hr] of need) if ((have[id] || 0) > 0 && hr > 0 && have[id] / hr < dt) dt = Math.max(1, have[id] / hr);
         for (const [id, hr] of need) { const n = hr * dt, b = Math.min(have[id] || 0, n); have[id] = (have[id] || 0) - b; if (n - b > 1e-9) got.set(id, (got.get(id) || 0) + n - b); }
@@ -288,7 +295,8 @@ function routePlan(opts) {
     let rowsL = [], prodL = new Map();
     const prodIndex = (list) => { const ix = new Map(); for (const x of list) for (const it of Object.keys(x.r.items || {})) { if (!ix.has(it)) ix.set(it, []); ix.get(it).push(x); } return ix; };
     let prodOthers;
-    const indexOthers = () => { prodOthers = prodIndex(others.flatMap((m) => m.rows.map((r) => ({ r, skill: m.skill, pas: !!m.passive })))); unitMemo.clear(); };
+    const ofModel = (m) => { let ix = MODEL_IX.get(m); if (!ix) MODEL_IX.set(m, (ix = prodIndex(m.rows.map((r) => ({ r, skill: m.skill, pas: !!m.passive }))))); return ix; }; // a model's own index is made once
+    const indexOthers = () => { const ixs = others.map(ofModel), memo = new Map(); prodOthers = { get: (it) => { let l = memo.get(it); if (!l) memo.set(it, (l = ixs.flatMap((ix) => ix.get(it) || []))); return l; } }; unitMemo.clear(); };
     indexOthers();
     // XP a batch of gathering gave: a level gained rebuilds that skill's actions, so the next batch is gathered faster
     const train = (xs, qty) => {
@@ -323,7 +331,7 @@ function routePlan(opts) {
         for (const r of modelAt(sk, l).rows) {
           if (!r.unlocked || !(r.xpPerHr > 0) || (careful && riskOf(r))) continue;
           const acts = (r.perHr || 0) / (r.successRate || 1) / r.xpPerHr; let c = 1 / r.xpPerHr, ok = true;
-          for (const i of r.inputs || []) { const u = unit(i.Item); if (!u) { ok = false; break; } c += acts * i.Quantity * (u.h + u.hp); }
+          for (const i of r.inputs || []) { const u = unit(i.Item); if (!u) { if (i.food) continue; ok = false; break; } c += acts * i.Quantity * (u.h + u.hp); }
           if (ok && (!best || c < best.c)) best = { r, c, acts };
         }
         if (!best) return null;
@@ -356,23 +364,23 @@ function routePlan(opts) {
         for (const w of beltReqs(D.Item)) { const x = meet(w, take, why, depth + 1); if (x == null) return null; h += x; }
         if ((stock[D.Item] || 0) + (produced[D.Item] || 0) > 0) return h;
         if (!unit(D.Item)) { // its recipe is a few levels away
-          const mk = (prodOthers.get(D.Item) || []).filter((x) => !x.pas && x.r.level > lvl(x.skill) && x.r.level <= TARGET && (x.r.inputs || []).every((i) => unit(i.Item)) && (REQof(x.skill).get(x.r.id) || []).every((y) => short(y.Type) === "Level" ? short(y.Data?.Component?.Entity) === x.skill || reqMet(y, lastL || 1, owned) : reqMet(y, lastL || 1, owned))).sort((a, b) => a.r.level - b.r.level)[0];
+          const mk = (prodOthers.get(D.Item) || []).filter((x) => !x.pas && x.r.level > lvl(x.skill) && x.r.level <= TARGET && (x.r.inputs || []).every((i) => i.food || unit(i.Item)) && (REQof(x.skill).get(x.r.id) || []).every((y) => short(y.Type) === "Level" ? short(y.Data?.Component?.Entity) === x.skill || reqMet(y, lastL || 1, owned) : reqMet(y, lastL || 1, owned))).sort((a, b) => a.r.level - b.r.level)[0];
           const x = mk ? raise(mk.skill, mk.r.level, take, itemName(D.Item), depth + 1) : null; if (x == null) return null;
           h += x; if (!take) return h;
         }
         const u = unit(D.Item); if (!u) return take ? h : null;
         if (!take) return h + u.h + u.hp;
-        const mh = matHours(gatherCost(D.Item, 1, true)); produced[D.Item] = (produced[D.Item] || 0) + 1;
+        const mh = matHours(gatherCost(D.Item, 1, true)); got(D.Item, 1, unit(D.Item)?.skill);
         opens.push({ kind: "get", item: itemName(D.Item), need: 1, have: 0, target: D.Item, why, skill: u.skill, action: u.how.split(": ").slice(1).join(": "), hours: mh });
         return h + mh;
       }
-      const target = D.Item || D.Enemy || D.Animal || D.Recipe || D.Currency, have = statVal(D.Statistic, target) + (D.Item ? produced[D.Item] || 0 : 0), need = D.Value - have;
+      const target = D.Item || D.Enemy || D.Animal || D.Recipe || D.Currency, have = statVal(D.Statistic, target) + (D.Item ? madeBy(D.Statistic, D.Item) : 0), need = D.Value - have;
       if (!(need > 0)) return 0;
       const put = (o) => { if (take) opens.push({ need: D.Value, have, stat: D.Statistic, target, why, hours: 0, ...o }); return o.hours || 0; };
       if (ty === "ItemStatistic") {
         const u = unit(D.Item); let h = 0;
         if (u && closed(u.skill)) { h = openSkill(u.skill, take, depth + 1); if (h == null) return null; }
-        if (u && take) { train(u.xs, need); did(u.as, need); if (!/Bank/.test(D.Statistic)) produced[D.Item] = (produced[D.Item] || 0) + need; else pool[D.Item] = (pool[D.Item] || 0) + need; }
+        if (u && take) { train(u.xs, need); did(actsOf(u), need); if (!/Bank/.test(D.Statistic)) got(D.Item, need, /ItemGained$/.test(D.Statistic) ? short(D.Statistic).replace(/ItemGained$/, "") : u.skill); else pool[D.Item] = (pool[D.Item] || 0) + need; }
         return h + put({ kind: "get", item: itemName(D.Item), skill: u?.skill || null, action: u ? u.how.split(": ").slice(1).join(": ") : null, hours: u ? need * (u.h + u.hp) : 0 });
       }
       if (ty === "HuntingAnimalStatistic") {
@@ -407,50 +415,65 @@ function routePlan(opts) {
       }
       return rateMemo.get(k);
     };
+    // what opening gives (a Seaweed Clump: 100 Seaweed): the ones in the bank count as the items inside, and where the clump comes from is where they come from
+    const OPENS = S2.opensOf(O), haveOf = (item) => (OPENS.get(item) || []).reduce((a, c) => a + Math.floor(pool[c.id] || 0) * c.qty, pool[item] || 0);
+    const openUp = (item, qty) => { for (const c of OPENS.get(item) || []) { const n = Math.min(Math.floor(pool[c.id] || 0), Math.ceil((qty - (pool[item] || 0)) / c.qty - 1e-9)); if (n > 0) { pool[c.id] -= n; pool[item] = (pool[item] || 0) + n * c.qty; } } };
+    let cut = 0; // times a search stopped for going round in circles or too deep
     function unit(item, seen = new Set()) {
       if (unitMemo.has(item)) return unitMemo.get(item);
-      if (seen.has(item) || seen.size > 4) return null;
-      const s2 = new Set(seen); s2.add(item);
+      if (seen.has(item) || seen.size > 4) { cut++; return null; }
+      const cut0 = cut, s2 = new Set(seen); s2.add(item);
       let best = null; const all = [];
       const consider = (r, sk, pas) => {
-        const per = (r.items || {})[item], risk = riskOf(r);
-        if (careful && risk && best && !best.risk) return; // a safe way always beats a deadly one
-        if (!r.unlocked || !(per > 0) || !(r.perHr > 0) || (r.inputs || []).some((i) => i.Item === item)) return;
+        const per = (r.items || {})[item]; if (!r.unlocked || !(per > 0) || !(r.perHr > 0) || (r.inputs || []).some((i) => i.Item === item)) return;
+        const risk = riskOf(r); if (careful && risk && best && !best.risk) return; // a safe way always beats a deadly one
         // a fish set as the spot's priority fish comes faster (Skilled Angler rank, maybe reached on this route)
         const prio = r.prio?.[item] > 1 && (r.prioOk || (sk === skill && r.prioRank && ranks.has(r.prioRank))) ? r.prio[item] : 1;
         const made = r.perHr * per * prio, actPerUnit = (r.actHr || r.perHr / (r.successRate || 1)) / made;
         // growing in plots runs in the background: kept apart from active hours
         let h = pas ? 0 : 1 / made, hp = pas ? 1 / made : 0, x = sk === skill ? r.xpPerHr / made : 0;
         // XP per unit for every skill in the chain (cutting the logs AND burning them for ash), for the master plan
-        const xs = {}, as = {}; if (!pas && r.xpPerHr > 0) xs[sk] = r.xpPerHr / made;
-        if (!pas) as[sk + "|" + keyOf(r)] = r.perHr / made; // and how much of each action it is
+        const xs = {}, inp = []; if (!pas && r.xpPerHr > 0) xs[sk] = r.xpPerHr / made;
         for (const i of r.inputs || []) {
-          const u = unit(i.Item, s2); if (!u) return; const k = actPerUnit * i.Quantity;
-          h += k * u.h; hp += k * u.hp; x += k * u.xp;
-          for (const [s3, v] of Object.entries(u.xs || {})) xs[s3] = (xs[s3] || 0) + k * v;
-          for (const [s3, v] of Object.entries(u.as || {})) as[s3] = (as[s3] || 0) + k * v;
+          const u = unit(i.Item, s2); if (!u) { if (i.food) continue; return; } const k = actPerUnit * i.Quantity; // food that can't be timed (the chest gives the grain for the sushi you eat there) never closes a way
+          h += k * u.h; hp += k * u.hp; x += k * u.xp; inp.push([k, u]);
+          for (const s3 in u.xs) xs[s3] = (xs[s3] || 0) + k * u.xs[s3];
         }
-        const way = { r, h, hp, xp: x, xs, as, risk, how: sk + ": " + r.name + (pas ? " (grows in your plots)" : prio > 1 ? " (set it as your priority fish)" : ""), skill: sk, from: (r.inputs || []).map((i) => ({ id: i.Item, per: actPerUnit * i.Quantity })) };
+        const way = { r, h, hp, xp: x, xs, own: pas ? null : [sk, r.perHr / made], inp, risk, how: sk + ": " + r.name + (pas ? " (grows in your plots)" : prio > 1 ? " (set it as your priority fish)" : ""), skill: sk, acts: actPerUnit };
         all.push(way); if (!best || (careful && best.risk && !risk) || h + hp < best.h + best.hp) best = way;
       };
       for (const r of prodL.get(item) || []) consider(r, skill, passive);
       for (const x of prodOthers.get(item) || []) consider(x.r, x.skill, x.pas);
+      for (const c of OPENS.get(item) || []) {
+        const u = unit(c.id, s2); if (!u || !u.r) continue; const per = (o) => Object.fromEntries(Object.entries(o || {}).map(([k, v]) => [k, v / c.qty]));
+        const way = { ...u, h: u.h / c.qty, hp: u.hp / c.qty, xp: u.xp / c.qty, xs: per(u.xs), own: null, inp: [[1 / c.qty, u]], acts: u.acts / c.qty, how: u.how.replace(/ \([^)]*\)$/, "") + " (then open the " + (ITEM_BY.get(c.id)?.DisplayName?.Plural || itemName(c.id)) + ")" };
+        all.push(way); if (!best || (careful && best.risk && !way.risk) || (!(careful && way.risk && !best.risk) && way.h + way.hp < best.h + best.hp)) best = way;
+      }
       // gathering also trains its skill, so the hours its XP saves there count for it: the Thug Chief gives lockpicks a
       // little slower than the Thug but far more XP. Only among ways at most NEAR times as slow: training needs no more than 99
       const saved = (w) => Object.entries(w.xs).reduce((a, [sk, v]) => a + (bestRate(sk) > 0 ? v / bestRate(sk) : 0), 0);
-      if (best) { const T = (w) => w.h + w.hp, T0 = T(best), safe = !(careful && !best.risk); for (const w of all) if (T(w) <= T0 * NEAR && (safe || !w.risk) && !deadlyNow(w.r) && T(w) - saved(w) < T(best) - saved(best) - 1e-12) best = w; }
+      if (best) { const T = (w) => w.h + w.hp, T0 = T(best), safe = !(careful && !best.risk); if (all.length > 1) { let net = T(best) - saved(best); for (const w of all) if (w !== best && T(w) <= T0 * NEAR && (safe || !w.risk) && !deadlyNow(w.r)) { const x = T(w) - saved(w); if (x < net - 1e-12) { best = w; net = x; } } } }
       // or the shop: its gold is time at your best overnight GP/hr
       for (const b of bestGpHr > 0 && buying ? shopItems(O).get(item) || [] : []) {
         if (!b.reqs.every((q) => reqMet(q, lastL, owned) === true)) continue;
         const h = b.gp / bestGpHr, saves = best ? saved(best) : 0;
-        if (!best || (careful && best.risk) || h < best.h + best.hp - saves) eyed = true, best = { h, hp: 0, xp: 0, xs: {}, risk: null, gp: b.gp, how: "Shop: " + b.name, skill: "Shop", from: [] };
+        if (!best || (careful && best.risk) || h < best.h + best.hp - saves) eyed = true, best = { h, hp: 0, xp: 0, xs: {}, risk: null, gp: b.gp, how: "Shop: " + b.name, skill: "Shop" };
       }
-      unitMemo.set(item, best);
+      // an answer from a search that was cut off only holds for that search: asked by itself, the item may be easy to get
+      if (cut === cut0 || !seen.size) unitMemo.set(item, best);
       return best;
     }
+    // what one of an item takes: how much of each action ("Skill|row"), and the things it's made from
+    function actsOf(w) {
+      if (w.as) return w.as; const as = w.own ? { [w.own[0] + "|" + keyOf(w.r)]: w.own[1] } : {};
+      for (const [k, u] of w.inp || []) { const a = actsOf(u); for (const s3 in a) as[s3] = (as[s3] || 0) + k * a[s3]; }
+      return (w.as = as);
+    }
+    const fromOf = (w) => (w.r ? (w.r.inputs || []).map((i) => ({ id: i.Item, per: w.acts * i.Quantity })) : []);
     function whyNoItem(item, depth = 0) {
       if (depth > 4) return itemName(item);
       const all = [...(prodL.get(item) || []).map((r) => ({ r, sk: skill })), ...(prodOthers.get(item) || []).map((x) => ({ r: x.r, sk: x.skill }))];
+      if (!all.length && OPENS.has(item)) return whyNoItem(OPENS.get(item)[0].id, depth + 1);
       if (!all.length) { const b = shopItems(O).get(item)?.[0]; return itemName(item) + (b ? " (" + b.gp.toLocaleString("en-GB") + " GP each in the shop)" : droppedBy(O, item) ? " (dropped by " + droppedBy(O, item) + ")" : NO_WAY); }
       const open1 = all.filter((x) => x.r.unlocked);
       // the action that's named after the item (Mining "Dawnsteel Ore"), not a rare drop somewhere else
@@ -466,11 +489,13 @@ function routePlan(opts) {
     // gather what's missing for qty of an item: bank first; returns hours, XP for this skill, and how (parts: a better
     // way can open as the gathering skill levels up). take = really do it: the bank is used up and the XP counts
     function gatherCost(item, qty, take) {
-      const have = Math.max(0, Math.min(pool[item] || 0, qty)), miss = qty - have;
+      const have = Math.max(0, Math.min(haveOf(item), qty)), miss = qty - have;
+      if (take && OPENS.has(item)) openUp(item, have);
       if (take) pool[item] = (pool[item] || 0) - have;
       if (miss <= 1e-9) return { h: 0, hp: 0, xp: 0, how: null, bank: have };
       const u = unit(item);
       if (!u) return null;
+      if (!take) return { h: miss * u.h, hp: miss * u.hp, xp: miss * u.xp, how: u.how, item, qty: miss, bank: have, from: fromOf(u), parts: [{ how: u.how, qty: miss, h: miss * u.h, hp: miss * u.hp, xs: Object.fromEntries(Object.entries(u.xs).map(([k, v]) => [k, miss * v])), risk: u.risk || null, gp: miss * (u.gp || 0) }] };
       const parts = [];
       const add = (w, n) => {
         let p = parts.find((x) => x.how === w.how);
@@ -480,23 +505,23 @@ function routePlan(opts) {
       };
       let xpOwn = 0;
       for (let left = miss; left > 0; ) {
-        const w = take ? unit(item) || u : u, n = take ? Math.min(left, toNextLevel(w.xs)) : left;
-        if (take && w.gp > 0) bought = true;
-        if (take) for (const sk of Object.keys(w.xs)) if (sk !== skill && closed(sk)) openSkill(sk, true);
+        const w = unit(item) || u, n = Math.min(left, toNextLevel(w.xs));
+        if (w.gp > 0) bought = true;
+        for (const sk of Object.keys(w.xs)) if (sk !== skill && closed(sk)) openSkill(sk, true);
         add(w, n); xpOwn += n * w.xp; left = left - n > 1e-9 ? left - n : 0;
-        if (take) { did(w.as, n); train(w.xs, n); }
+        did(actsOf(w), n); train(w.xs, n);
       }
-      return { h: parts.reduce((a, p) => a + p.h, 0), hp: parts.reduce((a, p) => a + p.hp, 0), xp: xpOwn, how: u.how, item, qty: miss, bank: have, from: u.from, parts };
+      return { h: parts.reduce((a, p) => a + p.h, 0), hp: parts.reduce((a, p) => a + p.hp, 0), xp: xpOwn, how: u.how, item, qty: miss, bank: have, from: fromOf(u), parts };
     }
     // effective rate of a row for dXP: main action time + gathering what the bank doesn't cover
     function evalRow(r, dXP, take) {
       const hMain = dXP / r.xpPerHr, att = r.actHr * hMain;
       // nothing is taken or trained for a batch that can't be finished
-      if (take && !passive && (r.inputs || []).some((i) => att * i.Quantity - (pool[i.Item] || 0) > 1e-9 && !unit(i.Item))) return null;
+      if (take && !passive && (r.inputs || []).some((i) => !i.food && att * i.Quantity - haveOf(i.Item) > 1e-9 && !unit(i.Item))) return null;
       let hG = 0, hP = 0, xG = 0; const how = [], use = [];
       for (const i of passive ? [] : r.inputs || []) {
         const g = gatherCost(i.Item, att * i.Quantity, take);
-        if (!g) return null;
+        if (!g) { if (i.food) continue; return null; }
         use.push({ id: i.Item, item: itemName(i.Item), need: att * i.Quantity, acts: att, keep: i.keep || 0, bank: g.bank || 0, gather: g.qty || 0, how: g.how || null, from: g.from || null });
         hG += g.h; hP += g.hp; xG += g.xp; for (const p of g.parts || []) how.push({ id: g.item, item: itemName(g.item), qty: p.qty, how: p.how, h: p.h + p.hp, plots: p.hp > 0, xs: p.xs, risk: p.risk, gp: p.gp || 0 });
       }
@@ -609,7 +634,7 @@ function routePlan(opts) {
         }
         if (any) rebuild();
       };
-      const done = (g, how, hours, note, use, wait, mats, waitH) => { routeDone.set(g.task, { points: g.points, how }); ev.tasks.push({ task: g.task, what: g.what, points: g.points, mode: how, hours, how: g.how, note: note || null, mats: mats || null, wait: wait || null, waitH: waitH || 0, risk: (how === "detour" || how === "after" || how === "finish") ? rowOf(g)?.risk || g.risk || null : null, use: use || null, type: g.type || null, have: g.have ?? null, need: g.need ?? null, rowSkill: g.rowSkill || null }); };
+      const done = (g, how, hours, note, use, wait, mats, waitH) => { routeDone.set(g.task, { points: g.points, how }); ev.tasks.push({ task: g.task, what: g.what, points: g.points, mode: how, hours, how: g.how, note: note || null, mats: mats || null, wait: wait || null, waitH: waitH || 0, risk: (how === "detour" || how === "after" || how === "finish") ? rowOf(g)?.risk || g.risk || null : null, food: how === "detour" || how === "after" ? (rowOf(g)?.food?.bonus ? rowOf(g).food.name : null) : null, use: use || null, type: g.type || null, have: g.have ?? null, need: g.need ?? null, rowSkill: g.rowSkill || null }); };
       const open = () => G.rows.filter((g) => !routeDone.has(g.task) && g.hours != null && g.type !== "Level");
       const rowOf = (g) => {
         const r = g.rowSkill === skill ? rows.find((x) => x.id === g.row || keyOf(x) === g.row) : null;
@@ -619,14 +644,21 @@ function routePlan(opts) {
         return { ...r, baited: true, perHr: r.perHr * f, actHr: r.actHr * f, xpPerHr: r.xpPerHr * f, gpPerHr: r.gpPerHr * f, inputs: [...(r.inputs || []), { Item: g.bait.item, Quantity: g.bait.tries }] };
       };
       const itemGp = (r) => (r ? r.gpPerHr - (r.perHr || 0) * (r.gold || 0) : 0); // items only, without stolen coins (guild.js)
+      // a goal met by any of many things (nodes in total, journal animals): what's gained on each so far counts
+      const known = (g) => Object.fromEntries(g.parts.of.map((x) => [x.row, progress.get("+" + x.row) || 0]));
+      const partly = (g, note) => { const w = partsLeft(g.parts, known(g)); if (!w) return; progress.set(g.task, Math.min(1, Math.max(0, 1 - w.hours / g.hours))); if (w.hours <= 1e-9) done(g, "along", 0, note); };
       // every hour on an action moves every task that action counts for (same action, items it drops, GP it makes, or pace)
       const credit = (R, h, by) => {
         // what the gathering did of this skill's own actions moves its tasks too
         if (!by) creditActs(Object.entries(acts).filter(([k, n]) => n > 0 && k.startsWith(skill + "|")).map(([k, n]) => { acts[k] = 0; return [k.slice(skill.length + 1), n]; }), "own");
         if (!(h > 0)) return;
-        for (const [it, q] of Object.entries(R?.items || {})) produced[it] = (produced[it] || 0) + h * (R.perHr || 0) * q;
+        for (const [it, q] of Object.entries(R?.items || {})) got(it, h * (R.perHr || 0) * q, skill);
+        // knowledge or journal XP gained on this row, kept with the progress ("+Iridan")
+        const gives = R?.knowledgeHr || (R?.journalPerCatch || 0) * (R?.perHr || 0);
+        if (gives > 0) progress.set("+" + R.id, (progress.get("+" + R.id) || 0) + h * gives);
         for (const g of open()) {
           if (g.hours === 0) continue;
+          if (g.parts) { if (gives > 0) partly(g, by === "other" ? "gathering" : null); continue; }
           if (g.bait && !R?.baited) continue; // only catches with bait on count: plain training doesn't move it
           if (g.needsBuy && !g.needsBuy.every((id) => owned.has(id))) continue; // its chance comes from a purchase the route hasn't made
           const left = Math.max(1e-9, (g.need ?? 0) - (g.have ?? 0));
@@ -646,13 +678,13 @@ function routePlan(opts) {
         }
       };
       const creditActs = (list, by) => { for (const [k, n] of list) { const r = rows.find((x) => keyOf(x) === k); if (r?.perHr > 0 && n > 0) credit(r, n / r.perHr, by); } };
-      const missing = (r) => [...new Set((r?.inputs || []).filter((i) => !unit(i.Item)).map((i) => whyNoItem(i.Item)))];
+      const missing = (r) => [...new Set((r?.inputs || []).filter((i) => !i.food && !unit(i.Item)).map((i) => whyNoItem(i.Item)))];
       // the quickest action for a task can eat more materials than another one that counts, or need something you can't
       // get: then the quickest other one, materials included. When that takes ages and the quick way only waits for a
       // level, `leave` = why it's left for later
       const otherWay = (g) => {
         const q = Math.max(0, 1 - (progress.get(g.task) || 0)), r0 = rowOf(g), makes = (r) => (r.items || {})[g.item] * r.perHr;
-        if (!r0?.inputs?.length || g.bait) return g; // a bait task keeps its animal: the bait is that animal's own
+        if (!r0?.inputs?.some((i) => !i.food) || g.bait) return g; // a bait task keeps its animal: the bait is that animal's own
         const e0 = evalRow(r0, r0.xpPerHr * q * g.hours, false), T0 = e0 ? Math.max(e0.hMain + e0.hG, e0.hP) : null;
         const pace = (r) => (g.rowFrac ? g.rowFrac[keyOf(r)] ?? g.rowFrac[r.id] : g.type === "ActionGainItemValue" ? itemGp(r) / itemGp(r0) : g.item && makes(r0) > 0 ? makes(r) / makes(r0) : 0);
         let best = null;
@@ -711,7 +743,7 @@ function routePlan(opts) {
           const bon = chain.flatMap((x) => BON.bonusesOf(x.Provides?.Bonuses));
           const rr = bon.length ? new Map(m.rerate([...extra, ...bon]).map((y) => [y.id, y])) : null;
           const own2 = new Set([...owned, ...chain.map((x) => x.Id)]);
-          const rB = worth1(rows.map((r) => { const y = rr?.get(keyOf(r)), q = y?.full ? { ...r, ...y, inputs: keyed.has(r.id) ? undefined : y.inputs, actHr: (y.perHr || 0) / (y.successRate || 1) } : y ? { ...r, xpPerHr: y.xpPerHr } : r; return { ...q, unlocked: unlockedNow(r, L, own2) }; }));
+          const rB = worth1(rows.map((r) => { const y = rr?.get(keyOf(r)), q = y?.full ? { ...r, ...y, inputs: keyed.has(r.id) ? noPick(y.inputs) : y.inputs, actHr: (y.perHr || 0) / (y.successRate || 1) } : y ? { ...r, xpPerHr: y.xpPerHr } : r; return { ...q, unlocked: unlockedNow(r, L, own2) }; }));
           const cost = chainCost(chain);
           const saved = rB > rNow * 1.0001 ? (xpLeft / rNow) * (1 - rNow / rB) : 0;
           if (!cost || saved - cost.h <= 0) { rejected.set(sp.Id, { owned: owned.size, ranks: ranks.size, level: L }); continue; }
@@ -745,7 +777,7 @@ function routePlan(opts) {
             // "Mining 8 or Strength 8": a few low levels in another skill; or clothes the place asks for
             if (met === false && /^(AnyOf|ToolbeltItemEquipped)$/.test(short(q.Type))) { const h = meet(q, false, r.name, 0); if (h == null) { ok = false; break; } cost += h; plan.push({ q }); continue; }
             if (met === null || short(q.Type) !== "ItemStatistic") { ok = false; break; }
-            const it = q.Data.Item, need = q.Data.Value - statVal(q.Data.Statistic, it) - (produced[it] || 0);
+            const it = q.Data.Item, need = q.Data.Value - statVal(q.Data.Statistic, it) - madeBy(q.Data.Statistic, it);
             const P = rows.filter((x) => x.unlocked && (x.items || {})[it] > 0 && x.perHr > 0).sort((a, b) => b.perHr * b.items[it] - a.perHr * a.items[it])[0];
             if (!P) { ok = false; break; }
             const h = need / (P.perHr * P.items[it]);
@@ -784,17 +816,20 @@ function routePlan(opts) {
       if (!atTarget && waitsTooLong(main)) return { skill, level: L, error: waitWhy(main, L) };
 
       // 2b. a locked chest takes a lockpick per try, but its own key (two halves, one of them from the chest itself) opens
-      // it for good: worth it when the chest's guild tasks would use up more lockpicks than the halves take to get
+      // it for good: worth it when the chest's guild tasks would use up more lockpicks than the halves take to get. After 99
+      // a key with its own guild task ("Equip Bank Chest Key") is got either way: first, so its chest takes no lockpicks
+      const equipOf = (r) => G.rows.filter((g) => /ItemEquipped$/.test(g.type || "") && g.what === "Equip " + itemName(r.key.item) && !routeDone.has(g.task));
       for (const r of mode === "full" && rows.some((x) => x.key) ? rows.slice() : []) {
-        if (!r.key || !r.unlocked || !r.inputs?.length || keyed.has(r.id) || !r.key.parts.length || !(r.perHr > 0)) continue;
-        const pick = unit(r.inputs[0].Item), hMax = Math.max(0, ...open().filter((g) => g.row === keyOf(r) && (atTarget || g.type !== "ActionGainItemValue")).map((g) => g.hours * (1 - (progress.get(g.task) || 0))));
+        const lp = (r.inputs || []).find((i) => !i.food); if (!r.key || !r.unlocked || !lp || keyed.has(r.id) || !r.key.parts.length || !(r.perHr > 0)) continue;
+        const pick = unit(lp.Item), hMax = Math.max(0, ...open().filter((g) => g.row === keyOf(r) && (atTarget || g.type !== "ActionGainItemValue")).map((g) => g.hours * (1 - (progress.get(g.task) || 0))));
         const held = (pool[r.key.item] || 0) > 0, own = held ? [] : r.key.parts.filter((p) => (r.items || {})[p] > 0 && !(pool[p] >= 1)), rest = held ? [] : r.key.parts.filter((p) => !own.includes(p) && !(pool[p] >= 1));
-        const tries = Math.max(0, ...own.map((p) => 1 / (r.perHr * r.items[p]))), others1 = rest.map((p) => unit(p));
+        const tries = Math.max(0, ...own.map((p) => GS.firstN(r.dbl, 1) / (r.perHr * r.items[p]))), others1 = rest.map((p) => unit(p)), one = new Map(rest.map((p, i) => [p, GS.firstN(others1[i]?.r?.dbl, 1)]));
         // the same target can drop the other half while you get the lockpicks from it: no time of its own then
-        const pickH = pick && !(pick.gp > 0) ? Math.max(0, tries * r.actHr * r.inputs[0].Quantity - (pool[r.inputs[0].Item] || 0)) * pick.h : 0, along = new Set(rest.filter((p) => pickH * (pick?.r?.perHr || 0) * (pick?.r?.items?.[p] || 0) >= 1));
-        if (!(hMax > tries) || (!held && !pick) || others1.some((u) => !u)) continue;
-        const saved = pick ? (hMax - tries) * r.actHr * r.inputs[0].Quantity * (pick.h + pick.hp) : Infinity, cost = others1.reduce((a, u, i) => a + (along.has(rest[i]) ? 0 : u.h + u.hp), 0);
-        if (!(saved > cost)) continue;
+        const pickH = pick && !(pick.gp > 0) ? Math.max(0, tries * r.actHr * lp.Quantity - (pool[lp.Item] || 0)) * pick.h : 0, along = new Set(rest.filter((p) => pickH * (pick?.r?.perHr || 0) * (pick?.r?.items?.[p] || 0) >= GS.firstN(pick?.r?.dbl, 1)));
+        const must = atTarget && !held && equipOf(r).length > 0;
+        if ((!(hMax > tries) && !must) || (!held && !pick) || others1.some((u) => !u)) continue;
+        const saved = pick ? (hMax - tries) * r.actHr * lp.Quantity * (pick.h + pick.hp) : Infinity, cost = others1.reduce((a, u, i) => a + (along.has(rest[i]) ? 0 : (u.h + u.hp) * one.get(rest[i])), 0);
+        if (!(saved > cost) && !must) continue;
         if (!atTarget && !held) { // before 99 it has to train nearly as fast as the best action, like any guild task
           const e = tries > 0 ? evalRow(r, r.xpPerHr * tries, false) : null; if (tries > 0 && !e) continue;
           const T = e ? Math.max(e.hMain + e.hG, e.hP) : 0, H = T + cost, per = H > 0 ? Math.min(((e?.eff || 0) * T) / H, (XP_TABLE[TARGET] - xp) / H) : Infinity;
@@ -807,8 +842,8 @@ function routePlan(opts) {
           for (const p of own) ev.unlocks.push({ name: r.key.name, by: r.name, qty: 1, item: itemName(p), hours: T / own.length, use: e.use, key: true, id: p, keyItem: r.key.item, gh: (e.hG + e.hP) / own.length });
         }
         for (const p of rest) { if (along.has(p)) { ev.unlocks.push({ name: r.key.name, by: pick.r.name, qty: 1, item: itemName(p), hours: 0, use: [], key: true, id: p, keyItem: r.key.item, along: true }); continue; }
-          const g = gatherCost(p, 1, true); if (!g) continue; xp += g.xp; t.detour += g.h + g.hp; ev.unlocks.push({ name: r.key.name, by: String(g.how || "").split(": ").slice(1).join(": ") || skill, qty: 1, item: itemName(p), hours: g.h + g.hp, use: [], key: true, id: p, keyItem: r.key.item }); }
-        for (const g of G.rows) if (/ItemEquipped$/.test(g.type || "") && g.what === "Equip " + itemName(r.key.item) && !routeDone.has(g.task)) done(g, "along", 0); // the key goes on your toolbelt: that's a guild task of its own
+          const g = gatherCost(p, one.get(p), true); if (!g) continue; xp += g.xp; t.detour += g.h + g.hp; ev.unlocks.push({ name: r.key.name, by: String(g.how || "").split(": ").slice(1).join(": ") || skill, qty: 1, item: itemName(p), hours: g.h + g.hp, use: [], key: true, id: p, keyItem: r.key.item }); }
+        for (const g of equipOf(r)) done(g, "along", 0); // the key goes on your toolbelt: that's a guild task of its own
         if (!held) pool[r.key.item] = 1; // kept for the steps after this one
         else if (stock[r.key.item] > 0) ev.unlocks.push({ name: r.name + " without lockpicks", by: "your bank", qty: 1, item: r.key.name, hours: 0, use: [], key: true });
         keyed.add(r.id); extra.push(...BON.bonusesOf(r.key.bonuses));
@@ -819,9 +854,11 @@ function routePlan(opts) {
       if (!atTarget && mode === "full" && !passive) {
         // judged on the whole task, materials included (the bank may cover an hour of it but not all of it);
         // XP past 99 is no help here, so a huge task waits until after 99
-        const eff = (g, h) => { const r = rowOf(g); if (!r) return { e: 0, T: h }; if (!r.inputs?.length) return { e: r.xpPerHr, T: h }; const e = evalRow(r, r.xpPerHr * h, false); return e ? { e: e.eff, T: Math.max(e.hMain + e.hG, e.hP) } : { e: 0, T: h }; };
+        const eff = (g, h) => { const r = rowOf(g); if (!r) return { e: 0, T: h }; if (!r.inputs?.length) return { e: r.xpPerHr, T: h }; const e = evalRow(r, r.xpPerHr * h, false); return e ? { e: e.eff, T: Math.max(e.hMain + e.hG, e.hP), picks: r.key && !keyed.has(r.id) ? e.hG : 0 } : { e: 0, T: h }; };
         const cands = open().filter((g) => g.row && g.hours > 0 && !(g.needsBuy || []).some((id) => !owned.has(id)) && !(careful && (rowOf(g)?.risk || g.risk)) && g.type !== "ActionGainItemValue" && !(g.item && (main.r.items || {})[g.item] > 0) && !(g.row === keyOf(main.r) || g.row === main.r.id))
-          .map((g) => { const h = (1 - (progress.get(g.task) || 0)) * g.hours; const x = eff(g, h); return { g, h: x.T, e: Math.min(x.e, (XP_TABLE[TARGET] - xp) / x.T) }; }).sort((a, b) => b.e - a.e);
+          .map((g) => { const h = (1 - (progress.get(g.task) || 0)) * g.hours; const x = eff(g, h); return { g, h: x.T, picks: x.picks, e: Math.min(x.e, (XP_TABLE[TARGET] - xp) / x.T) }; })
+          .filter((c) => !(c.picks > 1)) // hours of stealing lockpicks for a chest: that task waits until you have its key
+          .sort((a, b) => b.e - a.e);
         for (const c of cands) {
           if (routeDone.has(c.g.task)) continue;
           if (levelOf(xp) > L) break; // re-rate the rest at the new level
@@ -846,7 +883,7 @@ function routePlan(opts) {
         t.main += main.hMain * k; t.gather += main.hG * k; t.wait += T - (main.hMain + main.hG) * k;
         xp += dXP; putOn(main.r);
         credit(main.r, main.hMain * k); earn(main.r, main.hMain * k);
-        ev.main = { id: keyOf(main.r), name: main.r.name, xpPerHr: main.r.xpPerHr, eff: main.eff, hours: T, risk: main.r.risk || null, gather: main.how, use: main.use || [] };
+        ev.main = { id: keyOf(main.r), name: main.r.name, xpPerHr: main.r.xpPerHr, eff: main.eff, hours: T, risk: main.r.risk || null, food: main.r.food?.bonus ? main.r.food.name : null, gather: main.how, use: main.use || [] };
       }
 
       // 5. after 99: the rest of the guild, most points per hour first (passive skills run in the background).
@@ -863,7 +900,7 @@ function routePlan(opts) {
           for (const d of todo) {
             if (d.meetH != null) { cost += d.meetH; continue; }
             if (d.sp) { if (own2.has(d.sp.Id)) continue; own2.add(d.sp.Id); bon.push(...BON.bonusesOf(d.sp.Provides?.Bonuses)); cost += shopCost(d.sp, false)?.h || 0; continue; }
-            const need = d.q.Data.Value - statVal(d.q.Data.Statistic, d.it) - (produced[d.it] || 0); if (!(need > 0)) continue;
+            const need = d.q.Data.Value - statVal(d.q.Data.Statistic, d.it) - madeBy(d.q.Data.Statistic, d.it); if (!(need > 1e-6)) continue;
             const h = need / (d.P.perHr * d.P.items[d.it]), e = evalRow(d.P, d.P.xpPerHr * h, false), T = e ? Math.max(e.hMain + e.hG, e.hP) : h;
             // making them also moves open tasks about that same action: that part isn't extra
             const alsoDone = Math.max(0, ...open().filter((g) => g.row === keyOf(d.P) || g.row === d.P.id).map((g) => Math.min(h, hoursOf(g))));
@@ -926,8 +963,8 @@ function routePlan(opts) {
                 ev.buys.push({ id: d.sp.Id, name: d.sp.DisplayName, gp: c.gp, goldShort: c.goldShort, mats: c.mats, hours: c.h, gain: 0, saved: 0, unlocks: r.name });
                 continue;
               }
-              const need = d.q.Data.Value - statVal(d.q.Data.Statistic, d.it) - (produced[d.it] || 0);
-              if (need <= 0) continue;
+              const need = d.q.Data.Value - statVal(d.q.Data.Statistic, d.it) - madeBy(d.q.Data.Statistic, d.it);
+              if (need <= 1e-6) continue; // P2-A and P2-B ask for the same potions: made once
               const h = need / (d.P.perHr * d.P.items[d.it]), e = evalRow(d.P, d.P.xpPerHr * h, true);
               if (!e) { const x = missing(d.P); if (x.length) cantMake.set(r.name, d.P.name + " needs " + x.join(", ")); continue; }
               const T = Math.max(e.hMain + e.hG, e.hP);
@@ -989,6 +1026,12 @@ function routePlan(opts) {
             const miss = missing(rowOf(g));
             blocked.set(g.task, [g, g.leave || (miss.length ? "needs " + miss.join(", ") : "materials you can't get yet")]);
           }
+          // nodes in total, journal animals: the smallest first, and what one gains counts for the next
+          for (const g of open().filter((x) => x.parts && !blocked.has(x.task)).sort((a, b) => a.hours - b.hours)) {
+            const w = partsLeft(g.parts, known(g)); if (!w) continue;
+            t.detour += w.hours; done(g, w.hours > 1e-9 ? "finish" : "along", w.hours);
+            for (const x of w.rows) progress.set("+" + x.row, Math.max(progress.get("+" + x.row) || 0, x.amt));
+          }
           for (const g of open()) { if (blocked.has(g.task)) continue; const h = left(g); t.detour += h; done(g, "finish", h); }
         }
       }
@@ -1009,12 +1052,13 @@ function routePlan(opts) {
       const s = segs[segs.length - 1];
       const same = s && lv.main && s.actionId === lv.main.id && !lv.buys.length && !lv.ranks.length && !lv.unlocks.length && !lv.opens.length && !lv.tasks.some((x) => x.mode !== "along");
       if (same) {
+        if (lv.main.food && !s.foods.includes(lv.main.food)) s.foods.push(lv.main.food); // better sushi opens on the way
         s.to = lv.to; s.hours += lv.main.hours; s.effMin = Math.min(s.effMin, lv.main.eff); s.effMax = Math.max(s.effMax, lv.main.eff);
         for (const g of lv.main.gather) { const k = g.item + "|" + g.how; s.gather[k] = s.gather[k] || { id: g.id, item: g.item, how: g.how, qty: 0, h: 0, plots: g.plots, risk: g.risk, gp: 0, xs: {} }; s.gather[k].qty += g.qty; s.gather[k].h += g.h; s.gather[k].gp += g.gp || 0; for (const [a, v] of Object.entries(g.xs || {})) s.gather[k].xs[a] = (s.gather[k].xs[a] || 0) + v; }
         s.tasks.push(...lv.tasks.map((x) => ({ ...x, level: lv.level }))); s.clock = lv.clock; addUse(s, lv.main.use);
         continue;
       }
-      const n = { from: lv.level, to: lv.to, actionId: lv.main?.id || null, action: lv.main?.name || null, risk: lv.main?.risk || null, xpPerHr: lv.main?.xpPerHr || 0,
+      const n = { from: lv.level, to: lv.to, actionId: lv.main?.id || null, action: lv.main?.name || null, risk: lv.main?.risk || null, foods: lv.main?.food ? [lv.main.food] : [], xpPerHr: lv.main?.xpPerHr || 0,
         effMin: lv.main?.eff || 0, effMax: lv.main?.eff || 0, hours: lv.main?.hours || 0, gather: {}, opens: lv.opens, buys: lv.buys, ranks: lv.ranks, unlocks: lv.unlocks, clock: lv.clock, tasks: lv.tasks.map((x) => ({ ...x, level: lv.level })) };
       for (const g of lv.main?.gather || []) { const k = g.item + "|" + g.how; n.gather[k] = { id: g.id, item: g.item, how: g.how, qty: g.qty, h: g.h, plots: g.plots, risk: g.risk, gp: g.gp || 0, xs: { ...(g.xs || {}) } }; }
       n.use = {}; addUse(n, lv.main?.use);

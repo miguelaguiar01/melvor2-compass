@@ -2072,7 +2072,7 @@ function gTaskRows(tasks, { withSkill = true, max = 999, from = 0 } = {}) {
     const t = g.goal, how = cap(t.matUse ? String(t.how || "").replace(/ as bait: about [0-9,.k]+ needed, you have [0-9,.k]+$/, "").replace(G_MATNOTE, "") : t.how || ""), warnHow = /materials for|run out|short|needs/i.test(how);
     const all = g.ts.length > 1 && g.hoursAll > t.hours ? `${g.tiers}, all of them ${hrs(g.hoursAll)}` : g.tiers;
     const sub = [withSkill ? `<span class="lvk">${esc(t.skill)}</span>` : "", all ? esc(all) : "", how ? `<span class="${warnHow ? "warn" : ""}">${esc(how)}</span>` : ""].filter(Boolean).join(" · ");
-    return `<div class="gtr${kc(t.skill)}">${img(skillIcon(t.skill), "ic kt")}<div><div class="gw">${esc(cap(t.what))}</div><div class="gs">${sub}</div>${riskBrief(t.risk, t.skill)}${gMatRows(t)}</div>
+    return `<div class="gtr${kc(t.skill)}">${img(skillIcon(t.skill), "ic kt")}<div><div class="gw">${esc(cap(rtGoal(t, t.need)))}</div><div class="gs">${sub}</div>${riskBrief(t.risk, t.skill)}${gMatRows(t)}</div>
       <div class="gr"><b>${hrs(t.hours)}</b><span class="pts">${g.pts}</span></div>
       ${t.need != null ? `<div class="gb"><div class="bar"><i style="width:${pct(Math.min(1, g.have / t.need))}"></i></div><span>${haveTxt(t, g.have)}</span></div>` : ""}</div>`;
   }).join("");
@@ -2712,6 +2712,8 @@ function ckTask1(t) {
 }
 // the waiting note of the task that takes longest (several tasks can share one action)
 // crops the plan grows ahead in free plot time for these tasks (master.js `ahead`)
+// sushi makes stealing easier while it's the food you have selected: the rates count on it
+const foodTxt = (names) => { const l = [...new Set((names || []).filter(Boolean))]; return l.length ? `eat ${l.length > 1 ? l.slice(0, -1).join(", ") + " then " + l[l.length - 1] : l[0]} (more stealth)` : ""; };
 const aheadTxt = (ts) => { const a = ts.reduce((x, t) => x + (t?.ahead || 0), 0); return a >= 1 ? `its crops are grown ahead, saving ${rtH(a)} of waiting` : ""; };
 const longestWait = (ts) => ts.filter((t) => t?.wait).sort((a, b) => (b.hours || 0) - (a.hours || 0))[0]?.wait || "";
 // where a material comes from: "Mining: Coal" -> { src: "Mining", act: "Coal" }
@@ -2759,9 +2761,11 @@ function ckSkillItems(skill, segs) {
     const byHow = new Map();
     for (const t of det) { const k = t.how || t.what; if (!byHow.has(k)) byHow.set(k, []); byHow.get(k).push(t); }
     // after 99 the route keeps counting XP as levels (up to 120): a level shown on the page stops at 99
-    for (const [how, ts] of byHow) out.push({ kind: "guild", skill, at: sg.from, startLv: Math.min(99, sg.from), title: ckDo(skill, String(how).replace(BAIT_NOTE, "")), sub: [actNote(how), aheadTxt(ts)].filter(Boolean).join(" · "), mneed: matNeeds(ts), hours: ts.reduce((a, t) => a + (t.hours || 0), 0), icon: ckSkIc(skill), tasks: ts.map((t) => ({ ...t, skill })), ...matsOf(ts), warn: [cap(longestWait(ts)), riskStep(ts.find((t) => t.risk)?.risk, skill, how)].filter(Boolean).join(". "), match: { skill, action: how } });
-    // the segment's hours include the materials listed above it: the training step shows only its own
-    if (sg.action && sg.hours > 0.004) out.push({ kind: "train", skill, segUse, startLv: Math.min(99, sg.from), first: growTxt, mgrow: grow.filter((g) => g.id), title: ckDo(skill, sg.action), sub: `${skill} ${sg.from} → ${sg.to}` + (sg.xpPerHr ? ` · ${cpt(sg.xpPerHr)} XP/hr` : "") + (actNote(sg.action) ? " · " + actNote(sg.action) : ""), hours: Math.max(0, sg.hours - listed), xpHr: sg.xpPerHr || 0, icon: sg.icon || ckSkIc(skill), warn: riskStep(sg.risk, skill, sg.action), to: sg.to, along: along.map((t) => ({ ...t, skill })), ranks: sg.ranks, match: { skill, action: sg.action } });
+    for (const [how, ts] of byHow) out.push({ kind: "guild", skill, at: sg.from, startLv: Math.min(99, sg.from), title: ckDo(skill, String(how).replace(BAIT_NOTE, "")), sub: [actNote(how), foodTxt(ts.map((t) => t.food)), aheadTxt(ts)].filter(Boolean).join(" · "), mneed: matNeeds(ts), hours: ts.reduce((a, t) => a + (t.hours || 0), 0), icon: ckSkIc(skill), tasks: ts.map((t) => ({ ...t, skill })), ...matsOf(ts), warn: [cap(longestWait(ts)), riskStep(ts.find((t) => t.risk)?.risk, skill, how)].filter(Boolean).join(". "), match: { skill, action: how } });
+    // the segment's hours include the materials listed above it: the training step shows only its own. What its XP doesn't
+    // explain is waiting for crops to grow (you can do other things meanwhile): said on the step, and counted in its time left
+    const own = sg.xpPerHr > 0 ? ((S.xpTable[sg.to] ?? 0) - (S.xpTable[sg.from] ?? 0)) / sg.xpPerHr : 0, rest = sg.hours - listed - own, waitH = grow.length && sg.to <= 99 && rest > 1 && rest > 0.1 * own ? rest : 0;
+    if (sg.action && sg.hours > 0.004) out.push({ kind: "train", skill, segUse, startLv: Math.min(99, sg.from), first: growTxt, mgrow: grow.filter((g) => g.id), title: ckDo(skill, sg.action), sub: `${skill} ${sg.from} → ${sg.to}` + (sg.xpPerHr ? ` · ${cpt(sg.xpPerHr)} XP/hr` : "") + (actNote(sg.action) ? " · " + actNote(sg.action) : "") + (sg.foods?.length ? " · " + foodTxt(sg.foods) : "") + (waitH ? ` · ${rtH(waitH)} of it is waiting for crops` : ""), hours: Math.max(0, sg.hours - listed), waitH, waitXp: waitH ? S.xpTable[sg.to] - S.xpTable[sg.from] : 0, xpHr: sg.xpPerHr || 0, icon: sg.icon || ckSkIc(skill), warn: riskStep(sg.risk, skill, sg.action), to: sg.to, along: along.map((t) => ({ ...t, skill })), ranks: sg.ranks, match: { skill, action: sg.action } });
     else if (out.length > first) {
       const last = out[out.length - 1]; last.along = [...(last.along || []), ...along.map((t) => ({ ...t, skill }))]; last.ranks = [...(last.ranks || []), ...(sg.ranks || [])];
       // no separate training here: the XP from these guild tasks is what levels the skill
@@ -2805,11 +2809,13 @@ const sid = (id) => String(id).replace(/^MelvorBase:/, "");
 // "A, B and C" (no comma before "and")
 const andList = (L) => L.length < 2 ? L.join("") : L.slice(0, -1).join(", ") + " and " + L[L.length - 1];
 const matIc = (m) => m.icon || S.combatPlan?.icons?.[m.id] || S.combatPlan?.icons?.["MelvorBase:" + sid(m.id)] || "/icon?p=" + encodeURIComponent("Assets/Items/" + sid(m.id) + ".png");
+// a short material sitting inside something in your bank: "Open 3 Seaweed Clumps" (null when the bank has none)
+const openTxt = (id, n) => { for (const c of S.opens?.["MelvorBase:" + sid(id)] || []) { const have = Math.floor(S.bank?.[c.id] || 0); if (have > 0 && n > 0) { const k = Math.min(have, Math.ceil(n / c.qty)); return { n: k, gives: k * c.qty, txt: `Open ${fmt(k)} ${k === 1 ? pretty(sid(c.id)) : c.name}` }; } } return null; };
 // a step's materials: one row each, with what your bank has (taken in Plan order) and what's still short
 function ckMatsHtml(M) {
   if (!M?.length) return "";
-  const ok = M.every((u) => u.short <= 0);
-  return `<div class="ck-mats${ok ? " ok" : ""}"><div class="rt-mats-h">${ok ? "✓ You have the materials" : "Materials"}</div>${M.map((u) => `<div class="rt-mat">${img(matIc(u), "ic s")}<span class="nm">${fmt(u.need)} ${esc(u.item)}</span><span class="st ${u.short > 0 ? "warn-ink" : "good-ink"}">${u.short > 0 ? `have ${fmt(u.have)} · short ${fmt(u.short)}` : u.okTxt || "✓ in bank"}</span>${u.short > 0 && u.how ? `<span class="how tiny">${esc(u.how)}</span>` : ""}</div>`).join("")}</div>`;
+  const ok = M.every((u) => u.short <= 0), op = (u) => openTxt(u.id, u.short);
+  return `<div class="ck-mats${ok ? " ok" : ""}"><div class="rt-mats-h">${ok ? "✓ You have the materials" : "Materials"}</div>${M.map((u) => `<div class="rt-mat">${img(matIc(u), "ic s")}<span class="nm">${fmt(u.need)} ${esc(u.item)}</span><span class="st ${u.short > 0 ? "warn-ink" : "good-ink"}">${u.short > 0 ? `have ${fmt(u.have)} · short ${fmt(u.short)}` : u.okTxt || "✓ in bank"}</span>${u.short > 0 && (op(u) || u.how) ? `<span class="how tiny">${esc([op(u)?.txt, op(u)?.gives >= u.short ? "" : u.how].filter(Boolean).join(" · "))}</span>` : ""}</div>`).join("")}</div>`;
 }
 // "Making them takes 17 min": one row per thing to get, inputs first, with its time (shared by Combat, Plan, Guild and skill pages)
 const MAKE_SKILLS = new Set(["Smithing", "Fletching", "Crafting", "Runecrafting", "Cooking", "Herblore", "Beastcrafting", "Firemaking"]);
@@ -2818,7 +2824,7 @@ function mkFold(rows) {
   const hrs = rows.reduce((a, x) => a + (x.hours || 0), 0);
   const making = rows.some((x) => x.kind === "make" && MAKE_SKILLS.has(x.skill));
   const right = (x) => x.kind === "shop" ? `${esc(x.gp)} GP` : x.hours > 0 ? rtH(x.hours) : "";
-  const what = (x) => x.kind === "make" ? esc(x.skill) : x.kind === "shop" ? "shop" : x.kind === "plots" ? "your plots" : x.kind === "ranch" ? "your animals" : "no way yet";
+  const what = (x) => x.kind === "make" ? esc(x.skill) : x.kind === "open" ? esc(x.txt.replace(/^O/, "o")) : x.kind === "shop" ? "shop" : x.kind === "plots" ? "your plots" : x.kind === "ranch" ? "your animals" : "no way yet";
   const head = hrs > 0.005 ? `${making ? "Making" : "Getting"} them takes <b>${rtH(hrs)}</b>` : `How to get them`;
   // a line inside a step, not a fold: the chain shows in place when you ask for it
   const key = "mk-" + rows.map((x) => (x.id || x.skill) + ":" + Math.round(x.qty || x.to || 0)).join(","), open = PV.has(key), k = esc(JSON.stringify(key));
@@ -2846,8 +2852,11 @@ function srcIndex() {
       for (const [id, per] of Object.entries(r.items || {})) { if (!(per > 0.05)) continue; const rate = (r.perHr || 0) * per, score = (grow ? (r.owned > 0 ? 2e12 : 0) : 1e12) + (r.unlocked ? 1e11 : 0) + rate, o = m.get(id); if (!o || score > o.score) m.set(id, { skill: M.skill, row: r, per, rate, score, grow }); }
     }
   }
+  for (const [id, L] of Object.entries(S.opens || {})) if (!m.has(id)) for (const c of L) { const o = m.get(c.id) || openSrc(c.id); if (o) { m.set(id, { ...o, per: o.per * c.qty, rate: o.rate * c.qty }); break; } }
   srcIndex.m = m; srcIndex.at = S.updatedAt; return m;
 }
+// the best open action that gives a container now and then (a Seaweed Clump: 5 in 100 fish)
+const openSrc = (id) => { let b = null; for (const M of [...(S.models || []), ...(S.extras || [])]) for (const r of M.rows || []) { const per = r.items?.[id]; if (per > 0 && r.unlocked && r.perHr > 0 && (!b || per * r.perHr > b.rate)) b = { skill: M.skill, row: r, per, rate: per * r.perHr }; } return b; };
 const srcRow = (skill, act) => [...(S.models || []), ...(S.extras || [])].find((m) => m.skill === skill)?.rows?.find((r) => r.name === act);
 // the way a material row already names ("Cut Teak Tree", the shop, your plots)
 const hintOf = (how) => { const h = String(how || ""); if (/ · /.test(h)) return null; if (/plots/.test(h)) return { plots: true }; const sh = h.match(/shop \(([^)]*) GP\)/); if (sh) return { shop: true, gp: sh[1] }; return HOW_OF.get(h.replace(/ \([^)]*\)$/, "")) || null; };
@@ -2857,10 +2866,11 @@ function chainRows(list, take) {
   const add = (row) => { const o = out.find((x) => x.kind === row.kind && x.id === row.id); if (o) { o.qty += row.qty; o.hours = (o.hours || 0) + (row.hours || 0); } else out.push(row); };
   const visit = (id, qty, item, hint, d) => {
     const key = sid(id);
+    const op = openTxt(id, qty); if (op) { add({ kind: "open", id: key, item, qty: Math.min(qty, op.gives), txt: op.txt }); if (op.gives >= qty) return; qty -= op.gives; }
     if (hint?.plots) return add({ kind: "plots", id: key, item, qty });
     if (hint?.shop) return add({ kind: "shop", id: key, item, qty, gp: hint.gp });
     let src = null;
-    if (hint?.skill) { const r = srcRow(hint.skill, hint.act), per = r?.items?.["MelvorBase:" + key]; if (r && per > 0 && r.perHr > 0) src = { skill: hint.skill, row: r, per }; }
+    if (hint?.skill) { const r = srcRow(hint.skill, hint.act), per = r?.items?.["MelvorBase:" + key] || (S.opens?.["MelvorBase:" + key] || []).reduce((a, c) => a + (r?.items?.[c.id] || 0) * c.qty, 0); if (r && per > 0 && r.perHr > 0) src = { skill: hint.skill, row: r, per }; }
     src = src || srcIndex().get("MelvorBase:" + key);
     if (src?.grow) return add({ kind: src.skill === "Farming" ? "plots" : "ranch", id: key, item, qty });
     if (!src || d > 6) return add({ kind: "none", id: key, item, qty });
@@ -3024,9 +3034,9 @@ function ckCombatItems(style, R, sup) {
     const parts = [...(r.detours || []).map((d) => d.tasks || []), r.hours > 0.004 ? r.guild || [] : []];
     const rankAt = (k) => { for (let p = parts.length - 1; p >= 0; p--) if (parts[p].some((t) => t.skill === k.skill)) return p; return parts.length - 1; };
     const ranksOf = (p) => (r.ranks || []).filter((k) => rankAt(k) === p);
-    for (const [j, d] of (r.detours || []).entries()) { out.push(...foldSupply(supplyItems(q?.stops?.[j], `${d.enemyName} (guild stop)`, r).map((x) => ({ ...x, forStop: d })), { ref: d, kind: "stop", skill: style, at: r.skill + " " + r.from, title: `Fight ${d.enemyName} in ${d.stanceName} stance`, sub: `weapon: ${d.weapon?.name || "–"} · ${d.areaName || ""}`, hours: d.hours, icon: cpEIc(d.enemy), tasks: d.tasks.map((t) => ({ ...t, task: t.id })), match: { combat: d.enemy, stance: d.stance }, ranks: ranksOf(j) })); }
+    for (const [j, d] of (r.detours || []).entries()) { out.push(...foldSupply(supplyItems(q?.stops?.[j], `${d.enemyName} (guild stop)`, r).map((x) => ({ ...x, forStop: d })), { ref: d, kind: "stop", skill: style, at: r.skill + " " + r.from, title: `Fight ${d.enemyName} in ${d.stanceName} stance`, sub: `weapon: ${d.weapon?.name || "–"} · ${d.areaName || ""}`, hours: d.hours, hpXp: (d.xpHr?.Hitpoints || 0) * d.hours, icon: cpEIc(d.enemy), tasks: d.tasks.map((t) => ({ ...t, task: t.id })), match: { combat: d.enemy, stance: d.stance }, ranks: ranksOf(j) })); }
     const trainRanks = ranksOf(parts.length - 1);
-    if (r.hours > 0.004) out.push(...foldSupply(supplyItems(q?.main, `${r.skill} ${r.from} → ${r.to}`, r), { warn: q?.main?.stuck?.length ? `Not counted: ${q.main.stuck.join("; ")}` : "", kind: "train", skill: r.skill, title: `Fight ${r.enemyName}`, sub: `${r.skill} ${r.from} → ${r.to} · ${pretty(r.stance)} stance · weapon: ${r.setup?.items?.Weapon?.name || "–"} · ${cpt(r.xpHr ?? r.fight?.xpHr?.[r.skill])} XP/hr${r.prayer ? " · " + prayTxt(r.prayer) : ""}`, hours: r.hours, xpHr: r.xpHr ?? r.fight?.xpHr?.[r.skill] ?? 0, icon: cpEIc(r.enemy), to: r.to, hpTo: r.hpTo, along: (r.guild || []).map((t) => ({ ...t, task: t.id })), gear: r.changes?.length ? r.changes.filter((c) => c.to).map((c) => c.to.name).join(", ") : "", match: { combat: r.enemy, stance: r.stance }, ranks: trainRanks }));
+    if (r.hours > 0.004) out.push(...foldSupply(supplyItems(q?.main, `${r.skill} ${r.from} → ${r.to}`, r), { warn: q?.main?.stuck?.length ? `Not counted: ${q.main.stuck.join("; ")}` : "", kind: "train", skill: r.skill, title: `Fight ${r.enemyName}`, sub: `${r.skill} ${r.from} → ${r.to} · ${pretty(r.stance)} stance · weapon: ${r.setup?.items?.Weapon?.name || "–"} · ${cpt(r.xpHr ?? r.fight?.xpHr?.[r.skill])} XP/hr${r.prayer ? " · " + prayTxt(r.prayer) : ""}`, hours: r.hours, xpHr: r.xpHr ?? r.fight?.xpHr?.[r.skill] ?? 0, icon: cpEIc(r.enemy), to: r.to, hpXp: (r.hpXpHr || 0) * r.hours, along: (r.guild || []).map((t) => ({ ...t, task: t.id })), gear: r.changes?.length ? r.changes.filter((c) => c.to).map((c) => c.to.name).join(", ") : "", match: { combat: r.enemy, stance: r.stance }, ranks: trainRanks }));
     else if (trainRanks.length && out.length) out[out.length - 1].ranks = [...(out[out.length - 1].ranks || []), ...trainRanks];
   }
   return out;
@@ -3076,16 +3086,17 @@ function buildChecklist() {
     return { key: "c-Slayer", phase: 1, skill: "Slayer", combat: true, icon: CP.skillIcons?.Slayer, title: `Slayer ${CP.slayer.level} → ${stuck ? RT[RT.length - 1].to : 99}`, note: [CP.slayer.after ? `${slFirst(CP.slayer)} first: until then every task is too dangerous` : "", makeNote(st), stuck ? `Stops at Slayer ${stuck.level}: ${stuck.why}` : ""].filter(Boolean).join(". "), hours: st ? st.hours : RT.reduce((a, r) => a + r.hours + (r.buy?.hours || 0), 0), link: "#/combat",
       items: RT.flatMap((r, i) => [...(r.buy?.clears || []).map((c) => ({ kind: "gather", label: "Unlock", skill: "Slayer", title: slClear(c), sub: `needed to buy the ${andList(r.buy.permits)}`, hours: c.hours, icon: c.kind === "kill" ? cpEIc(c.id) : CP.skillIcons?.Slayer })),
         ...(r.buy ? [{ kind: "buy", skill: "Slayer", title: `Buy ${andList(r.buy.permits)}`, sub: slPrice(r.buy), hours: 0, icon: CP.skillIcons?.Slayer }] : []),
-        ...withMake("Slayer", r, i, st, { kind: "train", skill: "Slayer", title: `Do Slayer tasks from ${r.masterName}`, sub: `Slayer ${r.from} → ${r.to} · ${cpt(r.xpHr)} XP/hr${r.skip?.length ? " · " + slSkip(r) : ""}`, hours: r.hours, icon: CP.skillIcons?.Slayer, to: r.to, match: { slayer: true } })]) };
+        ...withMake("Slayer", r, i, st, { kind: "train", skill: "Slayer", title: `Do Slayer tasks from ${r.masterName}`, sub: `Slayer ${r.from} → ${r.to} · ${cpt(r.xpHr)} XP/hr${r.skip?.length ? " · " + slSkip(r) : ""}`, hours: r.hours, icon: CP.skillIcons?.Slayer, to: r.to, ranks: r.ranks, match: { slayer: true } })]) };
   };
   // Prayer: only levels from your hits while a prayer is on; buried bones pay for the points
+  const burnTxt = (r) => [...(r.burn || []).map((b) => `burn ${fmt(Math.round(b.qty))} ${b.item}${b.qty >= 1.5 ? "s" : ""} for prayer points (${rtH(b.hours)})`), r.keep ? `keep ${r.burn ? "the other " : "its "}${fmt(r.keep.qty)} ${r.keep.item}${r.keep.qty > 1 ? "s" : ""} for later steps` : ""].filter(Boolean).join(" · ") + (r.bone && r.boneHr > 0 ? ` · bury its ${r.bone}s` : "");
   const prayerBlock = (st) => {
     const PR = CP?.prayer?.route; if (!PR?.steps?.length) return null;
-    return { key: "c-Prayer", phase: 1, skill: "Prayer", combat: true, icon: CP.skillIcons?.Prayer, title: `Prayer ${PR.steps[0].from} → 99`, hours: st ? st.hours : PR.totalHours, link: "#/combat", afterCombat: CP.prayer.along?.gained > 0,
-      note: [CP.prayer.along?.gained > 0 ? `${CP.prayer.level} now: keeping prayers on in the Melee, Ranged and Magic steps gets it to ${CP.prayer.along.to}` : "", makeNote(st), PR.stuck ? `Stops at ${PR.stuck.level}: not enough prayer points. Bury more bones.` : ""].filter(Boolean).join(". "),
-      items: PR.steps.flatMap((r, i) => withMake("Prayer", r, i, st, { kind: "train", skill: "Prayer", title: `Fight ${r.enemyName} with ${r.prayerNames.join(" + ")} on`, hours: r.hours, icon: cpEIc(r.enemy), to: r.to,
-        sub: `Prayer ${r.from} → ${r.to} · ${r.style} · weapon: ${r.weapon || "–"} · ${cpt(r.xpHr)} XP/hr · ${r.boneHr >= r.ptsHr ? `bury its ${r.bone ? r.bone + "s" : "bones"}: they pay for the prayer` : `its bones don't cover it: ${cpt(r.ptsHr - r.boneHr)} points/hr come from what you've saved up`}`,
-        match: { combat: r.enemy, prayers: r.prayers, prayerNames: r.prayerNames } })) };
+    return { key: "c-Prayer", phase: 1, skill: "Prayer", combat: true, icon: CP.skillIcons?.Prayer, title: `Prayer ${PR.steps[0].from} → 99`, hours: st ? st.hours : PR.totalHours, link: "#/combat", afterCombat: CP.prayer.afterFights || CP.prayer.along?.gained > 0,
+      note: [CP.prayer.along?.gained > 0 ? `${CP.prayer.level} now: keeping prayers on in the ${andList(["Melee", "Ranged", "Magic"].filter((s) => CP.styles?.[s]?.route?.steps?.some((q) => q.prayer)))} steps gets it to ${CP.prayer.along.to}` : "", makeNote(st), PR.stuck ? `Stops at ${PR.stuck.level}: not enough prayer points. Bury more bones.` : ""].filter(Boolean).join(". "),
+      items: PR.steps.flatMap((r, i) => withMake("Prayer", r, i, st, { kind: "train", skill: "Prayer", title: `Fight ${r.enemyName} with ${r.prayerNames.join(" + ")} on`, hours: r.hours + (r.burnHours || 0), waitH: r.burnHours || 0, waitXp: r.burnHours ? S.xpTable[r.to] - S.xpTable[r.from] : 0, xpHr: r.xpHr, icon: cpEIc(r.enemy), to: r.to,
+        sub: `Prayer ${r.from} → ${r.to} · ${r.style} · weapon: ${r.weapon || "–"} · ${cpt(r.xpHr)} XP/hr · ${r.burn || r.keep ? burnTxt(r) : r.boneHr >= r.ptsHr ? `bury its ${r.bone ? r.bone + "s" : "bones"}: they pay for the prayer` : `its bones don't cover it: ${cpt(r.ptsHr - r.boneHr)} points/hr come from what you've saved up`}`,
+        ranks: r.ranks, match: { combat: r.enemy, prayers: r.prayers, prayerNames: r.prayerNames } })) };
   };
   for (const st of MP.steps) {
     // a skill the earlier steps' gathering takes to 99 keeps its place in the list (no time of its own); never left out
@@ -3154,6 +3165,9 @@ function buildChecklist() {
       if (it.kind === "stop") {
         const left = (it.tasks || []).filter((t) => !taskSeen.has(tid(t)));
         if (!left.length && it.tasks?.length) { b.hours -= it.hours || 0; gone.add(it.ref); return false; }
+        // the tasks an earlier block did were the slow ones: the stop only lasts until the last one left is done
+        const h = left.length < (it.tasks || []).length ? Math.max(...left.map((t) => t.atH ?? it.hours)) : it.hours;
+        if (h < it.hours) { b.hours -= it.hours - h; it.hpXp = (it.hpXp || 0) * h / it.hours; it.hours = h; }
         it.tasks = left;
       } else if (it.along?.length) it.along = it.along.filter((t) => !taskSeen.has(tid(t)));
       return true;
@@ -3162,6 +3176,8 @@ function buildChecklist() {
     if (gone.size) b.items = b.items.filter((it) => { if (!it.forStop || !gone.has(it.forStop)) return true; b.hours -= it.hours || 0; return false; });
     for (const it of b.items) for (const t of [...(it.tasks || []), ...(it.along || [])]) taskSeen.add(tid(t));
   }
+  // every style's route starts from today's Hitpoints: in this order they add up, so each step says where they get to
+  { let x = skillOf("Hitpoints")?.xp || 0; for (const b of blocks) for (const it of b.items) if (it.hpXp > 0) { x += it.hpXp; it.hpTo = Math.min(99, levelAtXp(x)); } }
   supplyLive(blocks);
   // live state: tasks done, levels reached; numbering across the whole list
   let n = 0, clock = 0;
@@ -3344,7 +3360,7 @@ function stepFrac(skill, from, to) {
 // Plan, the live bar and Combat all use it, so they show the same number
 function hLeft(it, skill = it.skill, to = it.to, xpHr = it.xpHr) {
   const k = it.hours > 0 && to && xpHr > 0 && skillOf(skill), T = S.xpTable;
-  if (k && T?.[to] != null) return Math.min(it.hours, Math.max(0, T[to] - k.xp) / xpHr);
+  if (k && T?.[to] != null) { const x = Math.max(0, T[to] - k.xp); return Math.min(it.hours, x / xpHr + (it.waitXp > 0 ? it.waitH * Math.min(1, x / it.waitXp) : 0)); }
   // a stop's tasks all move in the same fight: the slowest one says how long is left (like the Combat page)
   if (it.kind === "stop" && it.tasks?.length) return it.hours * Math.max(...it.tasks.map((t) => (t.done ? 0 : taskLeft(t))));
   // a chest key: the lockpicks you already have take their time off
@@ -4475,7 +4491,7 @@ function rtDo(skill, how) {
 // a checklist row's action with its verb: "Teak Tree" -> "Cut Teak Tree" (Thieving rows the planner already wrote out stay)
 const ckDo = (skill, how) => skill === "Thieving" && /^(Steal|Pickpocket|Open|Collect|Buy) /.test(String(how || "")) ? String(how) : rtDo(skill, how);
 // a guild task's name without the game's internal wording
-const rtWhat = (w) => String(w || "").replace(/\(Potency(\d)\)/g, "(potency $1)").replace(/^item gained: (.+)$/i, "Collect $1").replace(/^course completed: (.+)$/i, (m, c) => "Finish the " + c.replace(/(\D)(\d)/, "$1 $2") + " course").replace(/^times event observed: (.+)$/i, "See $1").replace(/^(.+) hours alive$/, "Keep $1 alive");
+const rtWhat = (w) => String(w || "").replace(/\(Potency(\d)\)/g, "(potency $1)").replace(/^item gained: (.+)$/i, "Collect $1").replace(/^(.+) hours alive$/, "Keep $1 alive");
 // the task as one plain goal with its amount: "Collect 2,500 Hard Oak Tree Seed", "Cut Teak Tree 2,000 times"
 function rtGoal(x, need) {
   const w = String(x.what || "").replace(/\(Potency(\d)\)/g, "(potency $1)"), n = need ?? x.need;
@@ -4483,8 +4499,7 @@ function rtGoal(x, need) {
   const N = fmt(Math.ceil(n)), times = n === 1 ? "once" : N + " times";
   let m;
   if ((m = w.match(/^item gained: (.+)$/i))) return `Collect ${N} ${m[1]}`;
-  if ((m = w.match(/^course completed: (.+)$/i))) return `Finish the ${m[1].replace(/(\D)(\d)/, "$1 $2")} course ${times}`;
-  if ((m = w.match(/^times event observed: (.+)$/i))) return `See ${m[1]} ${times}`;
+  if (/^(AgilityCourse|AstrologyEvent)Statistic$/.test(x.type || "")) return `${w} ${times}`; // the 2 in "Arena 2" isn't its target
   if ((m = w.match(/^(.+) hours alive$/))) return `Keep ${m[1]} alive for ${N} hours in total`;
   if (x.type === "ActionGainItemValue") return `Gain items worth ${cpt(n)} GP`;
   if (x.type === "CombatDamageEnemy") return `Deal ${N} damage to ${w.replace(/^Damage /i, "")}`;
@@ -4551,12 +4566,12 @@ function rtRows(R) {
     const along = (sg.tasks || []).filter((x) => x.mode === "along" || x.mode === "now" || (x.mode === "background" && !R.passive)), side = (sg.tasks || []).filter((x) => !along.includes(x));
     let main = null;
     if (sg.action) { main = { seg: i, post, kind: "do", icon: sg.icon || iconFor(sk, sg.action) || R.icon, what: label(sg.action), hours: sg.hours || 0, xpHr: sg.effMin || sg.xpPerHr, level: lvTo, risk: sg.risk, goals: [], along: [...along], use: sg.use || [],
-      sub: R.passive ? seedsTxt(sg.gather || []) : sg.use ? "" : mats(sg.gather || []) }; steps.push(main); }
+      sub: R.passive ? seedsTxt(sg.gather || []) : sg.use ? cap(foodTxt(sg.foods)) : mats(sg.gather || []) }; steps.push(main); }
     for (const x of side) {
       const other = x.mode === "other", fin = x.mode === "finish";
       const sk2 = other ? x.note || x.rowSkill : sk;
       steps.push({ seg: i, post, kind: "do", icon: fin ? R.icon : iconFor(sk2, x.how) || (other ? null : R.icon), what: fin || x.mode === "background" ? keep : other ? rtDo(sk2, x.how) : label(x.how), hours: x.hours || 0, goals: [x], along: [], level: null, use: x.use || [],
-        sub: x.use ? (other ? `a ${sk2} action` : "") : other ? `a ${sk2} action` : x.mats?.length ? "First: " + matLine(x.mats, fmt) : "" });
+        sub: x.use ? (other ? `a ${sk2} action` : cap(foodTxt([x.food]))) : other ? `a ${sk2} action` : x.mats?.length ? "First: " + matLine(x.mats, fmt) : "" });
     }
     // the level this stretch reaches, and tasks that finish by themselves, go on its last step
     const last = steps.length > start ? steps[steps.length - 1] : null;

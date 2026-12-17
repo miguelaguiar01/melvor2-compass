@@ -167,6 +167,16 @@ function bonusEngine(O, components, astro, opts = {}) {
   const nodes = new Set();
   for (const a of Object.values(astro || {})) for (const id of [...a.minors, ...a.majors]) nodes.add(short(id));
   for (const id of opts.extraShop || []) ownedShop.add(id); // purchases a plan has made (not in the save yet)
+  // the food a skill has selected gives its bonuses while one is left (FoodComponent.LoadBonuses), only to that skill. Today's rates
+  // only, like bait: a plan picks its own food (gearskills.js thievingFoods)
+  if (opts.bait) try {
+    const bank = require("./skills2").bankItems(components);
+    for (const [cid, c] of Object.entries(components)) {
+      const raw = c?.Food?._raw, b = raw ? Buffer.from(raw, "hex") : null; if (!b || b[0] !== 1) continue;
+      const id = b.toString("latin1", 2, 2 + b[1]), it = (O.Item || []).find((x) => "MelvorBase:" + x.Id === id), fb = it?.Capabilities?.["MelvorBase:Food"]?.Bonuses;
+      if (fb && fb.Component?.Entity === cid && bank[id] >= 1) equipped.add(it.Id);
+    }
+  } catch {}
   const ranks = opts.guildRanks || new Set();
 
   const SOURCES = [];
@@ -174,10 +184,15 @@ function bonusEngine(O, components, astro, opts = {}) {
   for (const sp of O.ShopPurchase || []) add("shop", sp, sp.DisplayName, sp.Provides?.Bonuses, ownedShop.has(sp.Id));
   for (const it of O.Item || []) add("item", it, it.DisplayName?.Singular || it.DisplayName, it.Capabilities, equipped.has(it.Id));
   for (const n of O.AstrologyNode || []) add("node", n, n.Id.replace(/([a-z])([A-Z0-9])/, "$1 $2"), n.Bonuses, nodes.has(n.Id));
-  // flowers in bloom: each plot adds its flower's farm-wide bonus for as long as it blooms
+  // flowers: each plot adds its flower's farm-wide bonus for as long as it blooms. Today's rates (opts.bait) count the ones in
+  // bloom now; a plan of many hours counts a planted flower for the share of its cycle it blooms, or its hours would jump every two days
   try {
-    const plots = require("./farmplan").parsePlots(components["MelvorBase:Farming"]?.Passive?._raw).plots.filter((x) => x.state === 5);
-    for (const x of plots) { const f = (O.FarmingRecipe || []).find((r) => r.Id === x.planted); if (f?.BonusesWhenGrown) add("flower", f, f.DisplayName + " in bloom", f.BonusesWhenGrown, true); }
+    const plots = require("./farmplan").parsePlots(components["MelvorBase:Farming"]?.Passive?._raw).plots.filter((x) => x.owned && x.planted && (!opts.bait || x.state === 5));
+    for (const x of plots) {
+      const f = (O.FarmingRecipe || []).find((r) => r.Id === x.planted); if (!f?.BonusesWhenGrown) continue;
+      const share = opts.bait ? 1 : (f.GrownInterval || 0) / ((f.BaseInterval || 0) + (f.GrownInterval || 0) || 1);
+      for (const b of collectBonuses(f.BonusesWhenGrown)) SOURCES.push({ kind: "flower", id: f.Id, name: f.DisplayName + " in bloom", b: share === 1 ? b : { ...b, value: b.value * share }, active: share > 0, obj: f });
+    }
   } catch {}
   for (const p of O.Pet || []) add("pet", p, "pet " + p.DisplayName, p.Bonuses, pets.has(p.Id));
   for (const g of O.MasteryGuildBonus || []) {
@@ -215,7 +230,7 @@ function bonusEngine(O, components, astro, opts = {}) {
   const NONE = [], TOT = new Map();
   const active = (type, name, ctx) => (INDEX.get(type + "|" + name) || NONE).filter((s) => applies(s.b, type, name, ctx));
   return {
-    toolbelt, events, astro: astro || {}, levelOf: (skill) => skillLevel(components["MelvorBase:" + short(skill)]?.Experience || 0),
+    toolbelt, events, live: !!opts.bait, astro: astro || {}, levelOf: (skill) => skillLevel(components["MelvorBase:" + short(skill)]?.Experience || 0),
     chance(type, name, ctx = {}) { let v = 0; for (const s of INDEX.get(type + "|" + name) || NONE) if (fits(s.n, ctx)) v += s.b.scaling ? valueOf(s.b) : s.b.value; return v; },
     // the totals worked out so far for one action (models.js statsFor): the same actions are looked at again at every level
     // (a bonus that grows with a level is worked out each time: the level can move)

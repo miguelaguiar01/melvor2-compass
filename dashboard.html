@@ -745,6 +745,7 @@
   .gain b { font-variant-numeric: tabular-nums; }
   .gain .gn { color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
   .gain.gold { padding-left: 9px; }
+  .gain.pet { border-color: var(--k, var(--bar-xp)); background: color-mix(in srgb, var(--k, var(--bar-xp)) 16%, transparent); font-weight: 600; }
   .nc-gain details .gains { margin-top: 6px; }
   .nc-prog { display: grid; gap: 4px; }
   .nc-prog .lab { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--text-muted); }
@@ -3391,8 +3392,9 @@ function gainsHtml() {
   const chip = (x) => `<span class="gain" title="${esc(x.name)}${x.gp ? `: sells for ${fmt(x.gp)} GP` : ""}">${img(x.icon, "ic s")}<b>+${cpt(x.qty)}</b><span class="gn">${esc(x.name)}</span></span>`;
   const top = g.items.slice(0, 6), rest = g.items.slice(6);
   const gold = g.gold > 0 ? `<span class="gain gold"><b>+${cpt(Math.round(g.gold))}</b><span class="gn">GP</span></span>` : "";
-  if (!gold && !top.length) return `<div class="nc-gain">${head}<div class="tiny">Nothing yet.</div></div>`;
-  return `<div class="nc-gain">${head}<div class="gains">${gold}${top.map(chip).join("")}</div>${rest.length ? `<details data-k="nc-gains"><summary class="tiny">${rest.length} more item${rest.length === 1 ? "" : "s"}</summary><div class="gains">${rest.map(chip).join("")}</div></details>` : ""}${g.worth > 0 ? `<div class="tiny">The items sell for ${fmt(Math.round(g.worth))} GP.</div>` : ""}</div>`;
+  const pets = (g.pets || []).map((p) => `<span class="gain pet">${img(p.icon, "ic s")}<b>${esc(p.name)}</b><span>New pet!</span></span>`).join("");
+  if (!pets && !gold && !top.length) return `<div class="nc-gain">${head}<div class="tiny">Nothing yet.</div></div>`;
+  return `<div class="nc-gain">${head}<div class="gains">${pets}${gold}${top.map(chip).join("")}</div>${rest.length ? `<details data-k="nc-gains"><summary class="tiny">${rest.length} more item${rest.length === 1 ? "" : "s"}</summary><div class="gains">${rest.map(chip).join("")}</div></details>` : ""}${g.worth > 0 ? `<div class="tiny">The items sell for ${fmt(Math.round(g.worth))} GP.</div>` : ""}</div>`;
 }
 const cpWarming = (A) => A?.combat && !S.combatPlan?.styles;
 function nowCard(CK, doing, next, focus) {

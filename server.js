@@ -708,6 +708,7 @@ async function refresh() {
     const old = session; session = trackSession(session, { char: charId, act: parsed.header, comps: c, now });
     if (parsed.header?.skill) gains = gained(session, c, (id) => price(game.Objects, id));
     if (gains) gains.items = gains.items.map((x) => ({ ...x, name: ITEM_NAME.get(x.id) || short(x.id), icon: toUrl(ITEM_ICON.get(short(x.id)) || ICON_OF.get(short(x.id))) }));
+    if (gains) gains.pets = gains.pets.map((id) => { const p = game.Objects.Pet?.find((x) => x.Id === short(id)); return { id, name: p?.DisplayName || short(id), icon: toUrl(p?.Icon) }; });
     if (session && (session.since !== old?.since || now - sessionWrite >= 60e3)) { sessionWrite = now; fs.writeFileSync(SESSION + ".tmp", JSON.stringify(session)); fs.renameSync(SESSION + ".tmp", SESSION); }
   } catch {} // a small extra: it must never stop a refresh
 

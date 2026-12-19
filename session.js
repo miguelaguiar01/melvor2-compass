@@ -1,10 +1,11 @@
 "use strict";
-// What the current activity has given you since you started it: items and gold.
+// What the current activity has given you since you started it: items, gold and pets.
 // Items come from the game's own totals (<Skill>ItemGained), so selling, using or moving them changes nothing.
 // Gold comes from <Skill>CurrencyGained where the game keeps one (Combat); Thieving has none, so there the wallet is
 // followed from save to save, without what selling, quests and tracked spending did to it.
 const { stats } = require("./models");
 const { wallet } = require("./upgrades");
+const { petFound } = require("./mechanics");
 const PFX = "MelvorBase:", GOLD = PFX + "GoldPieces";
 const WALLET_SKILLS = new Set(["Thieving"]); // pays gold with no total of its own (ThievingRecipe.CurrencyReward)
 const GAP_MS = 120e3; // the app was watching if it read a save this recently
@@ -22,6 +23,17 @@ function goldFlow(comps) {
   }
   return g;
 }
+const petsIn = (comps) => Object.values(comps).flatMap((c) => Object.entries(c?.Pets || {}).filter(([, v]) => petFound(v)).map(([id]) => id));
+// Since save format 34 a pet's record says how long its skill had been trained when you found it (PetObtainedInfo:
+// bool + f64 XP, bool + f64 time). null = not in the record
+function petTime(v) {
+  const b = Buffer.from(v?._raw || "", "hex");
+  return b.length >= 20 && !b[1] && b[2] && b[11] ? b.readDoubleLE(12) : null;
+}
+// the pets you had at the start, for a session saved before it kept them: all but this skill's own found since then
+const petsBefore = (comps, ses) => petsIn(comps).filter((id) => {
+  const t = petTime(comps[PFX + ses.skill]?.Pets?.[id]); return t == null || ses.base.time == null || t < ses.base.time;
+});
 function read(comps, skill) {
   const st = stats(comps[PFX + skill]) || {}, all = stats(comps[PFX + "CharacterStatistics"]) || {}, cur = st[`${PFX}${skill}CurrencyGained`];
   return { known: !!st[`${PFX}${skill}ItemGained`], items: counts(st[`${PFX}${skill}ItemGained`]), gold: cur ? cur[GOLD] || 0 : null, flow: WALLET_SKILLS.has(skill) ? goldFlow(comps) : null,
@@ -39,11 +51,12 @@ function track(prev, { char, act, comps, now }) {
     if (!back && !(dt != null && all != null && all - dt > OTHER_MS)) {
       // buying something the game keeps no total for (a plot, land) only hides that one save's gold
       const gold = r.flow != null && mine.flow != null ? (mine.gold || 0) + Math.max(0, r.flow - mine.flow) : mine.gold || 0;
-      return { ...mine, time: r.time, train: r.train, flow: r.flow, gold, at: now };
+      const base = mine.base.pets ? mine.base : { ...mine.base, pets: petsBefore(comps, mine) };
+      return { ...mine, base, time: r.time, train: r.train, flow: r.flow, gold, at: now };
     }
   }
   // `exact`: the app saw you switch to it; otherwise it was already running when the app first looked
-  return { v: 2, char, tag, skill: act.skill, since: now, exact: !!(mine && now - mine.at < GAP_MS), base: { items: r.items, gold: r.gold, time: r.time }, time: r.time, train: r.train, flow: r.flow, gold: 0, at: now };
+  return { v: 2, char, tag, skill: act.skill, since: now, exact: !!(mine && now - mine.at < GAP_MS), base: { items: r.items, gold: r.gold, time: r.time, pets: petsIn(comps) }, time: r.time, train: r.train, flow: r.flow, gold: 0, at: now };
 }
 // for the page: what was gained, most valuable first
 function gained(ses, comps, price) {
@@ -52,7 +65,7 @@ function gained(ses, comps, price) {
   const items = Object.entries(r.items).map(([id, q]) => ({ id, qty: q - (ses.base.items[id] || 0) })).filter((x) => x.qty > 0)
     .map((x) => ({ ...x, gp: x.qty * (price(x.id) || 0) })).sort((a, b) => b.gp - a.gp || b.qty - a.qty);
   const gold = r.gold != null ? Math.max(0, r.gold - (ses.base.gold || 0)) : ses.gold || 0;
-  return { tag: ses.tag, since: ses.since, exact: ses.exact, ms: r.time != null && ses.base.time != null ? r.time - ses.base.time : null, items, gold, worth: items.reduce((a, x) => a + x.gp, 0) };
+  return { tag: ses.tag, since: ses.since, exact: ses.exact, ms: r.time != null && ses.base.time != null ? r.time - ses.base.time : null, items, gold, pets: petsIn(comps).filter((id) => !(ses.base.pets || petsBefore(comps, ses)).includes(id)), worth: items.reduce((a, x) => a + x.gp, 0) };
 }
 // ---- is the gold maths right? what the action really gave (the same totals) against what it should have given ----
 // The expected side is added up from save to save at the rates of that moment. rate: { perHr, items: per action,

@@ -429,6 +429,26 @@ test("since you started: exact items, gold without sales and shopping, and when 
   g = gained(track(track(null, { char: "a", act, comps: A, now: 0 }), { char: "a", act, comps: B, now: 10 }), B, () => 0); assert.equal(g.gold, 30);
 });
 
+test("since you started: a pet found meanwhile is pointed out, also in a session saved before pets were kept", () => {
+  const { track, gained } = require(path.join(ROOT, "session")), P = "MelvorBase:";
+  const none = { _raw: "000000" };
+  const found = (time) => { const b = Buffer.alloc(28); b[0] = 1; b[2] = 1; b.writeDoubleLE(1e6, 3); b[11] = 1; b.writeDoubleLE(time, 12); return { _raw: b.toString("hex") }; };
+  const save = (time, shooty = none, billy = none, jinx = none) => ({
+    [P + "CharacterStatistics"]: { Statistics: { [P + "TotalTrainingTime"]: time } }, [P + "Farming"]: { Pets: { [P + "Billy"]: billy } }, [P + "Magic"]: { Pets: { [P + "Jinx"]: jinx } },
+    [P + "Astrology"]: { Pets: { [P + "Shooty"]: shooty }, Statistics: { [P + "AstrologyTotalTimeSpent"]: time } } });
+  const act = { skill: "Astrology", action: "Hyden" }, at = (ses, comps, now) => track(ses, { char: "a", act, comps, now }), ids = (s, c) => gained(s, c, () => 0).pets;
+  // Jinx was there at the start; Shooty and Billy (plots grow meanwhile) were found since
+  const start = save(1000, none, none, found(5)), later = save(5000, found(3000), found(9), found(5));
+  let s = at(null, start, 0); assert.deepEqual(ids(s, start), []);
+  s = at(s, later, 10); assert.deepEqual(ids(s, later).sort(), [P + "Billy", P + "Shooty"]);
+  // an older session.json has no pets: this skill's own one tells when you found it, the rest can't
+  const old = at(null, start, 0); delete old.base.pets;
+  s = at(old, later, 10); assert.deepEqual(ids(s, later), [P + "Shooty"]);
+  s = at(s, save(6000, found(3000), found(9), found(5)), 20); assert.deepEqual(ids(s, later), [P + "Shooty"]);
+  const before = at(null, save(4000, found(3000)), 0); delete before.base.pets;
+  assert.deepEqual(ids(at(before, later, 10), later), []); // found before you started
+});
+
 test("gathering for a route levels the skills that do it, so a low start hardly matters and impossible batches count for nothing", async () => {
   const { routePlan } = require(path.join(ROOT, "routes"));
   const run = async (hunting) => { const { env } = await atLevels({ Hunting: hunting }); return routePlan({ ...env, bestGpHr: 20000, only: "Beastcrafting", noFast: true }).routes.Beastcrafting; };

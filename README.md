@@ -4,14 +4,15 @@ An unofficial companion app for **Melvor Idle 2** on Windows. It reads your save
 
 ## What it does
 
-- **One plan for the whole game.** A numbered list of in-game actions ("Cut Teak Tree", "Fight Golbin Scout") with live progress, the step you're on and what's next.
+- **One plan for the whole game.** A numbered list of in-game actions ("Cut Teak Tree", "Fight Golbin Scout") with live progress. Pick a step to see what it needs and what it's for.
 - **Follows what you do.** It reads your save every few seconds, marks your current activity and updates the plan when you level up or finish a task.
-- **Every part of the game.** Skills, Mastery Guild, Quests, Combat (gear, fights, Slayer, Prayer), Farming, Ranching, shop Upgrades and what to run overnight.
+- **Every part of the game.** Skills, Mastery Guild, Quests, Combat (gear, fights, Slayer, Prayer), Farming, Ranching, upgrades, star nodes and what to run overnight.
 - **Your numbers, not averages.** Rates come from your gear, upgrades, Astrology nodes, pets and guild ranks, using the game's own formulas.
+- **Alerts, if you want them.** Level-ups, guild ranks, materials running out and rare events.
 
 ## Your save is safe
 
-Melvor Compass only reads your save. It never writes to it and never touches the game's folder. Nothing about you or your save is sent anywhere. The only time the app goes online is to ask GitHub whether there's a new version (you can turn that off in Settings).
+Melvor Compass only reads your save. It never writes to it and never touches the game's folder. Nothing about you or your save is sent anywhere. The app only goes online to look for a new version on GitHub and download it (you can turn that off in Settings).
 
 ## Download
 
@@ -30,7 +31,7 @@ Install [Node.js 22](https://nodejs.org/), then in this folder run `npm ci`, the
 
 ## Reporting a problem
 
-In the app, go to About › Report it (or Report a problem in the tray menu). It opens a GitHub issue with the app details already filled in. You can also [open one here](https://github.com/miguelaguiar01/melvor2-compass/issues/new/choose).
+In the app, go to Settings › Report a problem. It opens a GitHub issue with the app details already filled in. You can also [open one here](https://github.com/miguelaguiar01/melvor2-compass/issues/new/choose).
 
 ## Development
 

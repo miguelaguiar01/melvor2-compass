@@ -126,7 +126,9 @@ const agilityPages = `(async () => {
       while (e && e.id !== "view" && !e.matches(".ckitems, .card, .sec, tbody, table")) { if (WARN.test(e.textContent)) { ok = true; break; } if (e.matches(".ck, tr, .li, .qi, .qc, .lrow, .gtr, .unx, .now1, .chain button, .ps, .offnow")) break; e = e.parentElement; }
       if (ok || n.parentElement.closest(".sec")?.querySelector("h2")?.textContent === "Marks after 99") continue;
       // a later step of the route: safe once the steps before it have trained your techniques
-      const st = n.parentElement.closest(".ck, .ps, .now1, .chain button") ? agiScen().steps.filter((x) => x.name === d) : [];
+      const row = n.parentElement.closest(".ck, .ps, .now1, .chain button"), same = row ? agiScen().steps.filter((x) => x.name === d) : [];
+      // the same course can come back safe: take the step this row is about (it names the level it ends on), else all of them
+      const own = same.filter((x) => new RegExp("(until Agility|Agility [0-9]+ →) " + x.endLevel + "(?![0-9])").test(row.innerText)), st = own.length ? own : same;
       if (st.length && st.every((x) => x.maxHit <= cover)) continue;
       bad.push(h + ": no warning at '" + n.textContent.trim().slice(0, 90) + "'");
     }
@@ -160,7 +162,7 @@ const planPage = `(async () => {
   const bad = [], real = S.activity, live = S.combatLive, q = (s) => document.querySelector("#view " + s), W = document.documentElement.clientWidth;
   location.hash = "#/plan"; await new Promise((r) => setTimeout(r, 150));
   const CK = buildChecklist(), left = CK.blocks.flatMap((b) => b.left); render();
-  const n = document.querySelectorAll("#view .road a").length, want = CK.blocks.filter((b) => b.hours > 0.01).length; if (n !== want) bad.push("the road has " + n + " parts, the plan " + want);
+  const n = document.querySelectorAll("#view .road .s, #view .road .g").length, want = CK.blocks.filter((b) => b.hours > 0.01).length; if (n !== want) bad.push("the road has " + n + " parts, the plan " + want);
   // click through the list: every row opens its own step, and the first row closes it again
   const rows = () => [...document.querySelectorAll("#view .ps")].filter((r) => !/Not on the plan/.test(r.textContent)), nar = planNarrow.matches, n0 = rows().length;
   if (n0 < 12) bad.push("the list has only " + n0 + " steps");
@@ -172,6 +174,13 @@ const planPage = `(async () => {
     const over = [...document.querySelectorAll("#view .planpg *")].filter((e) => e.getBoundingClientRect().right > W + 1).length; if (over) bad.push(name + " opened: " + over + " things run off the side at " + W + "px");
   }
   ui.pick = null; render();
+  // search opens a step's details on the Plan, a link to the full plan lands on its card: also far down a long block
+  const far = left.filter((x) => x.block.items.length > 60).pop() || left[left.length - 1], wait = (ms) => new Promise((r) => setTimeout(r, ms)), bigs = () => [...document.querySelectorAll("#view .now1 h2")].map((h) => h.textContent.toLowerCase());
+  openStep(far); await wait(150); if (!bigs().includes(far.title.toLowerCase())) bad.push("search for " + far.title + " opened " + bigs().join(" and "));
+  goStep(far.n); await wait(250);
+  const card = [...document.querySelectorAll("#view .ck .rnum")].find((r) => r.textContent.trim() === String(far.n))?.closest(".ck"), y = card?.getBoundingClientRect();
+  if (!y || y.bottom < 0 || y.top > innerHeight) bad.push("the full plan doesn't land on step " + far.n + (y ? ": it is at " + Math.round(y.top) : ""));
+  ui.pick = null; location.hash = "#/plan"; await wait(150); render();
   const picks = new Map(); for (const x of left) { const k = x.kind + (x.goal ? " for a goal" : "") + (x.have > 0 ? " started" : ""); if (x.match && !picks.has(k)) picks.set(k, x); }
   const most = left.filter((x) => x.goal && x.match).sort((a, b) => left.filter((y) => y.goal === b.goal).length - left.filter((y) => y.goal === a.goal).length)[0]; if (most) picks.set("most to get first", most);
   if (picks.size < 4) bad.push("only " + picks.size + " kinds of step to test");

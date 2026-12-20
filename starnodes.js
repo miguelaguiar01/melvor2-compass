@@ -129,8 +129,13 @@ function hoursToLevel({ routes, combatPlan, xpOf, XP }) {
     const xp = xpOf(skill), goal = XP[level]; if (goal == null) return null; if (xp >= goal) return 0;
     const at = (r) => (r > 0 ? (goal - xp) / r : null), styles = combatPlan?.styles || {};
     if (skill === "Hitpoints") return at(Math.max(0, ...Object.values(styles).map((s) => s.now?.fight?.xpHr?.Hitpoints || 0)));
-    if (skill === "Prayer") return at(combatPlan?.prayer?.route?.steps?.[0]?.xpHr);
-    if (skill === "Slayer") return at(combatPlan?.slayer?.today?.route?.[0]?.xpHr);
+    if (skill === "Prayer" || skill === "Slayer") {
+      // step by step with today's levels and gear, like the page's window for that level
+      const L = skill === "Prayer" ? combatPlan?.prayer?.today?.steps : combatPlan?.slayer?.today?.route;
+      let h = 0, x = xp, last = 0;
+      for (const s of L || []) { if (!(s.hours > 0)) continue; const a = Math.max(xp, XP[s.from] || 0), b = XP[s.to]; if (b <= x) continue; last = (b - a) / s.hours; const to = Math.min(goal, b); if (to > x) h += (to - x) / last; x = Math.max(x, to); if (x >= goal) return h; }
+      return last > 0 ? h + (goal - x) / last : null;
+    }
     for (const s of Object.values(styles)) if (s.perSkill?.[skill]) return at(s.perSkill[skill].fight?.xpHr?.[skill]);
     let before = 0;
     for (const s of routes?.[skill]?.segments || []) {

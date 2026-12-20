@@ -24,8 +24,8 @@ const segsOut = (segs) => (segs || []).map((sg) => ({
   gather: (sg.gather || []).map((g) => ({ id: g.id, item: g.item, how: g.how, qty: g.qty, h: g.h, plots: !!g.plots, risk: g.risk || null, gp: g.gp || 0 })),
   // what the step uses up in all, so the page can count your bank against it
   use: (sg.use || []).map((u) => ({ id: u.id, need: Math.ceil(u.need) })),
-  buys: (sg.buys || []).map((b) => ({ id: b.id, name: b.name, gp: b.gp, hours: b.hours, guild: b.guild, mats: (b.mats || []).map((m) => ({ item: m.item, qty: m.qty })) })),
-  ranks: (sg.ranks || []).map((r) => ({ id: r.id, name: r.name })),
+  buys: (sg.buys || []).map((b) => ({ id: b.id, name: b.name, gp: b.gp, hours: b.hours, guild: b.guild, mats: (b.mats || []).map((m) => ({ id: m.id, item: m.item, qty: m.qty })) })),
+  ranks: (sg.ranks || []).map((r) => ({ id: r.id, name: r.name, gives: r.gives })),
   unlocks: (sg.unlocks || []).map((u) => ({ name: u.name, by: u.by, qty: u.qty, item: u.item, hours: u.hours, key: u.key,
     // what it uses up (a chest key's lockpicks), and for a key how to tell from your bank that you have it
     use: u.use?.length ? u.use.map((x) => ({ id: x.id, item: x.item, need: Math.ceil(x.need), gather: x.gather || 0, how: x.how })) : undefined, id: u.id, keyItem: u.keyItem, gh: u.gh || undefined, along: u.along })),
@@ -215,13 +215,14 @@ function masterPlan({ game, components, guildRanks, xpTable, levelOf, bestGpHr, 
   const farmRows = new Map([...(extras || []), ...(models || [])].filter((m) => m.skill === "Farming").flatMap((m) => m.rows || []).map((r) => [r.name, r]));
   const farmPace = routes0.Farming?.pace || [], farm0 = levelOf(components["MelvorBase:Farming"]?.Experience || 0);
   const farmAt = (L) => { if (farm0 >= L) return 0; for (const [l, at] of farmPace) if (l >= L) return at; return Infinity; };
-  const cropOf = (how) => farmRows.get(String(how || "").replace(/^Farming: /, "").replace(/ \(grows in your plots\)$/, ""));
+  const GROWN = / \((grows in your plots|from your animals)\)$/;
+  const cropOf = (how) => farmRows.get(String(how || "").replace(/^Farming: /, "").replace(GROWN, ""));
   // the kinds of plot a chain grows in: follow the recipe's inputs back to the crops and animals that make them
   const allRows = [...(extras || []), ...(models || [])].flatMap((m) => (m.rows || []).map((r) => ({ r, sk: m.skill })));
   const makerOf = new Map(); for (const x of allRows) for (const id of Object.keys(x.r.items || {})) if (!makerOf.has(id) || x.sk === "Farming" || x.sk === "Ranching") makerOf.set(id, x);
   const kindsOfItem = (id, d = 0) => { const x = makerOf.get(id); if (!x || d > 4) return ["*"]; if (x.sk === "Farming") return [x.r.category || "*"]; if (x.sk === "Ranching") return ["Ranching"]; const L = (x.r.inputs || []).flatMap((i) => kindsOfItem(i.Item, d + 1)).filter((k) => k !== "none"); return L.length ? L : ["none"]; };
   const kindsOf = (how) => {
-    const s = String(how || ""), sk = s.split(": ")[0], name = s.split(": ").slice(1).join(": ").replace(/ \(grows in your plots\)$/, "");
+    const s = String(how || ""), sk = s.split(": ")[0], name = s.split(": ").slice(1).join(": ").replace(GROWN, "");
     if (sk === "Ranching") return ["Ranching"]; if (sk === "Farming") return [cropOf(s)?.category || "*"];
     const x = allRows.find((y) => y.sk === sk && y.r.name === name); if (!x) return ["*"];
     const L = [...new Set((x.r.inputs || []).flatMap((i) => kindsOfItem(i.Item)).filter((k) => k !== "none"))]; return L.length ? L : ["*"];
@@ -231,7 +232,7 @@ function masterPlan({ game, components, guildRanks, xpTable, levelOf, bestGpHr, 
   const lvOfItem = (id, d = 0) => { const x = makerOf.get(id); return !x || d > 4 || x.sk === "Ranching" ? 0 : x.sk === "Farming" ? x.r.level || 0 : Math.max(0, ...(x.r.inputs || []).map((i) => lvOfItem(i.Item, d + 1))); };
   const cropLv = (how) => {
     const c = cropOf(how); if (c) return c.level || 0;
-    const s = String(how || ""), x = allRows.find((y) => y.sk === s.split(": ")[0] && y.r.name === s.split(": ").slice(1).join(": ").replace(/ \(grows in your plots\)$/, ""));
+    const s = String(how || ""), x = allRows.find((y) => y.sk === s.split(": ")[0] && y.r.name === s.split(": ").slice(1).join(": ").replace(GROWN, ""));
     return x ? Math.max(0, ...(x.r.inputs || []).map((i) => lvOfItem(i.Item))) : 0;
   };
   const plotUse = []; // {at, h, k}: plot hours of kind k already spoken for, from that clock on ("*" = any kind)

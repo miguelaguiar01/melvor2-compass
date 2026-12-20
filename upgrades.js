@@ -558,7 +558,7 @@ function upgradePlan({ O, components, BON, models, extras, levelOf, gpBoard, bes
   return {
     gold, wallet: Object.fromEntries(Object.entries(W).map(([k, v]) => [curName(k), v])), bestGpHr,
     best: [...ranked.slice(0, 12), ...nodes].sort((a, b) => b.score - a.score), equipFree, equipLocked, bySkill: skills, gearSets, astroPicks, nodes, stars, brew, brewSkipped: brew.skipped,
-    note: "Gain is how much faster your best action in that skill gets. Time to afford is the gold you're short of at your best overnight GP/hr, plus gathering any missing materials. For star nodes it's the time to the levels and the knowledge they need.",
+    note: "Gain is how much faster your best action in that skill gets. The time is the gold you're short of at your best overnight GP/hr, plus gathering the missing materials. For star nodes it's the time to the levels and the knowledge they need.",
   };
 }
 

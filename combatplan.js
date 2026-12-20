@@ -976,12 +976,12 @@ function guildDetours(ctx, L, style, setups, specs, prog, natural) {
     spent += best.h;
     out.push({ enemy: best.c.x.e.Id, enemyName: enemyName(ctx, best.c.x.e.Id), area: best.c.x.area.id, areaName: best.c.x.area.name, stance: best.c.stance,
       stanceName: ctx.stance.get(best.c.stance)?.DisplayName || best.c.stance, hours: best.h, pts: ap.done.reduce((a, x) => a + x.points, 0), tasks: ap.done.map((t) => ({ ...t, atH: best.tasks.find((q) => q.g.id === t.id)?.t ?? best.h })), moves: ap.moved, xpHr: best.c.f.xpHr,
-      weapon: { id: best.c.su.items.Weapon || null, name: nameOf(ctx, best.c.su.items.Weapon) || "no weapon" }, uses: usesFor(ctx, best.c.su, best.c.f, best.h), _su: best.c.su, _pre: pre });
+      weapon: { id: best.c.su.items.Weapon || null, name: nameOf(ctx, best.c.su.items.Weapon) || "no weapon" }, uses: usesFor(ctx, best.c.su, best.c.f, best.h), _su: best.c.su, _f: best.c.f, _pre: pre });
   }
   // one stop per enemy + stance: a task the merged stop finishes counts from where it stood before the first of them
   const merged = [];
   for (const d of out) { const m = merged.find((x) => x.enemy === d.enemy && x.stance === d.stance); if (m) { m.xp = m.xp || {}; m.uses = addUses(m.uses, d.uses); m.pts += d.pts; m.tasks.push(...d.tasks.map((t) => ({ ...t, from: m._pre[t.id] ?? t.from, atH: m.hours + t.atH }))); m.hours += d.hours; m.moves = mergeMoves(m.moves, d.moves, m.tasks); } else merged.push(d); }
-  for (const d of merged) { d.same = d.enemy === setup._enemy && d.stance === setup.stance; delete d._su; delete d._pre; }
+  for (const d of merged) { d.same = d.enemy === setup._enemy && d.stance === setup.stance; d.setup = setupOut(ctx, d._su); d.fight = fightOut(ctx, d._f); delete d._su; delete d._f; delete d._pre; }
   return merged;
 }
 
@@ -1151,6 +1151,8 @@ function upgradesFor(ctx, style, skill, now) {
   const base = score(now.f, skill);
   const pool = enemyPool(ctx, L);
   const out = [];
+  // an off-hand needs a one-handed weapon: with a two-handed one on, it is rated with the best one-handed one you own
+  const oneHand = twoHanded(ctx, now.setup.items.Weapon) ? [...ctx.gear.values()].filter((w) => (ctx.owned[w.id] || 0) > 0 && w.slots?.includes("Weapon") && !twoHanded(ctx, w.id) && styleOfWeapon(ctx, ctx.item.get(w.id)) === style && wearable(ctx, w, L)) : null;
   for (const g of ctx.gear.values()) {
     if ((ctx.owned[g.id] || 0) > 0 || g.id === "DefaultWeapon" || !g.slots?.length) continue;
     const slot = g.slots.includes("Weapon") ? "Weapon" : g.slots.includes("RingSlot1") ? "RingSlot1" : g.slots[0];
@@ -1173,11 +1175,14 @@ function upgradesFor(ctx, style, skill, now) {
     const L2 = { ...L }; for (const [sk, n] of lack) L2[sk] = n;
     const t = { ...now.setup, items: { ...now.setup.items, [slot]: g.id } };
     if (slot === "Weapon") { if (twoHanded(ctx, g.id)) t.items.Offhand = null; t.stance = stanceFor(ctx, g.id, skill, style); if (selfAmmo(ctx, g.id)) t.items.Ammo = null; if (g.requiredAmmo && !ammoFits(ctx, g.id, t.items.Ammo)) continue; }
-    const f = evalFight(ctx, wearNow ? L : L2, t, e, area || 0, true);
+    const Lw = wearNow ? L : L2, simF = ctx.simF; if (slot === "Offhand" && oneHand) ctx.simF = new Map(simF || []); // these tries never change the numbers of other fights
+    const alt = slot === "Offhand" && oneHand ? oneHand.map((w) => ({ w, t: { ...t, items: { ...t.items, Weapon: w.id, ...(selfAmmo(ctx, w.id) ? { Ammo: null } : {}) }, stance: stanceFor(ctx, w.id, skill, style) } })).filter((a) => !ctx.gear.get(a.w.id).requiredAmmo || ammoFits(ctx, a.w.id, a.t.items.Ammo)).map((a) => ({ ...a, f: evalFight(ctx, Lw, a.t, e, area || 0, true) })).sort((a, b) => score(b.f, skill) - score(a.f, skill))[0] : null;
+    ctx.simF = simF; if (slot === "Offhand" && oneHand && !alt) continue;
+    const f = alt ? alt.f : evalFight(ctx, Lw, t, e, area || 0, true);
     const ref = wearNow ? base : score(evalFight(ctx, L2, now.setup, e, area || 0, true), skill);
     const gain = ref > 0 ? score(f, skill) / ref - 1 : 0;
     if (gain < 0.01) continue;
-    out.push({ id: g.id, name: g.name, slot, gain, needs: lack.map(([sk, n]) => `${sk} ${n}`), how: how.slice(0, 3), replaces: now.setup.items[slot] ? nameOf(ctx, now.setup.items[slot]) : null });
+    out.push({ id: g.id, name: g.name, slot, gain, needs: lack.map(([sk, n]) => `${sk} ${n}`), how: how.slice(0, 3), replaces: now.setup.items[slot] ? nameOf(ctx, now.setup.items[slot]) : null, ...(alt ? { with: alt.w.name } : {}) });
   }
   return out.sort((a, b) => (a.needs.length - b.needs.length) || b.gain - a.gain).slice(0, 12);
 }
@@ -1328,7 +1333,7 @@ function slayerPlan1(ctx, styles) {
   let taskOut = null;
   if (task) {
     const m = masters.find((x) => x.id === task.master), r = m?.rows.find((x) => x.enemy === task.enemy);
-    taskOut = { master: task.master, masterName: m?.name || task.master, enemy: task.enemy, name: enemyName(ctx, task.enemy), killsLeft: task.killsLeft, length: task.length, progress: task.progress, row: r ? { ...r, areaObj: undefined } : null, hoursLeft: r?.killsHr ? task.killsLeft / r.killsHr : null,
+    taskOut = { master: task.master, masterName: m?.name || task.master, enemy: task.enemy, name: enemyName(ctx, task.enemy), killsLeft: task.killsLeft, length: task.length, progress: task.progress, row: r ? { ...r, areaObj: undefined } : null, setup: r?.su ? setupOut(ctx, r.su) : null, hoursLeft: r?.killsHr ? task.killsLeft / r.killsHr : null,
       others: (ctx.St.slayer?.tasks || []).filter((t) => t !== task).map((t) => ({ masterName: masters.find((x) => x.id === t.master)?.name || t.master, name: enemyName(ctx, t.enemy), progress: t.progress, length: t.length })) };
   }
   // Slayer to 99: always on the best master open at that Slayer level (permits bought when a master needs one). The
@@ -1403,7 +1408,7 @@ function prayerEffect(p) {
     if (!b.stat) continue;
     const pctLike = /^Percent|Chance$|Resistance$|MinHitBasedOnMaxHit|CriticalHitMultiplier/.test(b.stat) && Math.abs(b.value) < 5;
     const v = b.stat === "NoDeathPenalty" ? "" : (b.value > 0 ? "+" : "−") + (pctLike ? Math.round(Math.abs(b.value) * 100) + "%" : Math.abs(b.value));
-    const cs = b.context?.CombatStat ? nice(b.context.CombatStat).replace(/ Bonus$/, "") : null;
+    const cs = b.context?.CombatStat ? nice(b.context.CombatStat).replace(/ Bonus$/, "").replace("Long Range", "Long-Range") : null;
     const m = cs && cs.match(/^(.*) (Attack|Defence)$/);
     const what = (/Enemy$/.test(b.context?.Component || "") ? "enemy " : "") + (cs || (STAT_WORDS[b.stat] || nice(b.stat).toLowerCase()) + (b.context?.CombatStyle ? " (" + short(b.context.CombatStyle) + ")" : ""));
     const tail = m ? m[2] : null;
@@ -1986,7 +1991,7 @@ function guildFights(ctx, styles) {
       if (!(f.killsHr > 0)) continue;
       questRows.push({ enemy: e.Id, name: enemyName(ctx, e.Id), area: area?.name || null, areaEffect: !!area?.hasEffect, style, stance: su.stance, stanceName: ctx.stance.get(su.stance)?.DisplayName || su.stance, fromPlan: !!st.now.fromPlan, quest: true, ...out1(f, e), hitSafe: !!f.safe, foodLight: !!f.foodLight, worstHit: f.worstHit, maxHp: f.maxHp, dmgHr: f.dmgHr });
     }
-    for (const [sk, p] of Object.entries(st.perSkill || {})) if (p?.fight?.xpHr?.[sk] > 0 && (!xp[sk] || p.fight.xpHr[sk] > xp[sk].xpHr)) xp[sk] ={ xpHr: p.fight.xpHr[sk], how: "fight " + p.enemyName + " with " + style + (st.now.fromPlan ? " (needs gear first: see the Combat page)" : "") };
+    for (const [sk, p] of Object.entries(st.perSkill || {})) if (p?.fight?.xpHr?.[sk] > 0 && (!xp[sk] || p.fight.xpHr[sk] > xp[sk].xpHr)) xp[sk] ={ xpHr: p.fight.xpHr[sk], how: "fight " + p.enemyName + " with " + style + (st.now.fromPlan ? " (needs gear first)" : "") };
     for (const p of Object.values(st.perSkill || {})) { const h = p?.fight?.xpHr?.Hitpoints || 0; if (h > 0 && (!xp.Hitpoints || h > xp.Hitpoints.xpHr)) xp.Hitpoints = { xpHr: h, how: "fight " + p.enemyName + " with " + style }; }
   }
   return { rows, dungeons, drops, xp, spawnSec: CM.spawnInterval(0, 0) / 1000, questRows };

@@ -343,7 +343,7 @@ function fishing(O, comp, level, BON) {
   }, rate, { level });
   const b = BON.bag("Fishing");
   Object.assign(m, {
-    title: "Fishing: best spots for you", unit: "Spot", lifetimeLabel: "Fish caught (shared species counted at every spot)", extraLabel: "Fish",
+    title: "Fishing: best spots for you", unit: "Spot", lifetimeLabel: "Fish caught", lifetimeTip: "A species is counted at every spot that has it", extraLabel: "Fish",
     calibration: `from your gear: ${b.FlatMaxInterval ? (b.FlatMaxInterval / 1000).toFixed(1) + "s max wait, " : ""}${pc(b.FlatFishChance)} fish chance, ${pc(b.DoublingChance)} double fish, ${pc(b.IncreasedSpecialProductChance)} special chance, ×${(1 + (b.PercentXPGained || 0)).toFixed(2)} XP (some nets and rods only work at certain spots)`,
     note: "Each cast waits a random time, then catches a fish or junk, with XP either way. Special items are counted in GP/hr.",
   });

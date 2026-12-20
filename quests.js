@@ -74,7 +74,7 @@ function questRowModels(O, components, levelOf, BON) {
   return out;
 }
 
-const VERB = { Woodcutting: "Cut", Fishing: "Fish", Mining: "Mine", Smithing: "Smith", Crafting: "Craft", Fletching: "Fletch", Runecrafting: "Runecraft", Beastcrafting: "Beastcraft",
+const VERB = { Woodcutting: "Cut", Fishing: "Fish", Mining: "Mine", Smithing: "Smith", Crafting: "Craft", Fletching: "Fletch", Runecrafting: "Craft", Beastcrafting: "Make",
   Cooking: "Cook", Herblore: "Brew", Firemaking: "Burn", Thieving: "Steal from", Hunting: "Trap", Agility: "Run", Astrology: "Study", Farming: "Grow", Ranching: "Raise" };
 const PASSIVE = new Set(["Farming", "Ranching"]);
 // an in-game action with a verb in front ("Cut Teak Tree"), from a row name and its skill

@@ -1,6 +1,7 @@
 // Combat ranking from your own fight history (per-enemy hits, misses, damage and kills in the save).
 // Combat XP rules come from the game data: each stance gives 0.4 XP per damage to its skill(s) and 0.133 to Hitpoints.
 const { stats, short } = require("./models");
+const { reqStatus, skillLevel } = require("./mechanics");
 
 const lvlOf = (e, k) => (e.Levels.find((x) => x.Key === "MelvorBase:" + k) || {}).Value || 1;
 
@@ -38,7 +39,7 @@ function dropsPerKill(e) {
   return out;
 }
 
-function combatModel(O, components) {
+function combatModel(O, components, BON) {
   const comp = components["MelvorBase:Combat"];
   if (!comp) return null;
   const st = stats(comp);
@@ -91,9 +92,14 @@ function combatModel(O, components) {
   const rd = recent.reduce((q, r) => q + (dealt["MelvorBase:" + r.id] || 0), 0), rh = recent.reduce((q, r) => q + (hitsBy["MelvorBase:" + r.id] || 0), 0);
   const dmgPerHit = rh ? rd / rh : damage / (st["MelvorBase:CombatTotalAttacksHit"] || 1);
   const maxFought = Math.max(...rows.map((r) => r.level));
-  const inArea = new Set(O.CombatArea.flatMap((ar) => (ar.UnlockRequirements || []).length ? [] : (ar.Enemies || []).map(short)));
-  const anyArea = new Set(O.CombatArea.flatMap((ar) => (ar.Enemies || []).map(short)));
-  const estimates = O.Enemy.filter((e) => !killed["MelvorBase:" + e.Id] && anyArea.has(e.Id)).map((e) => {
+  // what each area still asks for; an enemy in more than one counts the one that asks least ([] = open)
+  const all = {}; for (const c of Object.values(components)) if (c?.Statistics) Object.assign(all, stats(c));
+  const areaLack = new Map();
+  for (const ar of O.CombatArea) {
+    const miss = reqStatus(ar.UnlockRequirements, components, skillLevel, all, O).filter((m) => !(m.shop && BON?.ownedShop.has(short(m.shop)))).map((m) => (m.unknown ? (/quest/.test(m.text) ? "a quest" : "an unlock") : m.text.replace(/^shop: |^you to /, "")));
+    for (const e of (ar.Enemies || []).map(short)) if (!areaLack.has(e) || miss.length < areaLack.get(e).length) areaLack.set(e, miss);
+  }
+  const estimates = O.Enemy.filter((e) => !killed["MelvorBase:" + e.Id] && areaLack.has(e.Id)).map((e) => {
     const level = enemyLevel(O, e);
     if (level > maxFought + 10) return null;
     const hit = Math.min(0.95, Math.max(0.05, hitFrom(acc, evasion(e))));
@@ -103,7 +109,7 @@ function combatModel(O, components) {
       id: e.Id, name: e.DisplayName, level, style: enemyStyle(O, e), hp, kills: 0, hitPct: 100 * hit, secPerKill, killsPerHr,
       dmgPerHr: hp * killsPerHr, xpPerHr: hp * killsPerHr * 0.4 * xpFactor, hpXpPerHr: hp * killsPerHr * 0.133 * hpFactor,
       gpPerHr: avgGold(e) * killsPerHr * gpFactor, takenPerKill: null, items: dropsPerKill(e), evadesPerKill: 0,
-      estimate: true, areaLocked: !inArea.has(e.Id),
+      estimate: true, areaLocked: areaLack.get(e.Id).length > 0, lockText: [...new Set(areaLack.get(e.Id))].join(", ") || null,
     };
   }).filter(Boolean).sort((x, y) => y.xpPerHr - x.xpPerHr);
   const unfought = O.Enemy.filter((e) => !killed["MelvorBase:" + e.Id]).length;

@@ -459,6 +459,9 @@ test("star nodes as upgrades: the game's unlock rules, the time to each level an
   const XP = Array.from({ length: 100 }, (_, l) => l * 100), routes = { Fletching: { segments: [{ from: 10, to: 12, clock: 2 }, { from: 12, to: 20, clock: 10 }] } };
   const h = hoursToLevel({ routes, combatPlan: { styles: { Ranged: { perSkill: { Ranged: { fight: { xpHr: { Ranged: 500 } } } } } } }, xpOf: () => 1000, XP });
   assert.equal(h("Fletching", 9), 0); assert.equal(h("Fletching", 12), 2); assert.equal(h("Fletching", 16), 6); assert.equal(h("Ranged", 20), 2); assert.equal(h("Cooking", 20), null);
+  // Prayer and Slayer: today's walk, never the Plan's later and faster fights
+  const g = (x) => XP[x], w = hoursToLevel({ routes, combatPlan: { styles: {}, prayer: { route: { steps: [{ from: 10, to: 30, hours: 1, xpHr: 1e6 }] }, today: { steps: [{ from: 10, to: 20, hours: 4 }, { from: 20, to: 30, hours: 10 }] } } }, xpOf: () => g(10), XP });
+  assert.equal(w("Prayer", 20), 4); assert.ok(Math.abs(w("Prayer", 25) - (4 + (10 * (g(25) - g(20))) / (g(30) - g(20)))) < 1e-9); assert.equal(w("Slayer", 20), null);
 });
 
 test("since you started: a pet found meanwhile is pointed out, also in a session saved before pets were kept", () => {
@@ -611,6 +614,41 @@ test("gold check: the luck allowance is wide enough for a page that looks every 
 
 // ---- edge cases: step matching, characters, locks, guild ----
 
+test("page: the step you do early shows all the time it takes, a guild task only what you have", () => {
+  const S = { guildLive: {}, xpTable: [0, 0, 1000, 5000, 20000] }, sk = { xp: 500, level: 1 };
+  const P = pageFns(["guildHave", "ckTask", "taskLeft", "hLeft"], "const S = arguments[0], K = arguments[1], skillOf = () => K;")(S, sk);
+  // planned from level 3 (15 h at 1,000 XP an hour), done now at level 1: 19,500 XP to go
+  const it = { kind: "train", skill: "X", startLv: 3, to: 4, hours: 15, xpHr: 1000 };
+  assert.equal(P.hLeft(it), 15); assert.equal(P.hLeft({ ...it, now: true }), 19.5);
+  sk.level = 3; sk.xp = 8000; assert.equal(P.hLeft({ ...it, now: true }), 12); // at its level the plan's hours are the limit again
+  // the plan counts on 900 by the time it gets there; the save says 100
+  const t = { task: "T", what: "Burn Teak Log", need: 1000, have: 900, hours: 2 };
+  assert.equal(P.ckTask(t).have, 900); S.guildLive = { T: [100, false] }; assert.equal(P.ckTask(t).have, 100); assert.equal(P.ckTask(t).start, 900);
+});
+
+test("page: the alert for a finished Plan step comes once, and never for a step a new plan dropped", () => {
+  const said = [], step = (title, o = {}) => ({ title, skill: "X", kind: "gather", block: { key: "b" }, ...o }), A = step("Cut 10 Logs"), B = step("Burn Logs", { kind: "train", to: 5 }), C = step("Cut 5 Logs");
+  const env = { S: { master: { status: "ok" } }, L: [A, B, C], at: A, lv: 4, saidOnce: new Set(), say: (...a) => said.push(a.slice(0, 3).join(" | ")) };
+  const { stepAlert } = pageFns(["pickId", "goalLater", "nextFor", "stepAlert"], `const E = arguments[0], S = E.S, saidOnce = E.saidOnce, say = E.say, cap = (x) => x, skillOf = () => ({ level: E.lv }), ckDoing = () => E.at,
+    buildChecklist = () => ({ blocks: [{ items: E.L, left: E.L.filter((x) => !x.done) }] }); let stepOn = null;`)(env);
+  stepAlert(); assert.equal(said.length, 0);
+  A.done = true; env.at = B; env.S.master.settling = true; stepAlert(); assert.equal(said.length, 0); // the plan is being worked in: said when it's settled
+  env.S.master.settling = false; stepAlert(); stepAlert(); assert.deepEqual(said, ["step | Step done: Cut 10 Logs | Next: Burn Logs"]);
+  env.L = [C]; env.lv = 5; env.at = C; stepAlert(); assert.equal(said[1], "step | Step done: Burn Logs | Next: Cut 5 Logs"); // its level is reached, the new plan starts after it
+  env.L = [A]; env.at = null; stepAlert(); assert.equal(said.length, 2); // gone without being done
+  // what you gathered is for a later step: that one comes next, not the first in the plan
+  const run = step("Run Evade", { n: 1 }), burn = step("Burn Oak", { n: 9 }), cut = step("Cut Oak", { n: 8, goal: burn }); env.L = [run, cut, burn]; env.at = cut; stepAlert();
+  cut.done = true; env.at = null; stepAlert(); assert.equal(said[2], "step | Step done: Cut Oak | Next: Burn Oak");
+  // but not when that one starts far above your level: then the plan's first open step
+  const fl = step("Fletch Bow", { n: 9, sub: "Fletching 85 → 87" }), lg = step("Cut Logs", { n: 8, goal: fl }); env.L = [run, lg, fl]; env.at = lg; stepAlert(); lg.done = true; env.at = null; stepAlert(); assert.equal(said[3], "step | Step done: Cut Logs | Next: Run Evade");
+});
+
+test("page: a level's time never says more than the Plan takes to 99", () => {
+  const { lvTime } = pageFns(["lvTime"], `const lvStyle = (k) => (k === "Attack" ? "Melee" : k === "Mining" ? null : k), lvOn = () => "own", planHours = () => 100, lvHours = (k, to) => to * 1.2;`)();
+  assert.deepEqual([lvTime("Prayer", 60), lvTime("Prayer", 92), lvTime("Magic", 99)], [[72, "own"], [100, "in your Plan"], [100, "in your Plan"]]);
+  assert.equal(lvTime("Attack", 99)[1], "own"); assert.equal(lvTime("Mining", 99)[1], "own"); // Melee trains several skills, and a skill's own route says its own hours
+});
+
 // the page's own functions, taken from dashboard.html by name
 function pageFns(names, extra = "") {
   const html = fs.readFileSync(path.join(ROOT, "dashboard.html"), "utf8"), src = [];
@@ -728,7 +766,7 @@ test("quests: the last action still needs its whole recipe in the bank", () => {
 });
 
 test("quests: a met task still waits for the Confirm button, and says so", async () => {
-  const { questPlanRow } = pageFns(["riskTxt", "riskBrief", "questPlanRow"], `const S = { quests: { quests: [] } }, esc = (x) => String(x), cap = (x) => x, img = () => "", skillIcon = () => "", skillOf = () => null, fmt = String, cpt = String, rtH = String, qChain = () => [], qDo = () => "do it",
+  const { questPlanRow } = pageFns(["ckNorm", "qBare", "riskTxt", "riskBrief", "questPlanRow"], `const S = { quests: { quests: [] } }, esc = (x) => String(x), cap = (x) => x, img = () => "", skillIcon = () => "", skillOf = () => null, fmt = String, cpt = String, rtH = String, qChain = () => [], qDo = () => "do it",
     panel = (t, h) => h, questNow = () => ({ cur: { name: "Q", steps: [1] }, nCur: 1, live: false, first: { s: { n: 1 }, x: { what: "have 5 Oak", need: 5, have: 5, confirm: true, hours: 0 } } });`)();
   assert.match(questPlanRow(), /press Confirm in the quest/);
 });
@@ -742,7 +780,7 @@ test("guild: petting is timed by the animals that want it; Slayer masters say wh
   const at = rowsOf(env, "Ranching").flatMap((r) => r.petIn || []).sort((a, b) => a - b), left = pets[0].need - pets[0].have, n = at.length, want = at[(left - 1) % n] + 48 * Math.floor((left - 1) / n);
   assert.equal(+pets[0].how.match(/([0-9]+) want it/)[1], at.filter((h) => h <= 0).length); assert.ok(Math.abs(pets[0].hours - want) < 1e-6, pets[0].hours + " vs " + want);
   const sl = g.unestimated.filter((t) => t.skill === "Slayer" && /Slayer tasks? from/.test(t.what)); assert.ok(sl.length && sl.every((t) => /depends on which Slayer tasks/.test(t.why)));
-  assert.ok(g.unestimated.every((t) => !(t.have > 0 && t.why === "not done before")));
+  assert.ok(g.unestimated.every((t) => !(t.have > 0 && /no rate yet/.test(t.why))));
   assert.equal(g.tasks.length, g.totalEstimated, "every timed task reaches the page");
 });
 
@@ -768,7 +806,7 @@ test("Windows registry text keeps its accents", { skip: process.platform !== "wi
 
 test("page: a skill step's gather rows count your bank once, in Plan order", () => {
   const html = fs.readFileSync(path.join(ROOT, "dashboard.html"), "utf8");
-  assert.match(html, /gath: g, segUse/); assert.match(html, /\(it\.supply \|\| it\.gath \|\| it\.keyIds\) && it\.done/); assert.match(html, /\$\{fmt\(m\.have\)\}\/\$\{fmt\(m\.need\)\} \$\{esc\(m\.name\)\}/); assert.match(html, /class="d upcost">Cost: \$\{upCost\(u\)\}/);
+  assert.match(html, /gath: g, segUse/); assert.match(html, /\(it\.supply \|\| it\.gath \|\| it\.keyIds\) && it\.done/); assert.match(html, /\$\{fmt\(Math\.min\(m\.have, m\.need\)\)\}\/\$\{fmt\(m\.need\)\} \$\{esc\(m\.name\)\}/); assert.match(html, /class="d bcost">\$\{upCost\(u\)\}/);
 });
 
 // ---------- Settings (settings.js): every switch on the Settings page goes through merge, so bad input can't get in ----------
@@ -1382,4 +1420,97 @@ test("rare events: a Combat Aurora counts in the fight you're in, never in the r
   assert.equal(kills(w), kills(a)); assert.equal(w.current.event.on, false); assert.ok(w.current.event.gain > 0.005 && w.current.event.gain < 0.05, "3% faster attacks: " + w.current.event.gain);
   assert.ok(kills(on) > kills(a)); assert.ok(Math.abs(on.current.event.gain - w.current.event.gain) < 1e-9);
   const best = (p) => JSON.stringify(Object.values(p.styles).map((s) => s.now?.fight?.killsHr ?? s.now?.killsHr ?? null)); assert.equal(best(on), best(a));
+});
+
+test("Farming and Ranching tips: one per crop and kind of plot, as many plots as the seeds cover, the biggest gain first", async () => {
+  const { env, c, O } = await ctxOf(), levelOf = require(path.join(ROOT, "planenv")).levelOfFor(XPT), bank = require(path.join(ROOT, "skills2")).bankItems(c);
+  const raw = c["MelvorBase:Farming"], plan = (b) => require(path.join(ROOT, "farmplan")).farmPlan({ O, components: c, BON: env.BON, levelOf, bank: b, models: [...env.models, ...env.extras] });
+  const rank = { bad: 0, warn: 1, info: 2 }, sorted = (tips) => tips.every((t, i) => typeof t.xp === "number" && (!i || rank[tips[i - 1].kind] < rank[t.kind] || (tips[i - 1].kind === t.kind && tips[i - 1].xp >= t.xp)));
+  assert.ok(raw); const F = plan(bank); assert.ok(sorted(F.tips)); assert.equal(new Set(F.tips.map((t) => t.title)).size, F.tips.length);
+  // the most common kind of empty plot, with seeds for all but one of them
+  const n = {}; for (const p of F.plots) if (p.owned && p.state === "empty") n[p.category] = (n[p.category] || 0) + 1;
+  const [cat, many] = Object.entries(n).sort((a, b) => b[1] - a[1])[0] || [];
+  if (many > 1) {
+    const rows = F.categories.find((x) => x.id === cat).rows.filter((r) => r.unlocked && r.seeds.length), b = { ...bank };
+    for (const r of rows) for (const s of r.seeds) b["MelvorBase:" + s.id.replace(/^MelvorBase:/, "")] = 0;
+    const r = rows.find((x) => x.xpHr > 0), s = r.seeds[0]; b["MelvorBase:" + s.id.replace(/^MelvorBase:/, "")] = s.qty * (many - 1);
+    const t = plan(b).tips.filter((x) => x.title.startsWith("Plant " + r.name)); assert.equal(t.length, 1);
+    assert.ok(many === 2 || t[0].title.includes(many - 1 + " ")); assert.ok(Math.abs(t[0].xp - r.xpHr * (many - 1)) < 1e-6 * t[0].xp);
+  }
+  // Ranching: what can be built now comes first, and a pen's gain is the first one's while the bigger one is out of reach
+  const run = (b) => require(path.join(ROOT, "ranchplan")).ranchPlan({ O, components: c, BON: env.BON, levelOf, bank: b }), R = run(bank); assert.ok(sorted(R.tips));
+  for (const q of [R, run(Object.fromEntries(O.Item.map((i) => ["MelvorBase:" + i.Id, 1e6])))]) { const open = q.buy.filter((x) => x.ok).map((x) => x.ready); assert.deepEqual(open, open.slice().sort((x, y) => y - x)); }
+  for (const x of R.buy) if (x.first) assert.ok(x.first.xpHr > 0 && x.first.xpHr < x.xpHr);
+});
+
+test("an upgrade's status: levels, things to do, what can't be had and what you're short of", () => {
+  const { upNeeds, upCant } = pageFns(["cap", "andList", "upNeeds", "upCant"])();
+  assert.equal(upNeeds(["Ranching 66", "Farming 66"]), "Needs Ranching 66 and Farming 66");
+  assert.equal(upNeeds(["Slayer 75", "finish 5 Slayer tasks from Hans (you have 0)"]), "Needs Slayer 75 · First: finish 5 Slayer tasks from Hans (you have 0)");
+  assert.equal(upCant(["Rainbow Slime", "8,971 more Slayer Coins"]), "Can't get Rainbow Slime yet · short of 8,971 Slayer Coins");
+  assert.equal(upCant(["8,971 more Slayer Coins"]), "Short of 8,971 Slayer Coins"); assert.equal(upCant(["more GP"]), "Short of GP");
+});
+
+test("search: a material shows all you own and opens the step you're getting it for; steps show the time left", () => {
+  const html = fs.readFileSync(path.join(ROOT, "dashboard.html"), "utf8"), src = html.match(/^const ownOf = [^\n]*\n|^function srIndex\([\s\S]*?\n\}/gm).join("\n");
+  const log = { id: "Hard_Oak_Log", item: "Hard Oak Log" }, b = { title: "Firemaking", skill: "Firemaking", items: [] };
+  const other = { n: 109, title: "fletch Dragon Javelin", hours: 2, mrows: [{ ...log, need: 831, have: 0 }] };
+  const burn = { n: 467, title: "burn Hard Oak Log", hours: 31 }, cut = { n: 466, title: "cut Hard Oak Log", hours: 16, gath: log, goal: burn };
+  b.items = [other, cut, burn];
+  const S = { updatedAt: 1, master: { status: "ok" }, bank: { "MelvorBase:Hard_Oak_Log": 3308 }, combatLive: { quiver: { "MelvorBase:Hard_Oak_Log": 2 } } };
+  const run = (doing) => new Function("S", "doing", "b", `const sid = (x) => String(x).replace(/^MelvorBase:/, ""), cap = (x) => x[0].toUpperCase() + x.slice(1), fmt = (n) => n.toLocaleString("en-GB"), rtH = (h) => h + " h", srNorm = (x) => x.toLowerCase(), stepFor = () => "Firemaking", SR_SETS = [], saveFull = () => "", skHref = () => "", withS0 = null;
+    const buildChecklist = () => ({ blocks: [b] }), ckDoing = () => doing, hLeft = (it) => it.hours / 2;
+    ${src}; return srIndex();`)(S, doing, b);
+  const L = run(cut), item = L.find((x) => x.kind === "Item");
+  assert.equal(item.d, "you have 3,310 · needed at step 467: Burn Hard Oak Log"); assert.equal(item.step, burn);
+  assert.equal(L.find((x) => x.step === cut).d, "step 466 · Firemaking · 8 h");
+  assert.equal(run(null).find((x) => x.kind === "Item").step, other, "doing something else: the first step in the plan that needs it");
+  assert.ok(L.find((x) => x.href === "#/away").k.includes("sleep"), "hidden words find a page");
+});
+
+test("combat: an enemy is locked only while its area still asks for something, and says what", async () => {
+  const { combatModel } = require(path.join(ROOT, "combat")), M = require(path.join(ROOT, "mechanics")), { O, c } = await ctxOf();
+  const E = combatModel(O, c, M.bonusEngine(O, c, M.astrologyState(O, c))).estimates; assert.ok(E.length);
+  for (const e of E) assert.equal(!!e.lockText, e.areaLocked, e.name + ": " + e.lockText);
+  const free = new Set(O.CombatArea.filter((a) => !(a.UnlockRequirements || []).length).flatMap((a) => a.Enemies || []).map((x) => x.split(":").pop()));
+  for (const e of E) if (free.has(String(e.id).split(":").pop())) assert.ok(!e.areaLocked, e.name + " has an area anyone can enter");
+});
+
+test("guild: notes share one bracket, and tasks that need a prayer wait while you have no prayer points", async () => {
+  const { guildModel } = require(path.join(ROOT, "guild")), { O, c, env } = await ctxOf();
+  const G = (prayerPoints) => guildModel(O, c, [...env.models, ...env.extras], env.combat, env.skills, env.levelOf, XPT, { BON: env.BON, bank: env.bank || {}, prayerPoints });
+  const none = G(0), some = G(5000), tasks = (g) => g.combatGuild.fights.flatMap((f) => f.tasks);
+  for (const r of none.tasks) assert.ok((String(r.how || "").match(/\(/g) || []).length <= 1, r.how);
+  for (const a of none.activities) assert.ok(!(a.short || []).some((n) => (a.later || []).includes(n)), a.how);
+  const pr = tasks(none).filter((t) => t.prayMin || t.type === "SpendPrayerCurrency"); for (const t of pr) assert.ok(t.noPray, t.what);
+  assert.ok(!tasks(some).some((t) => t.noPray));
+  const sum = (g) => g.combatGuild.fights.reduce((a, f) => a + f.points, 0); if (pr.length) assert.ok(sum(none) < sum(some));
+});
+
+test("page: kills are counted in the plural", () => {
+  const { foes } = pageFns(["plur", "foes"], "const fmt = String;")();
+  assert.deepEqual([foes(22, "Evil Plant"), foes(1, "Evil Plant"), foes(3, "Savage Dire Wolf"), foes(2, "Harpy"), foes(4, "Black Slime"), foes(5, "Toxic Razorfish"), foes(2, "Golbin Shaman")], ["22 Evil Plants", "1 Evil Plant", "3 Savage Dire Wolves", "2 Harpies", "4 Black Slimes", "5 Toxic Razorfish", "2 Golbin Shamans"]);
+});
+
+test("page: hours to a level follow the skill's own route, and level tasks are tiers of one goal", () => {
+  const T = XPT, S = { xpTable: T, agility: {}, routes: { routes: { Mining: { xp: T[50], segments: [{ from: 50, to: 60, clock: 10 }, { from: 60, to: 60, clock: 12 }, { from: 60, to: 99, clock: 100 }, { from: 99, to: 99, clock: 400 }] } } },
+    master: { useSig: "a", steps: [{ combat: true, skill: "Melee", supply: [null, { main: { hours: 5 }, stops: [{ hours: 1 }] }] }] },
+    combatPlan: { useSig: "a", styles: { Melee: { route: { steps: [{ skill: "Attack", from: 50, to: 60, hours: 4, detours: [{ hours: 2 }], hpFrom: 50, hpTo: 55 }, { skill: "Strength", from: 50, to: 60, hours: 10, detours: [], hpFrom: 55, hpTo: 60 }] } } } } };
+  const xp = { Mining: T[50], Attack: T[50], Strength: T[50], Hitpoints: T[50] };
+  const { lvHours } = pageFns(["lvStyle", "lvHours"], 'const S = arguments[0], xp = arguments[1], agiScen = () => null, skillOf = (n) => ({ xp: xp[n] }), COMBAT_SK = ["Attack", "Strength", "Hitpoints", "Prayer"];')(S, xp), near = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, a + " vs " + b);
+  near(lvHours("Mining", 60), 10); near(lvHours("Mining", 99), 100); near(lvHours("Mining", 55), (10 * (T[55] - T[50])) / (T[60] - T[50])); assert.equal(lvHours("Mining", 40), 0); assert.equal(lvHours("Mining", 100), null);
+  xp.Mining = T[60]; near(lvHours("Mining", 99), 90); // levels gained since the route was made count
+  near(lvHours("Attack", 60), 6); near(lvHours("Strength", 60), 22); near(lvHours("Hitpoints", 60), 22); assert.equal(lvHours("Prayer", 60), null); // fights before it, runes and food included
+  S.master.useSig = "b"; near(lvHours("Strength", 60), 16);
+  // an upgrade at the start of a stretch is paid in full, and Slayer and Prayer use the walk with today's levels
+  S.routes.routes.Mining.segments[2].buys = [{ hours: 4 }]; xp.Mining = T[50]; near(lvHours("Mining", 61), 12 + 4 + (84 * (T[61] - T[60])) / (T[99] - T[60])); near(lvHours("Mining", 99), 100);
+  S.combatPlan.prayer = { route: { steps: [{ from: 55, to: 99, hours: 9 }] }, today: { steps: [{ from: 50, to: 60, hours: 7 }, { from: 60, to: 99, hours: 70 }] } }; near(lvHours("Prayer", 60), 7);
+  const { tierGroups } = pageFns(["tierKey", "tierGroups"], "const fmt = String, cpt = String;")(), L = [60, 80].map((n) => ({ skill: "Attack", type: "Level", what: "Reach Attack level " + n, need: T[n], hours: n, points: 1 }));
+  assert.equal(tierGroups(L).length, 2); assert.deepEqual(tierGroups(L, true).map((g) => g.tiers), ["2 tasks (60 → 80)"]);
+});
+
+test("routes: a guild rank says what it gives in plain words", async () => {
+  const { routePlan } = require(path.join(ROOT, "routes")), { env } = await ctxOf();
+  const ranks = routePlan({ ...env, bestGpHr: 50000, only: "Fletching", noFast: true }).routes.Fletching.segments.flatMap((s) => s.ranks || []), G = ranks.flatMap((r) => r.gives);
+  assert.ok(ranks.length && G.includes("+10% Fletching XP"), JSON.stringify(ranks)); assert.ok(G.every((g) => /^([A-Z][A-Za-z ]+: )?[+−][0-9.]+%? [A-Za-z ]+$/.test(g)), JSON.stringify(G));
 });

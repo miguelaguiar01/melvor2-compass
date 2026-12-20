@@ -13,6 +13,7 @@ const MD = require("./models");
 const GS = require("./gearskills");
 const S2 = require("./skills2");
 const { guildModel, partsLeft } = require("./guild");
+const { statReq } = require("./mechanics");
 const { wallet, goldRate } = require("./upgrades");
 const { autoEatShare, eatHeal, killRisk } = require("./danger");
 const { anyOf } = require("./gamedata");
@@ -171,6 +172,16 @@ function routePlan(opts) {
 
   const rankList = (skill) => { const i0 = O.MasteryGuildRank.findIndex((r) => r.Id === (skill === "Attack" ? "Melee" : skill) + "Initiate"); return i0 < 0 ? [] : O.MasteryGuildRank.slice(i0, i0 + 7); };
   const rankRewards = (rankId) => (O.MasteryGuildBonus || []).filter((g) => (g.Requirements || []).some((r) => short(r.Type) === "MasteryGuildRank" && short(r.Data?.Rank) === rankId));
+
+  // what a rank's bonuses do, in words ("+10% Smithing XP", "Arrows: +1 each time"); a bonus without words here is left out
+  const RANK_WORD = { PercentInterval: ["%", "time"], DoublingChance: ["%", "chance of double items"], PreservationChance: ["%", "chance to keep materials"], DoubleDamageChance: ["%", "chance of double chop damage"], PercentMaxHealth: ["%", "tree health"],
+    IncreasedSpecialProductChance: ["%", "special catch chance"], PercentProductQuantity: ["%", "items"], PercentMaintenanceInterval: ["%", "time between repairs"], PercentFoodConsumptionInterval: ["%", "time between feedings"], PercentLifespanInterval: ["%", "animal lifespan"],
+    FlatTrappingSuccessChance: ["%", "trapping chance"], PercentSurveyInterval: ["%", "survey time"], PercentRareLootChance: ["%", "rare loot chance"], SkipObstacleChance: ["%", "chance to skip an obstacle"], PercentEventChance: ["%", "chance"],
+    FlatProficiency: ["", "proficiency"], FlatStealth: ["", "stealth"], FlatFortune: ["", "fortune"], FlatProductQuantity: ["", "each time"], FlatOnHitItemQuantity: ["", "each time"] };
+  const rankGives = (rw, skill) => [...new Set(rw.flatMap((g) => BON.bonusesOf(g.Rewards?.Bonuses)).map((b) => {
+    const C = b.ctx || {}, [unit, w] = b.name === "PercentXPGained" ? ["%", skill + " XP"] : RANK_WORD[b.name] || [], at = C.Item ? itemName(C.Item) : nice(C.Event || C.Category || C.Subcategory || "").replace(new RegExp("^" + skill + " "), "");
+    return w && b.value ? `${at ? at + ": " : ""}${b.value > 0 ? "+" : "−"}${+Math.abs(b.value * (unit ? 100 : 1)).toFixed(1)}${unit} ${w}` : null;
+  }).filter(Boolean))];
 
   let buying = true, bought = false, eyed = false; // may this walk use the shop for materials, did it, and did a shop price ever look best
   let stop99 = !!opts.stop99; // the whole-game plan's first phase only uses the way to 99
@@ -439,7 +450,7 @@ function routePlan(opts) {
           h += k * u.h; hp += k * u.hp; x += k * u.xp; inp.push([k, u]);
           for (const s3 in u.xs) xs[s3] = (xs[s3] || 0) + k * u.xs[s3];
         }
-        const way = { r, h, hp, xp: x, xs, own: pas ? null : [sk, r.perHr / made], inp, risk, how: sk + ": " + r.name + (pas ? " (grows in your plots)" : prio > 1 ? " (set it as your priority fish)" : ""), skill: sk, acts: actPerUnit };
+        const way = { r, h, hp, xp: x, xs, own: pas ? null : [sk, r.perHr / made], inp, risk, how: sk + ": " + r.name + (pas ? (sk === "Ranching" ? " (from your animals)" : " (grows in your plots)") : prio > 1 ? " (set it as your priority fish)" : ""), skill: sk, acts: actPerUnit };
         all.push(way); if (!best || (careful && best.risk && !risk) || h + hp < best.h + best.hp) best = way;
       };
       for (const r of prodL.get(item) || []) consider(r, skill, passive);
@@ -571,7 +582,7 @@ function routePlan(opts) {
       for (const i of sp.Costs?.Items || []) {
         const g = gatherCost(i.Item, i.Quantity, take);
         if (!g) return null;
-        h += g.h + g.hp; mats.push({ item: itemName(i.Item), qty: i.Quantity, gather: g.how ? { qty: Math.ceil(g.qty), how: g.how } : null });
+        h += g.h + g.hp; mats.push({ id: i.Item, item: itemName(i.Item), qty: i.Quantity, gather: g.how ? { qty: Math.ceil(g.qty), how: g.how } : null });
       }
       return { h, gp, goldShort: short1, mats };
     }
@@ -630,7 +641,7 @@ function routePlan(opts) {
           ranks.add(id); any = true;
           const rw = rankRewards(id);
           for (const g of rw) extra.push(...BON.bonusesOf(g.Rewards?.Bonuses));
-          ev.ranks.push({ id, name: O.MasteryGuildRank.find((r) => r.Id === id)?.DisplayName || nice(id), rewards: rw.map((g) => g.DisplayName).filter(Boolean) });
+          ev.ranks.push({ id, name: O.MasteryGuildRank.find((r) => r.Id === id)?.DisplayName || nice(id), rewards: rw.map((g) => g.DisplayName).filter(Boolean), gives: rankGives(rw, skill) });
         }
         if (any) rebuild();
       };
@@ -1086,7 +1097,7 @@ function routePlan(opts) {
         const sp = ty === "ShopPurchase" ? O.ShopPurchase.find((x) => x.Id === short(D.ShopPurchase)) : null, bl = sp ? shopBlockers(sp, lastL) : [];
         const nw = notWorth.get(keyOf(r));
         if (nw && ty !== "Level") return "left locked: unlocking it takes about " + hoursTxt(nw.cost) + " and saves " + hoursTxt(nw.saved);
-        return ty === "Level" ? short(D.Component?.Entity) + " " + D.Level : ty === "ShopPurchase" ? "buy " + nice(D.ShopPurchase) + (bl.length ? " (needs " + bl.join(", ") + ")" : "") : ty === "ItemStatistic" ? D.Value + " " + itemName(D.Item) : ty === "ToolbeltItemEquipped" ? "equip " + itemName(D.Item) : ty === "AstrologyMajorNodeUnlocked" ? starNodeText(D.MajorNode) : /^(AgilityCourse|AstrologyEvent)Statistic$/.test(ty) ? doText(q) : nice(ty); }) })),
+        return ty === "Level" ? short(D.Component?.Entity) + " " + D.Level : ty === "ShopPurchase" ? (sp?.DisplayName || nice(D.ShopPurchase)) + " from the shop" + (bl.length ? " (needs " + bl.join(", ") + ")" : "") : ty === "ItemStatistic" ? D.Value.toLocaleString("en-GB") + " " + itemName(D.Item) : ty === "ToolbeltItemEquipped" ? itemName(D.Item) + " on your toolbelt" : ty === "AstrologyMajorNodeUnlocked" ? starNodeText(D.MajorNode) : /^(AgilityCourse|AstrologyEvent)Statistic$/.test(ty) ? doText(q).replace(/^seeing /, "see ") : statReq(O, q, statVal, components)?.text || nice(ty); }) })),
       buys: segs.flatMap((s) => s.buys.map((b) => ({ ...b, level: s.from }))),
     };
   }

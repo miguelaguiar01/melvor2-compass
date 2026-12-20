@@ -183,7 +183,7 @@ function trayMenu() {
     ...sv.map((s) => ({ label: label(s), type: "radio", checked: st.char === s.id, click: () => srv.setSettings({ char: s.id }) })),
     { label: "Look for saves again", click: () => srv.act("rescan") },
     { type: "separator" },
-    { label: "Go to", submenu: [go("Plan", "#/plan"), go("Quests", "#/quests"), go("Guild", "#/guild"), go("Combat", "#/combat"), go("Settings", "#/settings")] },
+    { label: "Go to", submenu: [go("Plan", "#/plan"), go("Skills", "#/skills"), go("Combat", "#/combat"), go("Guild", "#/guild"), go("Quests", "#/quests"), go("Farming", "#/farming"), go("Ranching", "#/ranching"), go("Upgrades", "#/upgrades"), go("Overnight", "#/away"), { type: "separator" }, go("Settings", "#/settings")] },
     { label: "Alerts", type: "checkbox", checked: st.alerts.on, click: (m) => srv.setSettings({ alerts: { on: m.checked } }) },
     { type: "separator" },
     { label: "Report a problem", click: () => showWin("#/report") },

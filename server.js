@@ -306,7 +306,7 @@ function decorateRoutes(r) {
   for (const [sk, rt] of Object.entries(r.routes || {})) {
     rt.icon = skillIcon(sk);
     for (const sg of rt.segments || []) {
-      sg.icon = iconOf.get(sk + "|" + sg.actionId) || null; for (const b of sg.buys || []) b.icon = ic(b.id);
+      sg.icon = iconOf.get(sk + "|" + sg.actionId) || null; for (const b of sg.buys || []) { b.icon = ic(b.id); decoUse(b.mats); }
       decoUse(sg.use); for (const u of sg.unlocks || []) decoUse(u.use); for (const x of sg.tasks || []) decoUse(x.use);
     }
   }
@@ -325,7 +325,7 @@ function kickRoutes(c, BON, bestGpHr) {
         master = m.ok ? { status: "ok", key: m.key, at: Date.now(), ...m.m } : keepOk(master, m.error, m.key);
         if (mDue) master.computing = true;
         // the Plan page lists each step's materials with their icons, like the skill routes
-        if (master.steps) for (const st of master.steps) { decoGather(st); if (!st.combat) st.icon = skillIcon(st.skill); for (const sg of st.segments || []) { decoUse(sg.use); for (const u of sg.unlocks || []) decoUse(u.use); for (const x of sg.tasks || []) decoUse(x.use); } }
+        if (master.steps) for (const st of master.steps) { decoGather(st); if (!st.combat) st.icon = skillIcon(st.skill); for (const sg of st.segments || []) { decoUse(sg.use); for (const b of sg.buys || []) decoUse(b.mats); for (const u of sg.unlocks || []) decoUse(u.use); for (const x of sg.tasks || []) decoUse(x.use); } }
         state.master = master; markAgility();
         try { recraft(); } catch (e) { noteErr("combat gear", e); }
         return;
@@ -713,7 +713,7 @@ function rateFor(skill, now) {
 const busySince = {};
 function watchdog() {
   const LIMIT = 5 * 60e3, now = Date.now(), slow = (k, busy) => busy && now - (busySince[k] || now) > LIMIT;
-  const why = "the planner took over 5 minutes and was stopped";
+  const why = "the app took over 5 minutes and was stopped";
   if (slow("ag", agBusy)) { try { agWorker?.terminate(); } catch {} agWorker = null; agility = keepOk(agility, why, agBusy); state.agility = agility; agBusy = false; agPending = null; }
   if (slow("rt", rtBusy || mDue)) { try { rtWorker?.terminate(); } catch {} rtWorker = null; mDue = 0; mAsked = null; rtRun = 0; noHold(); if (rtBusy) routes = keepOk(routes, why, rtBusy); master = master?.status === "ok" && !master.failed ? { ...master, computing: false } : keepOk(master, why); state.routes = routes; state.master = master; rtBusy = false; rtPending = null; }
   if (slow("cp", cpBusy)) { try { cpWorker?.terminate(); } catch {} cpWorker = null; combatPlanS = keepOk(combatPlanS, why, cpBusy); state.combatPlan = combatPlanS; cpBusy = false; cpPending = null; }
@@ -804,7 +804,7 @@ async function refresh() {
     markAgility();
   } catch (e) { noteErr("refresh", e); }
   mark("extras");
-  try { combat = combatModel(game.Objects, c); } catch (e) { combat = { error: String(e) }; }
+  try { combat = combatModel(game.Objects, c, BON); } catch (e) { combat = { error: String(e) }; }
   // food: how long the healing in your bank covers the damage each enemy does to you (healing bonuses not counted)
   try {
     const bank = bankItems(c);
@@ -833,7 +833,7 @@ async function refresh() {
     }
   } catch (e) { noteErr("refresh", e); }
   // combat tasks use the combat planner's fight rates (your gear now, every style and stance, dungeons) once it has run
-  guildArgs = [game.Objects, c, [...models, ...extras], combat?.rows ? combat : null, skills, levelOf, XP_TABLE, { bank: bankItems(c), stock: stockItems(c), playtimeMs: cs["MelvorBase:TotalPlaytime"], BON, careful: SET.planOpts(settings).careful !== false, slayerEnemies: (cst?.slayer?.tasks || []).map((t) => t.enemy) }];
+  guildArgs = [game.Objects, c, [...models, ...extras], combat?.rows ? combat : null, skills, levelOf, XP_TABLE, { bank: bankItems(c), stock: stockItems(c), playtimeMs: cs["MelvorBase:TotalPlaytime"], BON, careful: SET.planOpts(settings).careful !== false, slayerEnemies: (cst?.slayer?.tasks || []).map((t) => t.enemy), prayerPoints: cst?.prayerPoints }];
   mark("combat+gp");
   try { guild = decoGuild(guildModel(...guildArgs.slice(0, 7), { ...guildArgs[7], cpGuild: combatPlanS.status === "ok" ? combatPlanS.guild : null })); } catch (e) { guild = { error: String(e) }; }
   if (guild?.summary) {

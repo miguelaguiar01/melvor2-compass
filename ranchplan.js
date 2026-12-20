@@ -256,7 +256,7 @@ function ranchPlan({ O, components, BON, levelOf, bank = {}, models = [], extra 
   for (const l of out.lands.filter((x) => x.enclosure && x.next)) {
     const fam = families.find((f) => f.id === l.family), b = bestFor(fam, l.next.limit);
     const add = l.next.limit - l.enclosure.limit;
-    buyRow({ kind: "upgrade", what: `${l.name}: ${l.enclosure.name} → ${l.next.name}`, detail: `+${add} slot${add > 1 ? "s" : ""}${b ? ` (${aPlural(b.an)}, ${b.s.xpHr.toFixed(0)} XP/hr each over a life)` : ""}`, xpHr: b ? add * b.s.xpHr : 0, gpHr: b ? add * (b.s.gpHr - b.s.foodGp - b.s.rebuyHr) : 0, cost: l.next.cost, costGp: l.next.cost.gpTotal, ok: l.next.ok, reqs: l.next.reqs, animalCost: b ? add * buyPrice(b.an) : 0 });
+    buyRow({ kind: "upgrade", what: `${l.name}: ${l.enclosure.name} → ${l.next.name}`, detail: `+${add} slot${add > 1 ? "s" : ""}${b ? ` (${aPlural(b.an)}, ${b.s.xpHr.toFixed(0)} XP/hr each over a life)` : ""}`, xpHr: b ? add * b.s.xpHr : 0, gpHr: b ? add * (b.s.gpHr - b.s.foodGp - b.s.rebuyHr) : 0, cost: l.next.cost, costGp: l.next.cost.gpTotal, ok: l.next.ok, reqs: l.next.reqs, add, animalCost: b ? add * buyPrice(b.an) : 0 });
   }
   const sumCosts = (list) => { const items = {}; let gp = 0, gpTotal = 0; for (const c of list) { gp += c.gp; gpTotal += c.gpTotal; for (const i of c.items) { const x = (items[i.id] = items[i.id] || { ...i, qty: 0, gp: 0 }); x.qty += i.qty; x.gp += i.gp; } }
     const it = Object.values(items); return { items: it, gp, gpTotal, canAfford: it.every((i) => i.have >= i.qty) && gold >= gp }; };
@@ -268,10 +268,10 @@ function ranchPlan({ O, components, BON, levelOf, bank = {}, models = [], extra 
   }).filter(Boolean);
   const buildText = (x) => x.steps > 1 ? `${x.t0.DisplayName}, upgraded to ${x.t.DisplayName}` : x.t.DisplayName;
   for (const l of out.lands.filter((x) => x.empty)) for (const x of buildOptions.filter((y) => y.info.ok).sort((a, b) => b.t.AnimalLimit * b.b.s.xpHr - a.t.AnimalLimit * a.b.s.xpHr).slice(0, 3))
-    buyRow({ kind: "build", animalCost: x.t.AnimalLimit * buyPrice(x.b.an), what: `${l.name}: build ${buildText(x)}`, detail: `${x.t.AnimalLimit} ${aPlural(x.b.an)} at ${x.b.s.xpHr.toFixed(0)} XP/hr each over a life`, xpHr: x.t.AnimalLimit * x.b.s.xpHr, gpHr: x.t.AnimalLimit * (x.b.s.gpHr - x.b.s.foodGp - x.b.s.rebuyHr), cost: x.info.cost, costGp: x.info.cost.gpTotal, ok: true, reqs: [], first: x.steps > 1 ? { name: x.t0.DisplayName, cost: sumCosts([costOf(x.t0.Costs)]) } : null });
+    buyRow({ kind: "build", animalCost: x.t.AnimalLimit * buyPrice(x.b.an), what: `${l.name}: build ${buildText(x)}`, detail: `${x.t.AnimalLimit} ${aPlural(x.b.an)} at ${x.b.s.xpHr.toFixed(0)} XP/hr each over a life`, xpHr: x.t.AnimalLimit * x.b.s.xpHr, gpHr: x.t.AnimalLimit * (x.b.s.gpHr - x.b.s.foodGp - x.b.s.rebuyHr), cost: x.info.cost, costGp: x.info.cost.gpTotal, ok: true, reqs: [], first: x.steps > 1 ? { name: x.t0.DisplayName, cost: sumCosts([costOf(x.t0.Costs)]), xpHr: x.t0.AnimalLimit * (bestFor(x.f, x.t0.AnimalLimit)?.s.xpHr || 0) } : null });
   if (nextLand) {
     const d = LAND[nextLand.id], c = costOf(d.Costs), best = buildOptions.filter((y) => y.info.ok).sort((a, b) => b.t.AnimalLimit * b.b.s.xpHr - a.t.AnimalLimit * a.b.s.xpHr)[0];
-    buyRow({ kind: "land", what: `Buy ${d.DisplayName}`, detail: best ? `then build ${buildText(best)} for ${best.t.AnimalLimit} ${aPlural(best.b.an)} (${cost0(best.info.cost)} more)` : "nothing to build on it yet", xpHr: best ? best.t.AnimalLimit * best.b.s.xpHr : 0, gpHr: best ? best.t.AnimalLimit * (best.b.s.gpHr - best.b.s.foodGp - best.b.s.rebuyHr) : 0, cost: c, costGp: c.gpTotal + (best ? best.info.cost.gpTotal : 0), ok: reqOk(d), reqs: reqs(d).filter((q) => !q.ok).map((q) => q.text) });
+    buyRow({ kind: "land", what: `Buy ${d.DisplayName}`, detail: best ? `then build ${buildText(best)} for ${best.t.AnimalLimit} ${aPlural(best.b.an)} (${cost0(best.info.cost)} more)` : "nothing to build on it yet", xpHr: best ? best.t.AnimalLimit * best.b.s.xpHr : 0, gpHr: best ? best.t.AnimalLimit * (best.b.s.gpHr - best.b.s.foodGp - best.b.s.rebuyHr) : 0, cost: c, costGp: c.gpTotal + (best ? best.info.cost.gpTotal : 0), then: best ? best.info.cost : null, ok: reqOk(d), reqs: reqs(d).filter((q) => !q.ok).map((q) => q.text) });
   }
   function cost0(c) { return [c.gp ? Math.round(c.gp).toLocaleString() + " GP" : "", ...c.items.map((i) => i.qty + " " + i.name)].filter(Boolean).join(", ") || "free"; }
   // enclosure upgrades (supports, bedding): exact re-run of that enclosure's animals with the upgrade added
@@ -282,7 +282,9 @@ function ranchPlan({ O, components, BON, levelOf, bank = {}, models = [], extra 
     const skipUp = ub.filter((b) => b.name === "EnclosureMaintenanceSkipChance").reduce((a, b) => a + b.value, 0);
     buyRow({ kind: "enclosure-upgrade", what: `${l.name}: ${u.DisplayName}`, detail: [bonusText(ub).map((b) => b.stat + " " + b.value).join(", "), skipUp ? `maintenance lasts ${((1 - l.skip) / Math.max(1e-9, 1 - Math.min(1, l.skip + skipUp))).toFixed(2)}× longer` : ""].filter(Boolean).join(" · "), effects: bonusText(ub), xpHr: xpGain, gpHr: 0, cost: c, costGp: c.gpTotal, ok: reqOk(u), reqs: reqs(u).filter((q) => !q.ok).map((q) => q.text), upgrade: true });
   }
-  out.buy.sort((a, b) => (b.ok - a.ok) || (b.perMil ?? -1) - (a.perMil ?? -1) || b.xpHr - a.xpHr);
+  // what you can build right now comes first: the materials, and the GP for the animals too (land: for what goes on it as well)
+  for (const b of out.buy) { b.ready = !!(b.ok && b.cost.canAfford && (b.kind !== "land" || (b.then && b.then.canAfford && gold >= b.cost.gp + b.then.gp)) && gold >= b.cost.gp + (b.animalCost || 0)); delete b.then; }
+  out.buy.sort((a, b) => (b.ok - a.ok) || (b.ready - a.ready) || (b.perMil ?? -1) - (a.perMil ?? -1) || b.xpHr - a.xpHr);
 
   // ---- totals, products, food, treats ----
   const sum = (f) => all.reduce((a, r) => a + f(r), 0);
@@ -335,9 +337,11 @@ function ranchPlan({ O, components, BON, levelOf, bank = {}, models = [], extra 
       const short = (c) => [...c.items.filter((i) => i.have < i.qty).map((i) => K(i.qty - i.have) + " " + i.name), gold < c.gp ? K(c.gp - gold) + " GP" : ""].filter(Boolean);
       const name0 = b ? b.what.split(": build ")[1].split(", ")[0] : "", c0 = b ? (b.first ? b.first.cost : b.cost) : null, miss0 = c0 ? short(c0) : [], missAll = b ? short(b.cost) : [];
       const up = b ? b.what.split(": build ")[1].split(", ").slice(1).join(", ").replace(/^upgraded to /, "then upgrade to ") : "";
+      // the gain is what the first pen gives while the bigger one is still out of reach
+      const now = b ? (b.first && missAll.length ? b.first.xpHr : b.xpHr) : 0;
       const two = (L) => L.length > 2 ? L.slice(0, 2).join(", ") + " and more" : L.join(" and ");
       tips.push({ kind: "bad", icon: null, title: !b ? `Build an enclosure on ${l.name}` : miss0.length ? `Get ${two(miss0)} for ${name0}` : `Build ${name0} on ${l.name}`,
-        sub: [miss0.length ? `to build on ${l.name}, which has no enclosure` : `${l.name} has no enclosure`, up ? up + (!miss0.length && missAll.length ? " (short of " + two(missAll) + ")" : "") : ""].filter(Boolean).join(" · "), gain: b ? "+" + Math.round(b.xpHr) + " XP/hr" : "" });
+        sub: [`${l.name} has no enclosure`, up ? `${up}${missAll.length ? ` for +${K(b.xpHr)} XP/hr` : ""}` + (!miss0.length && missAll.length ? " (short of " + two(missAll) + ")" : "") : ""].filter(Boolean).join(" · "), gain: b ? "+" + K(now) + " XP/hr" : "", xp: now });
     }
     if (!l.enclosure) continue;
     if (l.maintenance < 0.75) worn.push(l);
@@ -353,20 +357,29 @@ function ranchPlan({ O, components, BON, levelOf, bank = {}, models = [], extra 
     if (l.breed && !l.breed.can && /stops checking/.test(l.breed.why)) tips.push({ kind: "info", icon: l.enclosure.icon, title: `Check breeding on ${l.name}`, sub: l.breed.why.replace(/ \(.*\)$/, "") + " (game quirk)" });
   }
   // every repair in one tip: the lands under 75% now, then those that drop there soon, with what you're short of in all
-  const fix = [...worn.map((l) => ({ l, need: l.repairNow, when: "at " + Math.round(l.maintenance * 100) + "%" })), ...soon.map((l) => ({ l, need: l.repairAt75, when: "in " + H(l.to75H) }))];
+  const fix = [...worn.map((l) => ({ l, need: l.repairNow })), ...soon.map((l) => ({ l, need: l.repairAt75 }))];
   if (fix.length) {
     const tot = new Map(); for (const f of fix) for (const c of f.need) { const x = tot.get(c.name) || { qty: 0, have: c.have }; x.qty += c.qty; tot.set(c.name, x); }
     const short = [...tot].filter(([, x]) => x.have < x.qty).map(([n, x]) => (x.qty - x.have) + " " + n), who = fix.length > 1 ? fix.length + " lands" : fix[0].l.name;
-    tips.push({ kind: worn.length ? "bad" : "warn", icon: fix[0].l.enclosure.icon, title: worn.length ? (short.length ? `Get ${andList(short)} to repair ${who}` : `Repair ${who}`) : `Repair ${who} within ${H(Math.min(...soon.map((l) => l.to75H)))}`,
-      sub: fix.map((f) => `${f.l.name} ${f.when}: ${f.need.map((c) => c.qty + " " + c.name).join(", ")}`).join(" · ") });
+    tips.push({ kind: worn.length ? "bad" : "warn", icon: fix[0].l.enclosure.icon, title: worn.length ? (short.length ? `Get ${andList(short)} to repair ${who}` : `Repair ${who}`) : `Repair ${who}${fix.length > 1 ? ", the first" : ""} in ${H(Math.min(...soon.map((l) => l.to75H)))}`,
+      sub: tot.size ? "Takes " + andList([...tot].map(([n, x]) => x.qty + " " + n + (x.have < x.qty ? ` (have ${K(x.have)})` : ""))) : "" });
   }
   for (const f of out.food) if (f.hours != null && f.hours < 24) tips.push({ kind: f.hours < 6 ? "bad" : "warn", icon: icI(f.id), title: `Get more ${f.name}`, sub: `runs out in ${H(f.hours)} · ${f.perHr.toFixed(0)}/hr · ${f.eaters.join(", ")}${f.sources[0] ? " · " + (/^Grain Mill/.test(f.sources[0].how) ? "Grain Mill" : f.sources[0].how.replace(/^[^:]+: /, "")) : ""}` });
   // treats worth keeping in the bank, as one tip: only the ones you have or can get now
   const tr = out.treats.filter((t) => t.active < t.count && t.xpHr >= 1 && (t.have >= t.perDay || t.sources.length)).slice(0, 3);
-  if (tr.length > 1) tips.push({ kind: "info", icon: icI(tr[0].id), title: `${tr.every((t) => t.have >= t.perDay) ? "Give" : "Get"} ${andList(tr.map((t) => t.name))} for your animals`, sub: tr.map((t) => `${t.name} ${t.perDay}/day for ${t.animal}`).join(" · "), gain: "+" + tr.reduce((a, t) => a + t.xpHr, 0).toFixed(0) + " XP/hr" });
+  if (tr.length > 1) tips.push({ kind: "info", icon: icI(tr[0].id), title: `${tr.every((t) => t.have >= t.perDay) ? "Give" : "Get"} ${andList(tr.map((t) => t.name))} for your animals`, sub: tr.map((t) => `${t.name} ${t.perDay}/day for ${t.animal}`).join(" · "), gain: "+" + tr.reduce((a, t) => a + t.xpHr, 0).toFixed(0) + " XP/hr", xp: tr.reduce((a, t) => a + t.xpHr, 0) });
   else for (const t of tr)
-    tips.push({ kind: "info", icon: icI(t.id), title: t.have >= t.perDay ? `Give ${t.name} to your ${t.animal}` : `Get ${t.name} for your ${t.animal}`, sub: `${t.perDay}/day · you have ${K(t.have)}`, gain: "+" + t.xpHr.toFixed(0) + " XP/hr" });
-  if (out.totals.netHr < 0) tips.push({ kind: "info", icon: null, title: "Check your Ranching costs", sub: "it costs more GP than it makes: " + `${K(out.totals.gpHr)} GP/hr products vs ${K(out.totals.foodGp + rebuyHr + treatGp)} GP/hr upkeep` });
+    tips.push({ kind: "info", icon: icI(t.id), title: t.have >= t.perDay ? `Give ${t.name} to your ${t.animal}` : `Get ${t.name} for your ${t.animal}`, sub: `${t.perDay}/day · you have ${K(t.have)}`, gain: "+" + t.xpHr.toFixed(0) + " XP/hr", xp: t.xpHr });
+  // a bigger pen you have everything for
+  const go = out.buy.find((b) => b.kind === "upgrade" && b.ready);
+  if (go) {
+    const [, land, to] = go.what.match(/^(.+?): .+ → (.+)$/), has = [...go.cost.items.map((i) => K(i.qty) + " " + i.name), go.cost.gp ? K(go.cost.gp) + " GP" : ""].filter(Boolean);
+    tips.push({ kind: "info", icon: out.lands.find((l) => l.name === land)?.enclosure?.icon || null, title: `Upgrade ${land} to ${to}`, sub: [has.length ? "You have the " + andList(has) : "", go.add ? `${go.add === 1 ? "one more animal" : go.add + " more animals"} for ${K(go.animalCost)} GP` : ""].filter(Boolean).join(" · "), gain: "+" + Math.round(go.xpHr) + " XP/hr", xp: go.xpHr });
+  }
+  // what can't wait first, then the biggest gain
+  const first = { bad: 0, warn: 1, info: 2 };
+  for (const t of tips) t.xp = t.xp || 0;
+  tips.sort((a, b) => first[a.kind] - first[b.kind] || b.xp - a.xp);
 
   out.note = `Lands and animals are read from your save, and XP and products use the game's own formulas. ` +
     `"XP/hr per slot" averages an animal's whole life, assuming it's fed, petted and kept above 75% maintenance. ` +

@@ -13,7 +13,7 @@ const levelFrom = (table, xp, cap = 120) => { let l = 1; while (l < cap && table
 // A requirement on a lifetime total or a quest (clear a dungeon 10 times, finish a Slayer task, trap a species):
 // { ok, have, need, text } with the text worded as what to do. null = another kind of requirement.
 const STAT_REQ = {
-  DungeonStatistic: ["Dungeon", "Dungeon", (n, v) => `clear ${n} ${v} time${v > 1 ? "s" : ""}`],
+  DungeonStatistic: ["Dungeon", "Dungeon", (n, v) => `clear ${n} ${v === 1 ? "once" : v === 2 ? "twice" : v + " times"}`],
   SlayerMasterStatistic: ["Master", "SlayerMaster", (n, v) => `finish ${v} Slayer task${v > 1 ? "s" : ""} from ${n}`],
   EnemyStatistic: ["Enemy", "Enemy", (n, v, stat) => (/TasksCompleted$/.test(stat) ? `finish ${v === 1 ? "a" : v} ${n} Slayer task${v > 1 ? "s" : ""}` : `kill ${v} ${n}`)],
   HuntingAnimalSpecies: ["Species", "HuntingAnimalSpecies", (n, v) => `trap ${v === 1 ? "a" : v} ${n}`],

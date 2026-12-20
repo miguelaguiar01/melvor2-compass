@@ -6,7 +6,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thanks for taking the time. The easiest way to fill this in is **Report a problem** in the app (About, Settings or the tray menu): it adds the app details for you.
+        Thanks for taking the time. The easiest way to fill this in is **Report a problem** in the app (Settings or About): it adds the app details for you.
         Reports are public, so don't paste anything private.
   - type: textarea
     id: what

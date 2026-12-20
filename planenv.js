@@ -14,7 +14,7 @@ function routeEnv(game, p) {
   const models = allModels(game, c, levelOf, BON);
   const extras = extraModels(game, c, levelOf, BON);
   let combat = null;
-  try { combat = combatModel(game.Objects, c); } catch (e) { combat = null; }
+  try { combat = combatModel(game.Objects, c, BON); } catch (e) { combat = null; }
   const skills = Object.entries(c).filter(([, v]) => v && typeof v.Experience === "number").map(([k, v]) => ({ name: k.replace(/^MelvorBase:/, ""), xp: v.Experience }));
   return { levelOf, combat, base: { O: game.Objects, components: c, BON, models, extras, levelOf, XP_TABLE: p.xpTable, bestGpHr: p.bestGpHr, plan: p.plan || null, combat: combat?.rows ? combat : null, skills } };
 }

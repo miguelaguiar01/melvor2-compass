@@ -44,7 +44,7 @@ function details(info, now = Date.now()) {
   else out.push("Melvor Idle 2: game not found");
   out.push("Status: " + (state.status || "?") + " · " + PLANS.map(([k, n]) => `${n} ${state[k]?.status || "?"}${state[k]?.failed ? " (failed)" : ""}${state[k]?.cached ? " (saved copy)" : ""}`).join(" · "));
   const P = settings?.plan, A = settings?.app;
-  if (P) out.push(`Settings: shop ${P.shop ? "on" : "off"} · keep ${P.keepGold || 0} GP · combat ${P.combat ? "on" : "off"}${P.skipStyles?.length ? " (skip " + P.skipStyles.join(", ") + ")" : ""} · risky tasks wait ${P.careful ? "on" : "off"}${A?.lessCpu ? " · less CPU" : ""}`);
+  if (P) out.push(`Settings: shop ${P.shop ? "on" : "off"} · keep ${P.keepGold || 0} GP · combat ${P.combat ? "on" : "off"}${P.skipStyles?.length ? " (skip " + P.skipStyles.join(", ") + ")" : ""} · avoid what can kill you ${P.careful ? "on" : "off"}${A?.lessCpu ? " · less CPU" : ""}`);
   if (problem) out.push(`Problem (${ago(problem.at, now)}): ${problem.where}: ${problem.msg}`);
   for (const [k, n] of PLANS) {
     const F = state[k]?.failed || (state[k]?.status === "error" ? { error: state[k].error } : null);

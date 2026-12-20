@@ -1,7 +1,7 @@
 // Rate models for the remaining skills, used by the guild planner (and shown as compact rankings).
 // Each one calibrates a speed and XP factor from the skill's lifetime stats where you have history,
 // and falls back to the game's base values (flagged `base: true`) where you don't.
-const { stats, levelReq, short, price, questPick } = require("./models");
+const { stats, levelReq, short, price, questPick, otherReqs } = require("./models");
 
 const req = levelReq;
 const others = (r) => (r.Requirements || []).filter((q) => q.Type !== "MelvorBase:Level").map((q) => short(q.Type));
@@ -151,7 +151,7 @@ function agility(O, comp, level, BON) {
     const items = {}; if (e.marks) items["MelvorBase:AgilityMark"] = e.marks; if (P.course.tokens) items["MelvorBase:ArenaRewardToken"] = P.course.tokens;
     const cost = e.tickets * D.ticketGp * e.laps;
     return {
-      id: P.course.id, pathId: P.id, name: P.name, level: Math.max(P.course.level, req(c, "Agility") || 0), otherReqs: others(c),
+      id: P.course.id, pathId: P.id, name: P.name, level: Math.max(P.course.level, req(c, "Agility") || 0), otherReqs: otherReqs(c),
       unlocked: level >= P.course.level && unlockedFor(c, "Agility", level, n > 0), count: n,
       perHr: e.laps, xpPerHr: e.laps * e.xp, items, gpPerHr: e.laps * Object.entries(items).reduce((a, [i, q]) => a + q * price(O, i), 0) - cost,
       successRate: 1, sec: e.sec, hpPerHr: e.hp * e.laps, base: false, ticketCostHr: cost,
@@ -177,7 +177,7 @@ function agilityOld(O, comp, level) {
     const n = done["MelvorBase:" + c.Id] || 0;
     const marks = {}; for (const p of path.RandomObstacleProducts || []) marks[p.Item] = (marks[p.Item] || 0) + p.Quantity * p.Chance * obs.length;
     return {
-      id: c.Id, name: c.DisplayName, level: req(c, "Agility"), otherReqs: others(c), unlocked: unlockedFor(c, "Agility", level, n > 0),
+      id: c.Id, name: c.DisplayName, level: req(c, "Agility"), otherReqs: otherReqs(c), unlocked: unlockedFor(c, "Agility", level, n > 0),
       baseMs: obs.reduce((a, o) => a + o.BaseInterval, 0), baseXp: path.BaseExperience, count: n, items: marks,
     };
   }).filter(Boolean);

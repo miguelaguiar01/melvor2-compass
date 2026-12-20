@@ -7,6 +7,7 @@ const { parseSave } = require("./melvor-save");
 const { loadGameData, icon, exeStamp, resetPack, gameUpdateInfo, gameVersion } = require("./gamedata");
 const { allModels, price } = require("./models");
 const { upgradePlan, wallet, rareGpHr, goldRate } = require("./upgrades");
+const { hoursToLevel } = require("./starnodes");
 const { combatState, quiver, currentTask } = require("./combatstate");
 const { Worker } = require("worker_threads");
 const M = require("./mechanics");
@@ -326,6 +327,7 @@ function kickRoutes(c, BON, bestGpHr) {
       }
       routes = m.ok ? { status: "ok", key: m.key, at: Date.now(), ...decorateRoutes(m.r) } : keepOk(routes, m.error, m.key);
       state.routes = routes; if (m.ok) rtRun++;
+      if (m.ok && state.upgrades) state.upgrades = upgradesNow();
       rtBusy = false;
       if (rtPending) { const p = rtPending; rtPending = null; kickRoutes(p.c, p.BON, p.bestGpHr); }
       else kickMaster();
@@ -339,7 +341,22 @@ function kickRoutes(c, BON, bestGpHr) {
 
 // ---- combat plan (gear, where to fight, when to switch; Slayer, Prayer): a worker, re-run when combat levels,
 // gear, the bank's gear, the slayer task or bonuses change (and every 30 minutes) ----
-let gpArgs = null, guildArgs = null, questArgs = null;
+let gpArgs = null, guildArgs = null, questArgs = null, upArgs = null;
+// the upgrades, again whenever new routes or fights land: star nodes use both (the hours to a level, what a node adds to your fights)
+function upgradesNow() {
+  if (!upArgs) return null;
+  const c = upArgs.components, fights = combatPlanS.status === "ok" ? combatPlanS : null;
+  const hoursTo = hoursToLevel({ routes: routes.status === "ok" ? routes.routes : null, combatPlan: fights, xpOf: (s) => c["MelvorBase:" + s]?.Experience || 0, XP: XP_TABLE });
+  try {
+    const upgrades = upgradePlan({ ...upArgs, fights: fights?.nodeGains, hoursTo });
+    const ic = (id) => toUrl(ITEM_ICON.get(short(id)) || ICON_OF.get(short(id)));
+    for (const u of Object.values(upgrades.bySkill).flat()) { u.skillIcon = u.skill === "Bank" ? toUrl("res://Assets/Icons/Bank_64.png") : u.skill === "General" ? toUrl("res://Assets/Icons/Shop.png") : skillIcon(u.skill); for (const m of [...u.mats, ...(u.tiers || []).flatMap((t) => t.mats)]) { m.icon = ic(m.id); for (const s2 of m.steps) s2.icon = ic(s2.item); } }
+    for (const n of upgrades.nodes || []) { n.skillIcon = skillIcon(n.skill === "Melee" ? "Attack" : n.skill); n.starIcon = skillIcon("Astrology"); for (const t of n.train) t.icon = skillIcon(t.skill); }
+    for (const e of [...upgrades.equipFree, ...(upgrades.equipLocked || [])]) { e.icon = ic(e.id); e.skillIcon = skillIcon(e.skill); }
+    for (const b of upgrades.brew || []) { b.icon = ic(b.id); b.skillIcon = skillIcon(b.skill); }
+    return upgrades;
+  } catch (e) { return { error: String((e && e.stack) || e) }; }
+}
 // Agility courses and steps whose failed obstacles can kill you at your HP now (again on every refresh: HP levels change it).
 // Steps also get `riskPlan`: the same at the Hitpoints the whole-game plan has when Agility's turn comes
 let health = null;
@@ -482,6 +499,7 @@ function kickCombatPlan(c, BON, rows, again) {
       if (gpArgs && state.gpBoard) { try { state.gpBoard = gpTop(gpBoard(...gpArgs)); } catch (e) { noteErr("gp list", e); } }
       if (guildArgs && state.guild && m.ok) { try { state.guild = decoGuild(guildModel(...guildArgs.slice(0, 7), { ...guildArgs[7], cpGuild: combatPlanS.guild })); } catch (e) { noteErr("guild", e); } }
       if (questArgs && m.ok) state.quests = questsNow(combatPlanS.guild);
+      if (m.ok && state.upgrades) state.upgrades = upgradesNow();
       cpBusy = false;
       if (cpPending) { const p = cpPending; cpPending = null; kickCombatPlan(p.c, p.BON, p.rows); }
       else { kickMaster(); try { recraft(); } catch (e) { noteErr("combat gear", e); } } // recraft: the whole-game plan may already match these numbers
@@ -813,14 +831,8 @@ async function refresh() {
   if (now - lastHistoryWrite >= 60e3) { lastHistoryWrite = now; try { fs.appendFileSync(HISTORY, JSON.stringify(snapshots[snapshots.length - 1]) + "\n"); } catch {} } // a locked or full disk must not stop the page updating
   if (!newRanks) try { kickAgility(c); } catch (e) { agility = keepOk(agility, e); }
   mark("gpBoard");
-  let upgrades = null;
-  try {
-    upgrades = upgradePlan({ O: game.Objects, components: c, BON, models, extras, levelOf, gpBoard: gp, bestGpHr: goldHr });
-    const ic = (id) => toUrl(ITEM_ICON.get(short(id)) || ICON_OF.get(short(id)));
-    for (const u of Object.values(upgrades.bySkill).flat()) { u.skillIcon = u.skill === "Bank" ? toUrl("res://Assets/Icons/Bank_64.png") : u.skill === "General" ? toUrl("res://Assets/Icons/Shop.png") : skillIcon(u.skill); for (const m of [...u.mats, ...(u.tiers || []).flatMap((t) => t.mats)]) { m.icon = ic(m.id); for (const s2 of m.steps) s2.icon = ic(s2.item); } }
-    for (const e of [...upgrades.equipFree, ...(upgrades.equipLocked || [])]) { e.icon = ic(e.id); e.skillIcon = skillIcon(e.skill); }
-    for (const b of upgrades.brew || []) { b.icon = ic(b.id); b.skillIcon = skillIcon(b.skill); }
-  } catch (e) { upgrades = { error: String((e && e.stack) || e) }; }
+  upArgs = { O: game.Objects, components: c, BON, models, extras, levelOf, gpBoard: gp, bestGpHr: goldHr };
+  const upgrades = upgradesNow();
   mark("upgrades");
   let farm = null;
   try {

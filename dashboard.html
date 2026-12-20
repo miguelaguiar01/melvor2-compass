@@ -354,6 +354,7 @@
   .gsub { padding: 4px 0 0 2px; }
   .gmore[open] { display: grid; gap: 3px; }
   .rankup { font-size: 13px; padding: 6px 10px; border-radius: var(--r-lg); background: color-mix(in srgb, #f5b301 18%, transparent); display: flex; align-items: center; gap: 6px; }
+  .rankup.star > b { flex: 1; min-width: 0; }
   .rankup { flex-wrap: wrap; } .rankup > .tiny { flex-basis: 100%; padding-left: 26px; margin-top: -2px; } /* what the rank gives: its own line under the name */
   .rnotes { color: var(--ink2); }
   .gsum { margin-bottom: 10px; display: grid; gap: 10px; }
@@ -1168,6 +1169,19 @@
   .qsh { font-family: var(--f-display); font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--text-secondary); padding: 12px 8px 6px; }
   .qsh .tiny { font-family: var(--f-ui); font-size: 12px; text-transform: none; letter-spacing: 0; }
   .qsh .qsht { font-family: var(--f-display); font-size: 13px; text-transform: none; letter-spacing: 0; }
+  /* the steps to one level, in a window */
+  .lvb { border: 0; background: none; padding: 6px 0; margin: -6px 0; font: inherit; font-weight: 600; color: var(--value-xp); cursor: pointer; text-align: left; text-decoration: underline; text-underline-offset: 3px; text-decoration-thickness: 1px; height: auto; min-height: 0; }
+  .lvb:hover { text-decoration-thickness: 2px; }
+  #lvd { width: min(560px, calc(100vw - 24px)); max-width: none; max-height: min(80vh, 720px); padding: 0; border: 1px solid var(--border-strong); border-radius: var(--r-lg); background: var(--bg-panel); color: var(--text-primary); overflow: hidden; }
+  #lvd[open] { display: flex; flex-direction: column; }
+  #lvd::backdrop { background: rgb(0 0 0 / .55); }
+  .lvd-h { display: flex; align-items: center; gap: 12px; padding: 14px 16px; border-bottom: 1px solid var(--border-default); }
+  .lvd-h h2 { margin: 0; }
+  .lvd-h .grow { min-width: 0; flex: 1; }
+  .lvd-x { display: grid; place-items: center; width: 40px; height: 40px; min-height: 0; padding: 0; border: 0; border-radius: var(--r-md); background: none; color: var(--text-secondary); cursor: pointer; }
+  .lvd-x:hover { color: var(--text-primary); background: var(--bg-hover); }
+  .lvd-b { overflow-y: auto; padding: 4px 16px 12px; }
+  .lvd-n { padding: 16px 0; }
   /* search */
   #srch { position: fixed; inset: 0; z-index: 50; background: rgb(0 0 0 / .45); display: grid; justify-items: center; align-items: start; padding: 10vh 12px 12px; }
   #srch[hidden] { display: none; }
@@ -1520,6 +1534,7 @@ function route() { const h = location.hash.replace(/^#\/?/, ""); const [page, ar
 window.addEventListener("hashchange", () => { render(); window.scrollTo(0, 0); });
 
 function render() {
+  lvDraw();
   if (!S) return;
   const r = route();
   if (r.page === "agility") { location.replace("#/routes/Agility"); return; }
@@ -1735,7 +1750,7 @@ document.getElementById("search").onclick = srOpen;
 document.getElementById("search").innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>`;
 document.addEventListener("keydown", (e) => {
   const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || "");
-  if (!SR.open && !typing && (e.key === "/" || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k"))) { e.preventDefault(); srOpen(); }
+  if (!SR.open && !typing && !LV.skill && (e.key === "/" || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k"))) { e.preventDefault(); srOpen(); }
   else if (SR.open && e.key === "Escape") srClose();
 });
 
@@ -1818,10 +1833,10 @@ function ovParts() {
   const U = S.upgrades && !S.upgrades.error ? S.upgrades : null;
   const upList = U ? [...U.equipFree.slice(0, 1).map((e) => ({ free: true, e })), ...U.best.slice(0, 4).map((u) => ({ u }))].slice(0, 4) : [];
   const upgCard = `<div class="card pad"><div class="card-h"><h2>Best next upgrades</h2><a class="more" href="#/upgrades">All upgrades</a></div>
-    <div class="sub" style="margin:-6px 0 8px">Speed gained per hour it takes to afford, from your gold, bank and gear right now.</div>
+    <div class="sub" style="margin:-6px 0 8px">Speed gained per hour it takes to get, from your gold, bank, gear and levels right now.</div>
     <div class="list">${upList.map(({ free, e, u }) => free
       ? `<a class="li" href="#/upgrades">${img(e.icon || e.skillIcon)}<div class="grow"><div class="t">Equip ${esc(e.name)} <span class="chip good">Free</span></div><div class="d">${esc(e.skill)} · it's in your bank</div></div><div class="r"><div class="big">${upPct(e.xpGain || e.gpGain)}</div><div class="tiny">${e.xpGain > 1e-4 ? "XP/hr" : "GP/hr"}</div></div></a>`
-      : `<a class="li" href="#/upgrades">${img(u.skillIcon)}<div class="grow"><div class="t">${esc(upName(u))} ${u.ready ? '<span class="chip good">Buy now</span>' : ""}</div><div class="d">${esc(u.skill)} · ${u.ready ? "you can afford it" : "about " + dur(u.hours * 3600e3) + " to afford"}</div></div><div class="r"><div class="big">${upBig(u)}</div><div class="tiny">${u.xpGain > 1e-4 ? "XP/hr" : "GP/hr"}</div></div></a>`).join("") || `<div class="sub">${S.upgrades?.error ? "Planner error" : "Nothing worth buying right now."}</div>`}</div></div>`;
+      : `<a class="li" href="#/upgrades">${img(u.skillIcon)}<div class="grow"><div class="t">${esc(upName(u))} ${u.ready ? `<span class="chip good">${u.kind === "node" ? "Unlock" : "Buy"} now</span>` : ""}</div><div class="d">${u.kind === "node" ? esc(u.ready ? nodeGain(u) : nodeNeeds(u) + " · about " + dur(u.hours * 3600e3)) : `${esc(u.skill)} · ${u.ready ? "you can afford it" : "about " + dur(u.hours * 3600e3) + " to afford"}`}</div></div><div class="r"><div class="big">${upBig(u)}</div><div class="tiny">${u.xpGain > 1e-4 ? "XP/hr" : "GP/hr"}</div></div></a>`).join("") || `<div class="sub">${S.upgrades?.error ? "Planner error" : "Nothing worth buying right now."}</div>`}</div></div>`;
   const total = S.skills.reduce((a, k) => a + Math.min(k.level, 99), 0);
   const gp = g ?g.summary.reduce((a, x) => a + x.earned, 0) : null, gt = g ? g.summary.reduce((a, x) => a + x.total, 0) : null;
   const tiles = `<div class="grid tiles">
@@ -3037,7 +3052,7 @@ function ckCombatItems(style, R, sup) {
     const ranksOf = (p) => (r.ranks || []).filter((k) => rankAt(k) === p);
     for (const [j, d] of (r.detours || []).entries()) { out.push(...foldSupply(supplyItems(q?.stops?.[j], `${d.enemyName} (guild stop)`, r).map((x) => ({ ...x, forStop: d })), { ref: d, kind: "stop", skill: style, at: r.skill + " " + r.from, title: `Fight ${d.enemyName} in ${d.stanceName} stance`, sub: `weapon: ${d.weapon?.name || "–"} · ${d.areaName || ""}`, hours: d.hours, hpXp: (d.xpHr?.Hitpoints || 0) * d.hours, icon: cpEIc(d.enemy), tasks: d.tasks.map((t) => ({ ...t, task: t.id })), match: { combat: d.enemy, stance: d.stance }, ranks: ranksOf(j) })); }
     const trainRanks = ranksOf(parts.length - 1);
-    if (r.hours > 0.004) out.push(...foldSupply(supplyItems(q?.main, `${r.skill} ${r.from} → ${r.to}`, r), { warn: q?.main?.stuck?.length ? `Not counted: ${q.main.stuck.join("; ")}` : "", kind: "train", skill: r.skill, title: `Fight ${r.enemyName}`, sub: `${r.skill} ${r.from} → ${r.to} · ${pretty(r.stance)} stance · weapon: ${r.setup?.items?.Weapon?.name || "–"} · ${cpt(r.xpHr ?? r.fight?.xpHr?.[r.skill])} XP/hr${r.prayer ? " · " + prayTxt(r.prayer) : ""}`, hours: r.hours, xpHr: r.xpHr ?? r.fight?.xpHr?.[r.skill] ?? 0, icon: cpEIc(r.enemy), to: r.to, hpXp: (r.hpXpHr || 0) * r.hours, along: (r.guild || []).map((t) => ({ ...t, task: t.id })), gear: r.changes?.length ? r.changes.filter((c) => c.to).map((c) => c.to.name).join(", ") : "", match: { combat: r.enemy, stance: r.stance }, ranks: trainRanks }));
+    if (r.hours > 0.004) out.push(...foldSupply(supplyItems(q?.main, `${r.skill} ${r.from} → ${r.to}`, r), { warn: q?.main?.stuck?.length ? `Not counted: ${q.main.stuck.join("; ")}` : "", kind: "train", skill: r.skill, title: `Fight ${r.enemyName}`, sub: `${r.skill} ${r.from} → ${r.to} · ${pretty(r.stance)} stance · weapon: ${r.setup?.items?.Weapon?.name || "–"} · ${cpt(r.xpHr ?? r.fight?.xpHr?.[r.skill])} XP/hr${r.prayer ? " · " + prayTxt(r.prayer) : ""}`, hours: r.hours, xpHr: r.xpHr ?? r.fight?.xpHr?.[r.skill] ?? 0, icon: cpEIc(r.enemy), fromLv: r.from, to: r.to, hpXp: (r.hpXpHr || 0) * r.hours, along: (r.guild || []).map((t) => ({ ...t, task: t.id })), gear: r.changes?.length ? r.changes.filter((c) => c.to).map((c) => c.to.name).join(", ") : "", match: { combat: r.enemy, stance: r.stance }, ranks: trainRanks }));
     else if (trainRanks.length && out.length) out[out.length - 1].ranks = [...(out[out.length - 1].ranks || []), ...trainRanks];
   }
   return out;
@@ -3087,7 +3102,7 @@ function buildChecklist() {
     return { key: "c-Slayer", phase: 1, skill: "Slayer", combat: true, icon: CP.skillIcons?.Slayer, title: `Slayer ${CP.slayer.level} → ${stuck ? RT[RT.length - 1].to : 99}`, note: [CP.slayer.after ? `${slFirst(CP.slayer)} first: until then every task is too dangerous` : "", makeNote(st), stuck ? `Stops at Slayer ${stuck.level}: ${stuck.why}` : ""].filter(Boolean).join(". "), hours: st ? st.hours : RT.reduce((a, r) => a + r.hours + (r.buy?.hours || 0), 0), link: "#/combat",
       items: RT.flatMap((r, i) => [...(r.buy?.clears || []).map((c) => ({ kind: "gather", label: "Unlock", skill: "Slayer", title: slClear(c), sub: `needed to buy the ${andList(r.buy.permits)}`, hours: c.hours, icon: c.kind === "kill" ? cpEIc(c.id) : CP.skillIcons?.Slayer })),
         ...(r.buy ? [{ kind: "buy", skill: "Slayer", title: `Buy ${andList(r.buy.permits)}`, sub: slPrice(r.buy), hours: 0, icon: CP.skillIcons?.Slayer }] : []),
-        ...withMake("Slayer", r, i, st, { kind: "train", skill: "Slayer", title: `Do Slayer tasks from ${r.masterName}`, sub: `Slayer ${r.from} → ${r.to} · ${cpt(r.xpHr)} XP/hr${r.skip?.length ? " · " + slSkip(r) : ""}`, hours: r.hours, icon: CP.skillIcons?.Slayer, to: r.to, ranks: r.ranks, match: { slayer: true } })]) };
+        ...withMake("Slayer", r, i, st, { kind: "train", skill: "Slayer", title: `Do Slayer tasks from ${r.masterName}`, sub: `Slayer ${r.from} → ${r.to} · ${cpt(r.xpHr)} XP/hr${r.skip?.length ? " · " + slSkip(r) : ""}`, hours: r.hours, icon: CP.skillIcons?.Slayer, fromLv: r.from, to: r.to, ranks: r.ranks, match: { slayer: true } })]) };
   };
   // Prayer: only levels from your hits while a prayer is on; buried bones pay for the points
   const burnTxt = (r) => [...(r.burn || []).map((b) => `burn ${fmt(Math.round(b.qty))} ${b.item}${b.qty >= 1.5 ? "s" : ""} for prayer points (${rtH(b.hours)})`), r.keep ? `keep ${r.burn ? "the other " : "its "}${fmt(r.keep.qty)} ${r.keep.item}${r.keep.qty > 1 ? "s" : ""} for later steps` : ""].filter(Boolean).join(" · ") + (r.bone && r.boneHr > 0 ? ` · bury its ${r.bone}s` : "");
@@ -3095,7 +3110,7 @@ function buildChecklist() {
     const PR = CP?.prayer?.route; if (!PR?.steps?.length) return null;
     return { key: "c-Prayer", phase: 1, skill: "Prayer", combat: true, icon: CP.skillIcons?.Prayer, title: `Prayer ${PR.steps[0].from} → 99`, hours: st ? st.hours : PR.totalHours, link: "#/combat", afterCombat: CP.prayer.afterFights || CP.prayer.along?.gained > 0,
       note: [CP.prayer.along?.gained > 0 ? `${CP.prayer.level} now: keeping prayers on in the ${andList(["Melee", "Ranged", "Magic"].filter((s) => CP.styles?.[s]?.route?.steps?.some((q) => q.prayer)))} steps gets it to ${CP.prayer.along.to}` : "", makeNote(st), PR.stuck ? `Stops at ${PR.stuck.level}: not enough prayer points. Bury more bones.` : ""].filter(Boolean).join(". "),
-      items: PR.steps.flatMap((r, i) => withMake("Prayer", r, i, st, { kind: "train", skill: "Prayer", title: `Fight ${r.enemyName} with ${r.prayerNames.join(" + ")} on`, hours: r.hours + (r.burnHours || 0), waitH: r.burnHours || 0, waitXp: r.burnHours ? S.xpTable[r.to] - S.xpTable[r.from] : 0, xpHr: r.xpHr, icon: cpEIc(r.enemy), to: r.to,
+      items: PR.steps.flatMap((r, i) => withMake("Prayer", r, i, st, { kind: "train", skill: "Prayer", title: `Fight ${r.enemyName} with ${r.prayerNames.join(" + ")} on`, hours: r.hours + (r.burnHours || 0), waitH: r.burnHours || 0, waitXp: r.burnHours ? S.xpTable[r.to] - S.xpTable[r.from] : 0, xpHr: r.xpHr, icon: cpEIc(r.enemy), fromLv: r.from, to: r.to,
         sub: `Prayer ${r.from} → ${r.to} · ${r.style} · weapon: ${r.weapon || "–"} · ${cpt(r.xpHr)} XP/hr · ${r.burn || r.keep ? burnTxt(r) : r.boneHr >= r.ptsHr ? `bury its ${r.bone ? r.bone + "s" : "bones"}: they pay for the prayer` : `its bones don't cover it: ${cpt(r.ptsHr - r.boneHr)} points/hr come from what you've saved up`}`,
         ranks: r.ranks, match: { combat: r.enemy, prayers: r.prayers, prayerNames: r.prayerNames } })) };
   };
@@ -3179,6 +3194,7 @@ function buildChecklist() {
   }
   // every style's route starts from today's Hitpoints: in this order they add up, so each step says where they get to
   { let x = skillOf("Hitpoints")?.xp || 0; for (const b of blocks) for (const it of b.items) if (it.hpXp > 0) { x += it.hpXp; it.hpTo = Math.min(99, levelAtXp(x)); } }
+  addStars(blocks);
   supplyLive(blocks);
   // live state: tasks done, levels reached; numbering across the whole list
   let n = 0, clock = 0;
@@ -3213,6 +3229,89 @@ function buildChecklist() {
     clock += b.hours; b.clock = clock;
   }
   return { blocks: blocks.filter((b) => b.left.length || b.hours > 0.01), total: clock, items: n };
+}
+// star nodes in the Plan (upgrades.js `stars`): each one is unlocked as soon as the plan has its level and its knowledge, in a
+// step of its own, or inside a training step that passes the level on the way. Studying for one comes right before the
+// training it speeds up, and only when it saves more hours than it takes. Nodes that help nothing still ahead are left out
+// until they bring a major node. The hours of later steps don't count what the nodes save
+function addStars(blocks) {
+  const SM = S.upgrades?.stars; if (!SM?.length) return;
+  const lv = Object.fromEntries((S.skills || []).map((k) => [k.name, k.level])), ahead = {}, any = {};
+  const own = (it) => (it.kind === "train" && it.skill ? Math.max(0, (it.hours || 0) - (it.waitH || 0)) : 0);
+  for (const b of blocks) for (const it of b.items) { ahead[it.skill] = (ahead[it.skill] || 0) + own(it); any[it.skill] = (any[it.skill] || 0) + (it.hours || 0); }
+  // Farming and Ranching run in the background, with no steps of their own: their levels come with the plan's hours
+  const bg = ["Farming", "Ranching"].map((s) => [s, S.routes?.routes?.[s]?.pace || []]); for (const [s, p] of bg) if (p.length && (lv[s] || 1) < 99) any[s] = 1;
+  const C = SM.map((c) => ({ ...c, kn: c.knowledge, m: c.minorsHave, M: c.majorsHave, minors: c.minors.map((n) => ({ ...n, asks: Object.entries(n.lv) })), majors: [...c.majors] }));
+  const saves = (n) => Object.entries(n.gain).reduce((a, [s, [x]]) => a + (ahead[s] || 0) * (1 - 1 / (1 + x)), 0);
+  const helps = (n) => Object.entries(n.gain).reduce((a, [s, [x, g]]) => a + ((any[s] || 0) > 0.01 ? x + 0.25 * g : 0), 0);
+  const worth = (n) => saves(n) + 0.01 * helps(n), best = (L) => L.map((n) => [worth(n), n]).sort((a, b) => b[0] - a[0]).map((x) => x[1]);
+  const isOpen = (c) => c.minors.filter((n) => n.asks.every(([s, l]) => (lv[s] || 1) >= l));
+  const picksOf = (c, n) => { const minors = best(isOpen(c)).slice(0, Math.max(0, n)), k = Math.max(0, Math.floor((c.m + minors.length) / c.per) - c.M); return { minors, k, majors: best(c.majors).slice(0, k) }; };
+  const reached = (c) => c.marks.filter((x) => x <= c.kn).length - c.m;
+  // the nodes of one step: taken off what's left, in the words the Upgrades page uses
+  const take = (c, p) => {
+    const named = p.majors.filter((n) => helps(n) > 1e-3), nodes = [...p.minors, ...named], g = {};
+    c.minors = c.minors.filter((n) => !p.minors.includes(n)); c.m += p.minors.length; c.M += p.majors.length;
+    const free = p.majors.length - named.length, anyMajor = free ? { n: free, of: c.majors.filter((n) => !named.includes(n)) } : null;
+    // a major of your choice: which one you take isn't known, so all of them stay on the list
+    c.majors = c.majors.filter((n) => !named.includes(n));
+    for (const n of nodes) for (const [s, [x, q]] of Object.entries(n.gain)) if ((any[s] || 0) > 0.01) { const o = g[s] = g[s] || [0, 0]; o[0] = (1 + o[0]) * (1 + x) - 1; o[1] = (1 + o[1]) * (1 + q) - 1; }
+    // a fight trains one melee skill at a time: what helps several counts once, as their average
+    const mel = ["Attack", "Strength", "Defence"].filter((s) => g[s]?.[0] > 1e-3); if (mel.length > 1) { g.Melee = [mel.reduce((a, s) => a + g[s][0], 0) / 3, 0]; for (const s of mel) delete g[s]; }
+    const gains = Object.entries(g).map(([skill, [xpGain, gpGain]]) => ({ skill, xpGain, gpGain })).filter((x) => x.xpGain > 1e-3 || x.gpGain > 1e-3).sort((a, b) => b.xpGain + b.gpGain / 4 - a.xpGain - a.gpGain / 4);
+    const what = (n) => [n.effects.map(effLabel).join(", "), n.text].filter(Boolean).join(". ");
+    // nodes that do the same share a line: "B1, B2 and B3: +10 stealth (Thieving) each"
+    const same = (L, w) => { const by = new Map(); for (const n of L) { const k = w(n); by.set(k, [...(by.get(k) || []), n.name]); } return [...by].map(([k, names]) => `${andList(names)}: ${k}${names.length > 1 ? " each" : ""}`); };
+    return { u: { constellation: c.name, nodes: nodes.map((n) => ({ ...n, major: named.includes(n) })), anyMajor }, gain: gains.length ? nodeGain({ gains }) : "",
+      list: [...same(nodes, what), ...(anyMajor ? [`Pick ${free > 1 ? free + " major nodes" : "a major node"} you like:`, ...same(anyMajor.of, (n) => what(n) || "a special effect in fights")] : [])] };
+  };
+  const now = () => C.map((c) => { const p = picksOf(c, reached(c)); return p.minors.some((n) => helps(n) > 1e-3) || p.majors.length ? take(c, p) : null; }).filter(Boolean);
+  const item = (x, o = {}) => ({ kind: "node", label: "Star nodes", skill: "Astrology", icon: ckSkIc("Astrology"), title: nodeTitle(x.u), sub: ["in Astrology", x.gain].filter(Boolean).join(" · "), hours: 0, list: x.list, ...o });
+  // the study worth doing right before a step that trains `skill`
+  const study = (skill) => {
+    const out = [];
+    for (const c of C) {
+      if (!(c.perHr > 0) || (lv.Astrology || 1) < c.level || ![...c.minors, ...c.majors].some((x) => x.gain[skill]?.[0] > 1e-3)) continue;
+      const r = Math.max(0, reached(c)), n = isOpen(c).length, base = picksOf(c, r), val = (p) => [...p.minors, ...p.majors].reduce((a, x) => a + saves(x), 0);
+      let h = 0, at = c.kn, top = null;
+      for (let k = r + 1; k <= n; k++) {
+        const to = c.marks[c.m + k - 1]; if (to == null) break;
+        h += Math.max(0, to - at) / (c.perHr + (k - 1) * c.nodePerHr); at = Math.max(at, to);
+        const p = picksOf(c, k), win = val(p) - val(base);
+        if (win > 1.1 * h && [...p.minors, ...p.majors].some((x) => x.gain[skill]?.[0] > 1e-3) && (!top || win - h > top.win - top.h)) top = { p, h, to, win };
+      }
+      if (!top) continue;
+      const from = c.kn; c.kn = top.to; const x = take(c, top.p), t = nodeTitle(x.u);
+      out.push(item(x, { title: `Study ${c.name}, then u${t.slice(1)}`, hours: top.h, sub: [`to ${fmt(top.to)} knowledge`, x.gain, `saves about ${rtH(top.win)} later`].filter(Boolean).join(" · "), know: { have: Math.floor(from), need: top.to }, match: { skill: "Astrology", action: c.name } }));
+    }
+    return out;
+  };
+  // nothing new can open while no level or knowledge has changed since the last look
+  let clock = 0, seenN = "", seenS = "";
+  const state = () => JSON.stringify([lv, C.map((c) => [Math.round(c.kn), c.m])]);
+  for (const b of blocks) {
+    if (b.key === "c-Prayer" && S.combatPlan?.prayer?.along?.to > (lv.Prayer || 1)) lv.Prayer = S.combatPlan.prayer.along.to;
+    const out = [];
+    for (const it of b.items) {
+      const at0 = it.startLv || it.fromLv; if (at0 > (lv[it.skill] || 1)) lv[it.skill] = at0;
+      for (const [s, p] of bg) for (const [l, at] of p) if (at <= clock && l > (lv[s] || 1)) lv[s] = Math.min(99, l);
+      if (!b.free && it.kind !== "stuck") {
+        const a = state(); if (a !== seenN) { out.push(...now().map((x) => item(x))); seenN = state(); }
+        if (own(it) > 0.004 && it.skill + a !== seenS) { for (const x of study(it.skill)) { out.push(x); b.hours += x.hours; clock += x.hours; } seenS = it.skill + state(); }
+      }
+      out.push(it);
+      // levels this step passes on its way: their nodes are unlocked while it runs
+      const to = it.lvTo || it.to || 0;
+      if (it.kind === "train" && to) for (const l of [...new Set(C.flatMap((c) => c.minors.map((n) => n.lv[it.skill] || 0)))].filter((l) => l > (lv[it.skill] || 1) && l < to).sort((a, b) => a - b)) {
+        lv[it.skill] = l; const L = now(); if (L.length) it.stars = [...(it.stars || []), ...L.map((x) => ({ ...x, at: `${it.skill} ${l}` }))];
+      }
+      if (to > (lv[it.skill] || 1)) lv[it.skill] = to;
+      if (it.hpTo > (lv.Hitpoints || 1)) lv.Hitpoints = it.hpTo;
+      const h = own(it); clock += it.hours || 0; ahead[it.skill] -= h; any[it.skill] -= it.hours || 0;
+      if (it.skill === "Astrology" && it.match && h) for (const c of C) if (c.perHr > 0 && stepNames(it.match.action).has(ckNorm(c.name))) c.kn += h * c.perHr;
+    }
+    b.items = out;
+  }
 }
 // a chest key in words: the part to get and where, or the key already in the bank
 // what an unlock uses up: rows counted against your bank, and the actions that get them (getting lockpicks for a chest's
@@ -3282,10 +3381,11 @@ function ckItemCard(it, opts = {}) {
   const alongBox = (L, head, k) => L.length ? `<div class="tiny ck-al">${head} <span class="pts">${L.reduce((a, t) => a + (t.points || 0), 0)}</span></div><div class="ckts">${moreList(k + "-" + (it.block?.key || "") + "-" + it.title, tlg(L), 2, { small: true })}</div>` : "";
   const byThen = (it.along || []).filter((t) => t.note === "gathering"), along = alongBox((it.along || []).filter((t) => !byThen.includes(t)), "Also finishes on the way", "al") + alongBox(byThen, "Done by then, from gathering for other skills", "ag");
   const ranks = (it.ranks || []).map((r) => `<div class="rankup">${img(ckSkIc(r.skill || it.block?.skill), "ic s")} Rank up: <b>${esc(r.name)}</b><span class="tiny">${esc(rankGivesTxt(r))}</span></div>`).join("");
+  const stars = (it.stars || []).map((x) => `<div class="rankup star">${img(ckSkIc("Astrology"), "ic s")} <b>At ${esc(x.at)}: ${esc(nodeTitle(x.u).toLowerCase().slice(0, 1) + nodeTitle(x.u).slice(1))}</b><span class="tiny">${esc([x.gain, x.u.nodes.map((n) => n.name).join(", ")].filter(Boolean).join(" · "))}</span></div>`).join("");
   const sk = it.skill || it.block?.skill, Kshow = /^(Train|Gather|Make|Buy|Guild tasks)$/.test(K) ? "" : K;
   return `<div class="ck ${it.kind}${kc(sk)}${it.done ? " done" : ""}${opts.me ? " me" : ""}${opts.next ? " next" : ""}" data-step="${esc([it.block?.key, it.kind, it.skill, it.title, it.to ?? it.at ?? ""].join("|"))}"><div class="rnum">${it.done ? "✓" : it.n}</div><div class="ckb">
-    <div class="ckh"><div class="who">${img(it.icon, "ic s kt")}<div>${Kshow ? `<span class="kind">${Kshow}</span>` : ""}<b>${esc(it.title.charAt(0).toUpperCase() + it.title.slice(1))}</b>${it.sub ? `<div class="tiny">${esc(it.sub)}${it.gear ? " · new gear: " + esc(it.gear) : ""}${it.needN > 0 && it.have > 0 ? ` · you have ${cpt(Math.floor(it.have))} / ${cpt(it.needN)}` : ""}</div>` : ""}${it.done ? "" : it.mrows ? ckMatsHtml(it.mrows) + mkFold(it.mchain) : it.first ? `<div class="tiny">First: ${esc(it.first)}</div>` : ""}${it.list?.length ? moreList("ls-" + (it.block?.key || "") + "-" + it.title, it.list.map((x) => `<div class="tiny">${esc(x)}</div>`), 0, { small: true }) : ""}${it.warn && !it.done ? `<div class="ckwarn">${esc(it.warn)}</div>` : ""}</div></div><span class="ckhr">${it.hours > 0 ? rtH(it.hours) : ""}</span></div>
-    ${opts.me ? `<div class="nowbar">Doing now</div>` : ""}${tasks}${along}${ranks}</div></div>`;
+    <div class="ckh"><div class="who">${img(it.icon, "ic s kt")}<div>${Kshow ? `<span class="kind">${Kshow}</span>` : ""}<b>${esc(it.title.charAt(0).toUpperCase() + it.title.slice(1))}</b>${it.sub ? `<div class="tiny">${esc(it.sub)}${it.gear ? " · new gear: " + esc(it.gear) : ""}${it.needN > 0 && it.have > 0 ? ` · you have ${cpt(Math.floor(it.have))} / ${cpt(it.needN)}` : ""}</div>` : ""}${it.done ? "" : it.mrows ? ckMatsHtml(it.mrows) + mkFold(it.mchain) : it.first ? `<div class="tiny">First: ${esc(it.first)}</div>` : ""}${it.kind === "node" && it.know && !it.done ? `<div class="tiny">you have ${fmt(it.know.have)} / ${fmt(it.know.need)} knowledge</div>` : ""}${it.list?.length ? moreList("ls-" + (it.block?.key || "") + "-" + it.title, it.list.map((x) => `<div class="tiny">${esc(x)}</div>`), it.kind === "node" ? 3 : 0, { small: true }) : ""}${it.warn && !it.done ? `<div class="ckwarn">${esc(it.warn)}</div>` : ""}</div></div><span class="ckhr">${it.hours > 0 ? rtH(it.hours) : ""}</span></div>
+    ${opts.me ? `<div class="nowbar">Doing now</div>` : ""}${tasks}${along}${ranks}${stars}</div></div>`;
 }
 // ---------- shared layout pieces ----------
 const st = (k, v, n) => `<div class="st"><div class="k">${esc(k)}</div><div class="v">${v}</div>${n ? `<div class="n">${esc(n)}</div>` : ""}</div>`;
@@ -3375,6 +3475,7 @@ function hLeft(it, skill = it.skill, to = it.to, xpHr = it.xpHr) {
 function stepProgress(it) {
   const t = (it.tasks || []).find((x) => !x.done && x.need);
   if (t) return { frac: Math.min(1, (t.have || 0) / t.need), lab: `Toward: ${t.what}`, val: `${cpt(Math.floor(t.have || 0))} / ${cpt(t.need)}`, cls: "guild" };
+  if (it.know) return { frac: Math.min(1, it.know.have / it.know.need), lab: "Knowledge", val: `${fmt(it.know.have)} / ${fmt(it.know.need)}`, cls: "" };
   if (it.needN > 0) return { frac: Math.min(1, it.have / it.needN), lab: "In your bank", val: `${cpt(Math.floor(it.have))} / ${cpt(it.needN)}`, cls: "" };
   const m = it.keyIds && it.mrows?.find((x) => x.short > 0);
   if (m) return { frac: m.have / m.need, lab: `${m.item} in your bank`, val: `${cpt(m.have)} / ${cpt(m.need)}`, cls: "" };
@@ -4783,13 +4884,88 @@ const STAT_NAMES = {
   PercentPerception: "target perception", PercentStunInterval: "stun time", FlatMaxStacks: "bank slots", PercentRareLootChance: "rare loot chance", PercentRewardCurrency: "slayer coins", PercentRerollCost: "reroll cost", PercentBlockCost: "block cost",
 };
 function effLabel(e) {
+  const nm0 = e.of; // already worded (star nodes)
   if (e.stat === "DisableAreaEffect") return "turns off the area's effect";
-  const nm = STAT_NAMES[e.stat] || e.stat.replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase();
-  const v = /Interval$/.test(e.stat) && /^Flat/.test(e.stat) ? (e.value > 0 ? "+" : "−") + Math.abs(e.value / 1000) + "s" : /^(Percent|.*Chance$)/.test(e.stat) || e.stat === "FlatFishChance" ? (e.value > 0 ? "+" : "−") + +Math.abs(e.value * 100).toFixed(2) + "%" : (e.value > 0 ? "+" : "") + e.value;
+  const nm = nm0 || STAT_NAMES[e.stat] || e.stat.replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase().replace(/^(flat|percent) /, "");
+  const v = /Interval$/.test(e.stat) && /^Flat/.test(e.stat) ? (e.value > 0 ? "+" : "−") + Math.abs(e.value / 1000) + "s" : /^(Percent|.*Chance(On[A-Z][a-z]+)?$)/.test(e.stat) || e.stat === "FlatFishChance" ? (e.value > 0 ? "+" : "−") + +Math.abs(e.value * 100).toFixed(2) + "%" : (e.value > 0 ? "+" : "") + e.value;
   return v + " " + nm + (e.where ? " (" + e.where.replace(/([a-z])([A-Z])/g, "$1 $2") + ")" : "");
 }
+// star nodes as an upgrade: what to unlock, what it takes and what you get
+function nodeTitle(u) {
+  const n = u.nodes.filter((x) => !x.major).length, m = u.nodes.length - n + (u.anyMajor?.n || 0), maj = m > 1 ? m + " major nodes" : "a major node";
+  return n ? `Unlock ${n > 1 ? n : /^[AEIO]/.test(u.constellation) ? "an" : "a"} ${u.constellation} star node${n > 1 ? "s" : ""}${m ? " and " + maj : ""}` : `Unlock ${maj} in ${u.constellation}`;
+}
+const nodeGain = (u) => andList(u.gains.map((g) => g.skill + " " + (g.xpGain > 1e-4 ? upPct(g.xpGain) + " XP/hr" : upPct(g.gpGain) + " GP/hr")));
+const nodeNeeds = (u) => andList([...u.train.map((t) => `Train ${t.skill} ${t.from} → ${t.to}`), ...(u.study ? [`${u.train.length ? "study" : "Study"} ${u.constellation}`] : [])]);
+// a window with the steps from your level to one level, and nothing past it. "Train Fletching to 20" opens it
+const LV = { skill: null, to: 0, from: null };
+const lvBtn = (skill, to) => `<button type="button" class="lvb" aria-haspopup="dialog" onclick="${esc(`lvOpen(${JSON.stringify(skill)}, ${to})`)}">Train ${esc(skill)} to ${to}</button>`;
+// the part of a route's segments between your XP now and the level, with its hours and materials cut to match
+function lvSegments(R, to) {
+  const T = S.xpTable, xp = Math.max(R.xp || 0, skillOf(R.skill)?.xp || 0), out = [];
+  for (const sg of R.segments || []) {
+    const x0 = Math.max(R.xp || 0, T[sg.from] || 0), x1 = T[sg.to]; if (sg.from >= to || !(x1 > xp)) continue;
+    const at = (x) => (x1 > x0 ? Math.max(0, Math.min(1, (x - x0) / (x1 - x0))) : 0), lo = at(xp), hi = at(T[to]);
+    const part = (use, k) => (use || []).map((u) => ({ ...u, need: u.need * k, acts: (u.acts || 0) * k }));
+    const side = (sg.tasks || []).filter((x) => x.mode !== "along" && x.mode !== "now" && x.mode !== "background"), all = sg.action ? [{ hours: sg.hours || 0, main: true }, ...side] : side;
+    // one after the other, so the time you've put in comes off the first ones
+    const sum = all.reduce((q, x) => q + (x.hours || 0), 0); let h = 0, main = null; const tasks = [];
+    for (const x of all) {
+      const len = x.hours || 0, k = len > 0 ? Math.max(0, Math.min(h + len, hi * sum) - Math.max(h, lo * sum)) / len : hi < 1 ? 0 : 1; h += len;
+      if (k < 0.002) continue;
+      if (x.main) main = { hours: len * k, use: part(sg.use, k) }; else tasks.push({ ...x, hours: len * k, use: part(x.use, k) });
+    }
+    out.push({ ...sg, from: Math.max(sg.from, skillOf(R.skill)?.level || 1), to: Math.min(sg.to, to), action: main ? sg.action : null, hours: main?.hours || 0, use: main?.use, tasks, ranks: [] });
+  }
+  return out;
+}
+// the steps as cards: what to do, from which level to which, what it uses and how long it takes
+function lvSteps(skill, to) {
+  const lv = skillOf(skill)?.level || 1, CP = S.combatPlan, XP = skillOf(skill)?.xp || 0, T = S.xpTable;
+  // the Prayer route starts where the other fights leave it: from your level it's its first fight. The same fight twice is one step
+  const fights = (L) => L.map((r, i) => (i ? r : { ...r, from: Math.min(r.from, lv) })).reduce((o, r) => { const p = o[o.length - 1]; if (p && p.enemy === r.enemy && p.master === r.master && String(p.prayers) === String(r.prayers) && p.xpHr === r.xpHr) p.to = r.to; else o.push({ ...r }); return o; }, []).filter((r) => r.to > lv && r.from < to).map((r) => { const x0 = Math.max(XP, T[r.from]), x1 = T[Math.min(to, r.to)]; return { ...r, hours: r.xpHr > 0 ? Math.max(0, x1 - x0) / r.xpHr : 0, from: Math.max(lv, r.from), to: Math.min(to, r.to) }; });
+  if (skill === "Prayer") return fights(CP?.prayer?.route?.steps || []).map((r) => ({ icon: cpEIc(r.enemy), what: `Fight ${r.enemyName} with ${andList(r.prayerNames)} on`, sub: `Prayer ${r.from} → ${r.to} · ${r.style} · ${cpt(r.xpHr)} XP/hr${r.bone ? ` · bury its ${r.bone}s` : ""}`, hours: r.hours }));
+  if (skill === "Slayer") return fights(CP?.slayer?.today?.route || []).map((r) => ({ icon: CP.skillIcons?.Slayer, what: `Do Slayer tasks from ${r.masterName}`, sub: `Slayer ${r.from} → ${r.to} · ${cpt(r.xpHr)} XP/hr`, hours: r.hours }));
+  const st = Object.values(CP?.styles || {}).find((x) => x.perSkill?.[skill]), p = st?.perSkill[skill];
+  if (p) {
+    const xh = p.fight?.xpHr?.[skill], wear = (p.changes || []).filter((c) => c.to).map((c) => `${c.to.owned || c.held || c.to.how?.[0]?.kind === "owned" ? "Wear" : "Get"} ${c.to.name}`);
+    return [{ icon: cpEIc(p.enemy), what: `Fight ${p.enemyName} in ${pretty(p.stance)} stance`, sub: [`${skill} ${lv} → ${to}`, p.areaName, xh ? cpt(xh) + " XP/hr" : ""].filter(Boolean).join(" · "), hours: xh > 0 ? (T[to] - XP) / xh : 0, list: wear }];
+  }
+  const R = S.routes?.routes?.[skill]; if (!R?.segments) return [];
+  const rows = rtRows({ ...R, segments: lvSegments(R, to) }), pool = { ...(S.bank || {}) }; let at = lv;
+  return rows.map((r) => {
+    const s = { icon: r.icon || R.icon, what: r.what, hours: r.hours, sub: [r.level ? `${skill} ${Math.min(at, r.level)} → ${r.level}` : "", r.xpHr ? cpt(r.xpHr) + " XP/hr" : "", r.sub, r.gain].filter(Boolean).join(" · "), mats: rtMatsHtml(rtMats(r.use, pool, 1, skill), skill), risk: riskBrief(r.risk || r.goals.find((g) => g.risk)?.risk, skill) };
+    if (r.level) at = r.level; return s;
+  });
+}
+function lvOpen(skill, to) {
+  let d = document.getElementById("lvd");
+  if (!d) {
+    d = document.createElement("dialog"); d.id = "lvd"; document.body.appendChild(d);
+    d.addEventListener("click", (e) => { if (e.target === d) d.close(); }); // outside the window
+    d.addEventListener("close", () => { if (d.open) return; const s = LV.skill; LV.skill = null; [...document.querySelectorAll(".lvb")].find((x) => x.textContent === LV.from && s)?.focus({ preventScroll: true }); });
+  }
+  LV.skill = skill; LV.to = to; LV.from = `Train ${skill} to ${to}`; LV.html = "";
+  lvDraw(); if (!d.open) d.showModal(); d.querySelector(".lvd-b").scrollTop = 0;
+}
+// again on every refresh while it's open: your level and your bank move as you play
+function lvDraw() {
+  const d = document.getElementById("lvd"); if (!d || !LV.skill) return;
+  const { skill, to } = LV, k = skillOf(skill), lv = k?.level || 1, L = lv < to ? lvSteps(skill, to) : [], h = L.reduce((q, x) => q + (x.hours || 0), 0);
+  const body = lv >= to ? `<div class="lvd-n">You're at ${esc(skill)} ${lv}: done.</div>` : !L.length ? `<div class="lvd-n">Still working out the steps. They show up here by themselves.</div>`
+    : `<div class="ckitems">${L.map((r, i) => `<div class="ck train${kc(skill)}"><div class="rnum">${i + 1}</div><div class="ckb"><div class="ckh"><div class="who">${img(r.icon, "ic s kt")}<div><b>${esc(r.what)}</b>${r.sub ? `<div class="tiny">${esc(r.sub)}</div>` : ""}${(r.list || []).map((x) => `<div class="tiny">${esc(x)}</div>`).join("")}${r.risk || ""}${r.mats || ""}</div></div><span class="ckhr">${r.hours > 0 ? rtH(r.hours) : ""}</span></div></div></div>`).join("")}</div>`;
+  const html = `<div class="lvd-h">${img(ckSkIc(skill), "ic")}<div class="grow"><h2 id="lvd-t">${esc(skill)} ${lv >= to ? to : `${lv} → ${to}`}</h2>${h > 0 ? `<div class="tiny">about ${rtH(h)}</div>` : ""}</div><button type="button" class="lvd-x" aria-label="Close" onclick="this.closest('dialog').close()"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div><div class="lvd-b">${body}</div>`;
+  if (html === LV.html) return;
+  const top = d.querySelector(".lvd-b")?.scrollTop || 0, x = document.activeElement?.classList.contains("lvd-x");
+  d.setAttribute("aria-labelledby", "lvd-t"); d.innerHTML = LV.html = html; d.querySelector(".lvd-b").scrollTop = top; if (x) d.querySelector(".lvd-x").focus();
+}
+window.addEventListener("hashchange", () => document.getElementById("lvd")?.close());
+function nodeSteps(u) {
+  const li = (icon, html) => `<li>${img(icon, "ic s")} ${html}</li>`, what = (n) => [n.effects.map(effLabel).join(", "), n.text].filter(Boolean).join(". ");
+  return `<ol class="farm">${u.train.map((t) => li(t.icon, `${lvBtn(t.skill, t.to)} · about ${dur(Math.max(60e3, t.hours * 3600e3))}`)).join("")}${u.study ? li(u.starIcon, `Study <b>${esc(u.constellation)}</b> to ${fmt(u.study.to)} knowledge (you have ${fmt(u.study.from)}) · about ${dur(Math.max(60e3, u.study.hours * 3600e3))}`) : ""}${u.nodes.map((n) => li(u.starIcon, `Unlock <b>${esc(n.name)}</b>: ${esc(what(n))}`)).join("")}${u.anyMajor ? li(u.starIcon, `Pick <b>${u.anyMajor.n > 1 ? u.anyMajor.n + " major nodes" : "a major node"}</b> you like. These can't be rated by speed:<div class="tiny">${u.anyMajor.of.map((n) => `${esc(n.name)}: ${esc(what(n) || "a special effect in fights")}`).join("<br>")}</div>`) : ""}</ol>${u.nextMajor && !u.anyMajor && !u.nodes.some((n) => n.major) ? `<div class="tiny">${u.nextMajor} more minor node${u.nextMajor > 1 ? "s" : ""} after ${u.nodes.length > 1 ? "these" : "this"} and you pick a major one.</div>` : ""}`;
+}
 // a purchase that stays locked until you own the one before it is named in buying order
-const upName = (u) => (u.tiers?.length > 1 ? u.chain.join(", then ") : u.name);
+const upName = (u) => (u.kind === "node" ? nodeTitle(u) : u.tiers?.length > 1 ? u.chain.join(", then ") : u.name);
 function upCost(u) {
   const parts = [];
   if (u.gp) parts.push(`<span class="${u.gpShort ? "warn-ink" : ""}">${cpt(u.gp)} GP</span>`);
@@ -4810,6 +4986,7 @@ function upFarm(u) {
   return lines.length ? `<ol class="farm">${lines.join("")}</ol>` : `<div class="sub">You have everything: buy it in the shop.</div>`;
 }
 function upStatus(u) {
+  if (u.kind === "node") return u.ready ? `<span class="chip good">Unlock now</span>` : `<span class="chip warn">${dur(Math.max(60e3, u.hours * 3600e3))} to go</span>`;
   if (u.blockers.length) return `<span class="chip">Needs ${esc(u.blockers.join(", "))}</span>`;
   if (u.ready) return `<span class="chip good">Buy now</span>`;
   if (u.firstReady) return `<span class="chip good">Buy ${esc(u.chain[0])} now</span>`;
@@ -4819,13 +4996,17 @@ function upStatus(u) {
 }
 function viewUpgrades() {
   const U = S.upgrades;
-  let title = ph("Upgrades", "Shop upgrades and gear you don't have yet: what they cost and how much faster each makes that skill.");
+  let title = ph("Upgrades", "Shop upgrades, gear and star nodes you don't have yet: what they take and how much faster each makes that skill.");
   if (!U) return title + `<div class="card pad"><div class="sub">Working it out…</div></div>`;
   if (U.error) return title + `<div class="card pad err">The upgrade planner hit an error: ${esc(U.error)}</div>`;
-  title = ph("Upgrades", "Shop upgrades and gear you don't have yet: what they cost and how much faster each makes that skill.",
+  title = ph("Upgrades", "Shop upgrades, gear and star nodes you don't have yet: what they take and how much faster each makes that skill.",
     st("Your gold", cpt(U.gold), "from your save") + st("Best overnight", U.bestGpHr > 0 ? cpt(U.bestGpHr) : "–", U.bestGpHr > 0 ? "GP/hr, prices gold you're short of" : "nothing earns GP yet") + Object.entries(U.wallet).filter(([k]) => k !== "Gold Pieces").map(([k, v]) => st(k, fmt(v), "in your wallet")).join(""));
   const top = U.best[0];
-  const hero = top ? doNow(`<div class="nc-body" style="padding:14px 0 6px">
+  const hero = top?.kind === "node" ? doNow(`<div class="nc-body" style="padding:14px 0 6px">
+      <div class="nc-main">${img(top.skillIcon, "ic")}<div class="grow"><div class="nc-title">${esc(nodeTitle(top))}</div><div class="sub">${esc(top.ready ? "Astrology · you can do this now" : nodeNeeds(top))}</div></div><div class="nc-time">${upStatus(top)}</div></div>
+      <div class="nc-stats">${top.gains.map((g) => g.xpGain > 1e-4 ? st(g.skill + " XP/hr", upPct(g.xpGain), g.xpAfter ? `${cpt(g.xpBefore)} → ${cpt(g.xpAfter)}` : "on your way to 99") : st(g.skill + " GP/hr", upPct(g.gpGain), `${cpt(g.gpBefore)} → ${cpt(g.gpAfter)}`)).join("")}</div>
+      <div><div class="nc-h4">In this order</div>${nodeSteps(top)}</div></div>`, { right: `<span class="tiny">best next upgrade</span>` })
+    : top ? doNow(`<div class="nc-body" style="padding:14px 0 6px">
       <div class="nc-main">${img(top.skillIcon, "ic")}<div class="grow"><div class="nc-title">Buy ${esc(upName(top))}</div><div class="sub">${esc(top.skill)} · ${esc(top.effects.map(effLabel).join(", "))}</div></div><div class="nc-time">${upStatus(top)}</div></div>
       <div class="nc-stats">${st(top.skill + " XP/hr", upPct(top.xpGain), `${cpt(top.xpBefore)} → ${cpt(top.xpAfter)}${top.bestAfter ? " on " + top.bestAfter : ""}`)}${top.gpGain > 0.0005 && top.gpAfter > 0 ? st("Best GP/hr", upPct(top.gpGain), `${cpt(top.gpBefore)} → ${cpt(top.gpAfter)}`) : ""}</div>
       <div class="sub">Cost: ${upCost(top)}</div>
@@ -4865,12 +5046,14 @@ function viewUpgrades() {
     </tbody></table></div></div>` : "";
   const gainOf = (u) => u.xpGain > 1e-4 ? [upPct(u.xpGain) + (u.approx ? " ≈" : ""), "XP/hr", ""] : u.gpGain > 1e-4 ? [upPct(u.gpGain), "GP/hr", "gp"] : u.gpSaved > 0.5 ? ["+" + cpt(u.gpSaved), "GP/hr saved", "gp"] : ["–", "", ""];
   const row = (u, i) => {
+    if (u.kind === "node") return `<details class="urd" data-k="up-${esc(u.id)}"><summary><div class="urow${i === 0 ? " first" : ""}">${img(u.skillIcon, "ic")}<div><div class="t">${esc(nodeTitle(u))}${i === 0 ? ' <span class="tag">Best</span>' : ""} ${upStatus(u)}</div><div class="d">${esc(nodeGain(u))}</div></div>
+      <div class="r"><b class="${u.xpGain > 1e-4 ? "" : "gp"}">${upBig(u)}</b><span class="tiny">${upUnit(u)}</span></div>${u.ready ? "" : `<div class="x d">${esc(nodeNeeds(u))}</div>`}</div></summary><div class="body">${nodeSteps(u)}</div></details>`;
     const [g, unit, cls] = gainOf(u), canFarm = !u.blockers.length && (u.tiers || (!u.ready && (u.gpShort || u.mats.some((m) => m.missing))));
     const inner = `<div class="urow${i === 0 ? " first" : ""}">${img(u.skillIcon, "ic")}<div><div class="t">${esc(upName(u))}${i === 0 ? ' <span class="tag">Best</span>' : ""} ${upStatus(u)}</div><div class="d">${esc(u.skill)} · ${esc([u.effects.map(effLabel).join(", "), u.what].filter(Boolean).join(" · "))}</div></div>
       <div class="r"><b class="${cls}">${g}</b><span class="tiny">${unit}</span></div><div class="x d">Cost: ${upCost(u)}</div></div>`;
     return canFarm ? `<details class="urd" data-k="up-${esc(u.id)}"><summary>${inner}</summary><div class="body">${upFarm(u)}</div></details>` : inner;
   };
-  const best = `<div class="sec">${panel("Best upgrades to work towards", `<div class="tiny" style="padding:6px 0 2px">Ranked by how much faster they make you, per hour it takes to afford them. Open one for how to get it.</div>${U.best.map(row).join("")}`)}</div>`;
+  const best = `<div class="sec">${panel("Best upgrades to work towards", `<div class="tiny" style="padding:6px 0 2px">Ranked by how much faster they make you, per hour it takes to get them. Open one for how.</div>${U.best.map(row).join("")}`)}</div>`;
   // per skill: the order to buy in, including tiers still locked by level
   // every group, including the ones whose upgrades only unlock or automate things; rated ones first
   const skills = Object.entries(U.bySkill).sort((a, b) => (b[1][0]?.score || 0) - (a[1][0]?.score || 0) || (b[1].some((u) => u.valued) - a[1].some((u) => u.valued)) || a[0].localeCompare(b[0]));

@@ -429,6 +429,38 @@ test("since you started: exact items, gold without sales and shopping, and when 
   g = gained(track(track(null, { char: "a", act, comps: A, now: 0 }), { char: "a", act, comps: B, now: 10 }), B, () => 0); assert.equal(g.gold, 30);
 });
 
+test("star nodes as upgrades: the game's unlock rules, the time to each level and gains at the level you get them", async () => {
+  const { nodePlans, starMap, hoursToLevel } = require(path.join(ROOT, "starnodes")), M = require(path.join(ROOT, "mechanics"));
+  const lev = (s, l) => ({ Type: "MelvorBase:Level", Data: { Component: { Entity: "MelvorBase:" + s, Component: "Experience" }, IsOr: false, Level: l } });
+  const node = (Id, skill, l, v = 0.02) => ({ Id, DisplayName: Id.slice(1), Description: null, UnlockRequirements: l ? [lev(skill, l)] : [], Bonuses: { Global: [], CombatEffect: [], Component: skill === "Magic" || !v ? [] : [{ Stat: { StatsType: "MelvorBase:Experience", Name: "PercentXPGained" }, Value: v, LocalContext: { Component: { Entity: "MelvorBase:" + skill, Component: "Experience" } } }] } });
+  const minors = [node("KA1", "Fletching"), node("KA2", "Fletching", 20), node("KB1", "Magic"), node("KB2", "Magic", 20), node("KB3", "Magic", 50)], majors = [node("KMajor1", "Fletching", 0, 0.1), node("KMajor2", "Fletching", 0, 0)];
+  const O = { AstrologyNode: [...minors, ...majors], AstrologyConstellation: [{ Id: "K", DisplayName: "K", MinorNodes: minors.map((n) => "MelvorBase:" + n.Id), MajorNodes: majors.map((n) => "MelvorBase:" + n.Id), MinorNodesPerMajorNode: 4, MinorNodeUnlockKnowledge: [10, 20, 30, 40, 1000] }] };
+  // the save's blob: knowledge, the minor nodes you have, the major ones
+  const str = (s) => Buffer.concat([Buffer.from([s.length]), Buffer.from(s)]), i32 = (n) => { const b = Buffer.alloc(4); b.writeInt32LE(n); return b; }, f64 = (x) => { const b = Buffer.alloc(8); b.writeDoubleLE(x); return b; };
+  const save = (kn, have, maj = []) => ({ "MelvorBase:Astrology": { Action: { _raw: Buffer.concat([Buffer.alloc(4), str("MelvorBase:K"), i32(99), f64(kn), i32(have.length), ...have.map((n) => str("MelvorBase:" + n)), i32(maj.length), ...maj.map((n) => str("MelvorBase:" + n)), Buffer.alloc(8)]).toString("hex") } } });
+  const value = (skill, bon) => { const x = bon.reduce((a, b) => a + b.value, 0); return { xpBefore: 100, xpAfter: 100 * (1 + x), gpBefore: 0, gpAfter: 0 }; };
+  const run = (comps, lv, o = {}) => nodePlans({ O, components: comps, BON: { bonusesOf: (b) => M.collectBonuses(b) }, lvl: (s) => lv[s] || 1, value, study: () => ({ unlocked: true, knowledgeHr: 100, nodeKnowledgeHr: 0 }),
+    hoursTo: (s, l) => ((lv[s] || 1) >= l ? 0 : (l - (lv[s] || 1)) / 10), fights: { now: { KB1: { Magic: 0.5 }, KB2: { Magic: 0.5 } }, "Magic 20": { KB2: { Magic: 0.01 } } }, ...o })[0];
+  // nothing waiting on a level: do it now, in any order, and only as many as the knowledge allows
+  let p = run(save(25, []), { Fletching: 30 }); assert.equal(p.ready, true); assert.equal(p.nodes.length, 2); assert.equal(p.nodes[0].name, "B1");
+  // 3 of 4 taken, knowledge for a 4th: Fletching 20 opens it, and with it the major that helps (not the one that does nothing)
+  p = run(save(45, ["KA1", "KB1", "KB2"]), { Fletching: 15, Magic: 30 });
+  assert.deepEqual(p.nodes.map((n) => [n.name, n.major]), [["A2", false], ["Major1", true]]); assert.equal(p.train[0].to, 20); assert.equal(p.hours, 0.5); assert.equal(p.study, null); assert.ok(Math.abs(p.xpGain - 0.12) < 1e-9);
+  // a combat node is worth what it does from the level it needs, not in today's fight
+  p = run(save(45, ["KA1", "KA2", "KB1"], []), { Fletching: 30, Magic: 1 }); const magic = p.gains.find((g) => g.skill === "Magic"); assert.ok(Math.abs(magic.xpGain - 0.01) < 1e-9);
+  // knowledge still missing is studied; a level nobody can time is never planned
+  p = run(save(15, ["KA1"]), { Fletching: 30, Magic: 1 }); assert.ok(p.study && Math.abs(p.study.hours - 0.05) < 1e-9 && p.study.to === 20);
+  assert.equal(run(save(45, ["KA1", "KB1", "KB2"]), { Fletching: 15, Magic: 30 }, { hoursTo: () => null }), undefined);
+  // the Plan's list: every node you don't have, the level it still asks for and its gain from that level on
+  const K = starMap({ O, components: save(45, ["KA1", "KB1"]), BON: { bonusesOf: (b) => M.collectBonuses(b) }, lvl: (s) => (s === "Fletching" ? 15 : 1), value, study: () => ({ unlocked: true, knowledgeHr: 100 }), fights: { now: { KB2: { Magic: 0.5 } }, "Magic 20": { KB2: { Magic: 0.01 } } } })[0];
+  assert.deepEqual([K.minorsHave, K.majorsHave, K.perHr, K.knowledge], [2, 0, 100, 45]); assert.deepEqual(K.minors.map((n) => n.name), ["A2", "B2", "B3"]);
+  assert.deepEqual(K.minors[0].lv, { Fletching: 20 }); assert.ok(Math.abs(K.minors[0].gain.Fletching[0] - 0.02) < 1e-9); assert.deepEqual(K.minors[1].gain, { Magic: [0.01, 0] }); assert.deepEqual(K.majors[1].gain, {});
+  // the hours to a level come from the skill's route, part of a step by its XP
+  const XP = Array.from({ length: 100 }, (_, l) => l * 100), routes = { Fletching: { segments: [{ from: 10, to: 12, clock: 2 }, { from: 12, to: 20, clock: 10 }] } };
+  const h = hoursToLevel({ routes, combatPlan: { styles: { Ranged: { perSkill: { Ranged: { fight: { xpHr: { Ranged: 500 } } } } } } }, xpOf: () => 1000, XP });
+  assert.equal(h("Fletching", 9), 0); assert.equal(h("Fletching", 12), 2); assert.equal(h("Fletching", 16), 6); assert.equal(h("Ranged", 20), 2); assert.equal(h("Cooking", 20), null);
+});
+
 test("since you started: a pet found meanwhile is pointed out, also in a session saved before pets were kept", () => {
   const { track, gained } = require(path.join(ROOT, "session")), P = "MelvorBase:";
   const none = { _raw: "000000" };

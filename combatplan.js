@@ -1863,6 +1863,8 @@ function combatPlan(O, c, BON, opts = {}) {
   for (const [s, l] of Object.entries(parts.prayer.marks || {})) l.forEach((x, i) => { if (x !== undefined) styles[s].route.steps[i].prayer = x; });
   slayer = parts.slayer.v; prayer = parts.prayer.v; if (prayer?.afterFights) prayer.today = parts.prayerToday.v; const guild = parts.guild.v; guildXp(guild, prayer, slayer);
   mark("slayer+prayer+guild");
+  let nodes = {}; try { nodes = nodeGains(ctx, styles); } catch (e) { nodes = {}; }
+  mark("nodes");
   for (const st of Object.values(styles)) { if (st.now) delete st.now.setup; for (const p of Object.values(st.perSkill || {})) if (p) delete p._setup; for (const q of st.route?.steps || []) { delete q._setup; delete q._L; delete q._T; } } // internal
   return {
     levels: Object.fromEntries([...COMBAT, "Prayer", "Slayer"].map((k) => [k, L[k] || 1])),
@@ -1870,9 +1872,49 @@ function combatPlan(O, c, BON, opts = {}) {
     food: ctx.St.food ? { id: ctx.St.food.item, name: ctx.St.food.name, heal: ctx.St.food.baseHealing, qty: ctx.St.food.inBank } : null,
     equipped: setupOut(ctx, { items: ctx.equipped }),
     current, styles, slayer, prayer, gpTable, guild, enemyInfo: enemyInfo(ctx, { current, styles, slayer, prayer }),
-    rules: { safeHit: ctx.eatShare, foodBars: FOOD_BARS }, craftMarks: craftMarks(ctx),
+    rules: { safeHit: ctx.eatShare, foodBars: FOOD_BARS }, craftMarks: craftMarks(ctx), nodeGains: nodes,
     computeMs: Date.now() - t0, perf: (mark("enemyInfo+out"), perf), simStats: { n: ctx.simN || 0, ms: ctx.simMs || 0 },
   };
+}
+
+// what each star node you don't have would add to the XP/hr of every combat skill: the fights your route has to 99, fought
+// again with the node and averaged by their hours (today's fight alone misleads: +4 Magic levels are +16% at Magic 1 and
+// 2% at 20). { now: { nodeId: { skill: gain } }, "Magic 20": … }: the same from the level a node asks for. Only the ones
+// that help. A node whose effect is a special (MeleeChaining, Safety...) is left out: fights don't play nodes' specials.
+function nodeGains(ctx, styles) {
+  const out = { now: {} }, seen = new Map(), cur = { baseB: ctx.baseB }; for (const k of RANK_CACHES) cur[k] = ctx[k];
+  const marks = {}; // the levels nodes ask for, above yours
+  for (const n of ctx.O.AstrologyNode || []) for (const r of n.UnlockRequirements || []) if (short(r.Type) === "Level") { const s = short(r.Data?.Component?.Entity); if (r.Data.Level > (ctx.lv[s] || 1)) (marks[s] = marks[s] || new Set()).add(r.Data.Level); }
+  const fights = {}, areas = areaList(ctx), xpB = (skill) => 1 + (CM.xpModsFromBonuses(ctx.baseB)[skill]?.pct || 0);
+  const rate = (f, skill) => score(evalFight(ctx, f.L, f.setup, f.e, f.area, true), skill);
+  for (const st of Object.values(styles)) for (const [skill, p] of Object.entries(st.perSkill || {})) {
+    const add = (L, setup, e, area, h, to) => { const x = { L, setup, e: ctx.enemy.get(e), area: areas.find((q) => q.id === area) || 0, h, to }; x.v = x.e ? rate(x, skill) : 0; if (x.v > 0) (fights[skill] = fights[skill] || []).push(x); };
+    for (const q of st.route?.steps || []) if (q.skill === skill && q.hours > 0 && q._setup && q._L) add(q._L, q._setup, q.enemy, q.area, q.hours, q.to);
+    if (!fights[skill] && p?._setup) add(ctx.lv, p._setup, p.enemy, p.area, 1, 99);
+    if (fights[skill]) for (const l of marks[skill] || []) out[skill + " " + l] = {};
+  }
+  const soft = ["Prayer", "Slayer"].map((s) => [s, xpB(s)]);
+  try {
+    for (const n of ctx.O.AstrologyNode || []) {
+      if (ctx.baseBON.nodes?.has(n.Id)) continue;
+      const key = JSON.stringify(n.Bonuses);
+      if (!seen.has(key)) {
+        const g = {}, put = (at, s, x) => { if (x > 1e-4) (g[at] = g[at] || {})[s] = x; }; seen.set(key, g);
+        ctx.baseB = CM.collectCombatBonuses(ctx.O, { ...ctx.baseBON, ranks: ctx.baseRanks, nodes: new Set([...(ctx.baseBON.nodes || []), n.Id]) }, { belt: ctx.belt });
+        if (ctx.baseB.length + ctx.baseB.skipped.length > cur.baseB.length + cur.baseB.skipped.length) {
+          for (const k of RANK_CACHES) ctx[k] = new Map();
+          for (const [s, list] of Object.entries(fights)) {
+            const r = list.map((f) => ({ to: f.to, h: f.h, h2: f.h * f.v / rate(f, s) }));
+            const from = (l) => { let h = 0, h2 = 0; for (const x of r) if (x.to > l) { h += x.h; h2 += x.h2; } return h2 > 0 ? h / h2 - 1 : 0; };
+            put("now", s, from(0)); for (const l of marks[s] || []) put(s + " " + l, s, from(l));
+          }
+          for (const [s, b] of soft) put("now", s, xpB(s) / b - 1);
+        }
+      }
+      for (const [at, x] of Object.entries(seen.get(key))) (out[at] = out[at] || {})[n.Id] = x;
+    }
+  } finally { ctx.baseB = cur.baseB; for (const k of RANK_CACHES) ctx[k] = cur[k]; }
+  return out;
 }
 
 // fight rates for the Mastery Guild page: every enemy you can reach x each style you own gear for x each stance that weapon has,

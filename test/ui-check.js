@@ -76,13 +76,25 @@ const toggles = `(async () => {
     await click('.tg[data-set="alerts.on"]');
     said.length = 0; say("rank", "y"); if (said.length) bad.push("alerts off, but one showed");
   } finally { toast = real; }
+  // "Train Fletching to 20" opens a window with the steps to that level only, taking the hours the row says
+  await show("#/upgrades");
+  const trains = (S.upgrades.nodes || []).flatMap((n) => n.train); if (trains.length && !document.querySelector(".lvb")) bad.push("no button opens the steps to a level");
+  for (const t of trains) {
+    lvOpen(t.skill, t.to); const d = document.getElementById("lvd"), right = d.getBoundingClientRect().right, h = lvSteps(t.skill, t.to).reduce((a, x) => a + (x.hours || 0), 0);
+    if (!d.open || !d.querySelector(".ck")) bad.push("the window for " + (t.skill) + " " + (t.to) + " has no steps");
+    if ([...d.querySelectorAll("*")].some((e) => e.getBoundingClientRect().right > right + 1)) bad.push("the window for " + (t.skill) + " " + (t.to) + " is cut off");
+    if (Math.abs(h - t.hours) > 0.05 + 0.05 * t.hours) bad.push("the window for " + (t.skill) + " " + (t.to) + " says " + (h.toFixed(2)) + " h, its row " + (t.hours.toFixed(2)) + " h");
+    d.close();
+  }
+  // the Plan unlocks star nodes at a level you have by then, never below where the step starts
+  for (const it of buildChecklist()?.blocks.flatMap((b) => b.items) || []) for (const x of it.stars || []) { const l = +x.at.split(" ").pop(), from = it.startLv || it.fromLv; if (from >= l || l >= it.to) bad.push((it.title) + " (" + (from) + " to " + (it.to) + ") unlocks a node at " + (x.at)); }
   // a new version can be had from Settings too, also after Later on the card (it once said "restart to update" with no button)
   const up0 = S.app.update, seen0 = store.get("updSeen", null);
   try {
-    store.set("updSeen", "ready9.9.9"); S.app.update = { state: "ready", version: "9.9.9" }; await show("#/settings");
+    store.set("updSeen", "ready9.9.9"); S.app.update = { state: "ready", version: "9.9.9" }; await show("#/settings"); S.app.update = { state: "ready", version: "9.9.9" }; render(); // the page's own refresh may have put the real one back meanwhile
     const b = document.querySelector('#view .srow button[onclick*="installUpdate"]');
     if (!b || !b.offsetWidth) bad.push("an update is ready, but Settings has no Restart now button");
-    S.app.update = { state: "available", version: "9.9.9", url: "https://github.com/x" }; await show("#/settings");
+    S.app.update = { state: "available", version: "9.9.9", url: "https://github.com/x" }; render();
     if (!document.querySelector('#view .srow a[href="https://github.com/x"]')) bad.push("an update is out, but Settings has no Download link");
   } finally { S.app.update = up0; store.set("updSeen", seen0); await show("#/settings"); }
   // what was changed is back to how it started

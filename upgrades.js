@@ -2,6 +2,7 @@
 // you'd have to farm for it, and how much faster it makes that skill.
 const { short, price, miningStats } = require("./models");
 const M = require("./mechanics");
+const { nodePlans, starMap } = require("./starnodes");
 
 const GP = "MelvorBase:GoldPieces";
 const asInt = (v) => {
@@ -67,7 +68,7 @@ function goldRate(board) {
   return best(list.filter((g) => !g.combat && (g.supplyHr == null || g.supplyHr >= 8))) ?? best(list.filter((g) => g.combat));
 }
 
-function upgradePlan({ O, components, BON, models, extras, levelOf, gpBoard, bestGpHr: rate }) {
+function upgradePlan({ O, components, BON, models, extras, levelOf, gpBoard, bestGpHr: rate, fights = null, hoursTo = () => null }) {
   const bank = require("./skills2").bankItems(components);
   const W = wallet(components);
   const gold = W[GP] || 0;
@@ -547,14 +548,17 @@ function upgradePlan({ O, components, BON, models, extras, levelOf, gpBoard, bes
   // ranking: XP gain per hour it takes to afford (gold at your best overnight rate + farming the materials)
   const score = (u) => (u.hours == null || !isFinite(u.hours) ? 0 : (u.xpGain + 0.25 * u.gpGain) / (u.hours + 0.25));
   for (const u of out) u.score = u.valued ? score(u) : 0;
+  // star nodes you can work towards: the same score, with the time to the levels and the knowledge they ask for
+  let nodes = [], stars = [];
+  try { const env = { O, components, BON, lvl, value, fights, hoursTo, study: (K) => bySkill.Astrology?.rows.find((r) => r.id === K.Id) }; nodes = nodePlans(env); stars = starMap(env); } catch (e) { astroPicks.push({ error: String(e && e.stack || e) }); }
   const ranked = out.filter((u) => u.valued && u.hours != null && isFinite(u.hours)).sort((a, b) => b.score - a.score);
   const skills = {};
   for (const u of out) (skills[u.skill] = skills[u.skill] || []).push(u);
   for (const k of Object.keys(skills)) skills[k].sort((a, b) => (b.score - a.score) || ((a.hours ?? 1e9) - (b.hours ?? 1e9)));
   return {
     gold, wallet: Object.fromEntries(Object.entries(W).map(([k, v]) => [curName(k), v])), bestGpHr,
-    best: ranked.slice(0, 12), equipFree, equipLocked, bySkill: skills, gearSets, astroPicks, brew, brewSkipped: brew.skipped,
-    note: "Gain is how much faster your best action in that skill gets. Time to afford is the gold you're short of at your best overnight GP/hr, plus gathering any missing materials.",
+    best: [...ranked.slice(0, 12), ...nodes].sort((a, b) => b.score - a.score), equipFree, equipLocked, bySkill: skills, gearSets, astroPicks, nodes, stars, brew, brewSkipped: brew.skipped,
+    note: "Gain is how much faster your best action in that skill gets. Time to afford is the gold you're short of at your best overnight GP/hr, plus gathering any missing materials. For star nodes it's the time to the levels and the knowledge they need.",
   };
 }
 

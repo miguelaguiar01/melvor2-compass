@@ -204,6 +204,15 @@ const planPage = `(async () => {
       }
       if (pair.length && !tried) bad.push("every pair of steps that need the same thing was already covered: nothing tested");
     } finally { S.bank = bank; S.gains = gains; mine.set("heldFor", kept); }
+    // a rare event: waiting where you train it asks you to start it, running it shows what's left, elsewhere it waits its turn
+    const keep = S.rareEvents, ev = (skill, on) => ({ skill, id: skill + "Aurora", name: skill + " Aurora", icon: null, on, left: on ? 160 : 180, total: 180, gain: 0.0571 }); S.combatLive = live;
+    try {
+      for (const [skill, action, list, want] of [["Woodcutting", "Oak Tree", [ev("Woodcutting", false)], "Start your Woodcutting Aurora"], ["Woodcutting", "Oak Tree", [ev("Woodcutting", true)], "Woodcutting Aurora is on"], ["Combat", "Golbin", [ev("Combat", false)], "Start your Combat Aurora"], ["Woodcutting", "Oak Tree", [ev("Mining", false)], ""]]) {
+        S.activity = { ...real, skill, action }; S.rareEvents = list; ui.pick = null; render();
+        const r = [...document.querySelectorAll("#view .rev .t")].map((x) => x.textContent); if (want ? !r.includes(want) : r.some((x) => /Start your/.test(x))) bad.push(skill + " with " + list[0].name + (list[0].on ? " on" : " waiting") + ": the Plan says '" + r.join(", ") + "'");
+        const over = [...document.querySelectorAll("#view .rev, #view .rev *")].filter((e) => e.getBoundingClientRect().right > W + 1).length; if (over) bad.push("rare event: " + over + " things run off the side at " + W + "px");
+      }
+    } finally { S.rareEvents = keep; }
   } finally { S.activity = real; S.combatLive = live; render(); }
   return bad;
 })()`;

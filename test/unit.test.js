@@ -808,7 +808,7 @@ test("settings: defaults, a damaged or missing file, and saving", () => {
 test("settings: every toggle flips, and bad values fall back", () => {
   const SET = require(path.join(ROOT, "settings")), D = SET.DEFAULTS;
   // each on/off switch on the page
-  const toggles = { look: ["shortLists", "shortNumbers"], plan: ["shop", "combat", "careful"], alerts: ["on", "level", "rank", "step", "mats", "idle", "quiet"], app: ["startWithWindows", "keepRunning", "lessCpu", "autoUpdate"] };
+  const toggles = { look: ["shortLists", "shortNumbers"], plan: ["shop", "combat", "careful"], alerts: ["on", "level", "rank", "step", "mats", "event", "idle", "quiet"], app: ["startWithWindows", "keepRunning", "lessCpu", "autoUpdate"] };
   for (const [g, keys] of Object.entries(toggles)) for (const k of keys) {
     const flipped = SET.merge(D, { [g]: { [k]: !D[g][k] } });
     assert.equal(flipped[g][k], !D[g][k], `${g}.${k} flips`);
@@ -1350,4 +1350,36 @@ test("Live counts from when a new save is seen, so a PC clock that drifted doesn
   assert.equal(saveSeen(s, { ...a, m: 1010e3 }, 1050e3), s, "the same save stays as it was");
   assert.equal(saveSeen(s, { p: "x/save_b.sav", m: 900e3 }, 1060e3).at, 900e3, "another character's save: its own stamp");
   assert.equal(saveSeen(null, { ...a, m: 2000e3 }, now).at, now, "never in the future");
+});
+
+// a skill's RareEvents record as the game writes it (RareEventsComponent.WriteTo): its timer, then the event you have
+const eventRaw = (id, on, left) => { const h = Buffer.alloc(13); h.writeInt32LE(2, 1); h.writeInt32LE(3600, 5); if (!id) return Buffer.concat([h, Buffer.from([0])]).toString("hex");
+  const n = Buffer.from("MelvorBase:" + id), t = Buffer.alloc(9); t.writeInt32LE(5, 0); t[4] = on ? 1 : 0; t.writeInt32LE(left, 5); return Buffer.concat([h, Buffer.from([1, n.length]), n, t]).toString("hex"); };
+
+test("rare events: read from the save, and each one speeds up its own skill only", async () => {
+  const M = require(path.join(ROOT, "mechanics")), { allModels } = require(path.join(ROOT, "models")), { extraModels } = require(path.join(ROOT, "skills2"));
+  const set = (c, sk, raw) => { c["MelvorBase:" + sk].RareEvents = { _raw: raw }; };
+  const { O, game, c } = await ctxOf((c) => { for (const x of Object.values(c)) if (x?.RareEvents) delete x.RareEvents; set(c, "Woodcutting", eventRaw("WoodcuttingAurora", true, 160)); set(c, "Astrology", eventRaw("AstrologyAurora", false, 180));
+    set(c, "Mining", eventRaw()); set(c, "Fishing", eventRaw("FishingAurora", true, 0)); set(c, "Cooking", eventRaw("NoSuchEvent", true, 50)); set(c, "Smithing", eventRaw("SmithingAurora", true, 99).slice(0, -8)); });
+  // none, used up, unknown or cut short: no event, and never an error
+  assert.deepEqual(M.rareEvents(O, c).map((e) => [e.skill, e.id, e.on, e.left, e.total]).sort(), [["Astrology", "AstrologyAurora", false, 180, 180], ["Woodcutting", "WoodcuttingAurora", true, 160, 180]]);
+  const A = M.astrologyState(O, c), rows = (events) => { const B = M.bonusEngine(O, c, A, { bait: true, events }); return Object.fromEntries([...allModels(game, c, M.skillLevel, B), ...extraModels(game, c, M.skillLevel, B)].map((m) => [m.skill, (m.rows || []).filter((r) => r.xpPerHr > 0)])); };
+  const plain = rows([]), evs = O.RareBonusesEvent.filter((e) => e.Id !== "CombatAurora"); assert.ok(evs.length >= 15);
+  for (const ev of evs) {
+    const skill = ev.Id.replace("Aurora", ""), w = rows([{ id: ev.Id, ev }]); assert.ok(plain[skill]?.length, skill + " has actions");
+    for (const sk of Object.keys(plain)) plain[sk].forEach((r) => { const x = w[sk].find((y) => y.id === r.id && y.name === r.name), g = x.xpPerHr / r.xpPerHr - 1; if (sk === skill) assert.ok(g > 0.03 && g < 0.08, `${ev.Id}: ${r.name} ${(g * 100).toFixed(2)}%`); else assert.ok(Math.abs(g) < 1e-9, `${ev.Id} changed ${sk}`); });
+  }
+  // a plan never counts on one, running or not
+  const plan = M.bonusEngine(O, c, A, {}); assert.ok(!plan.sources("Experience", "PercentXPGained", { skill: "Woodcutting" }).some((s) => s.kind === "event"));
+});
+
+test("rare events: a Combat Aurora counts in the fight you're in, never in the routes", { timeout: 60000 }, async () => {
+  const CP = require(path.join(ROOT, "combatplan")), { combatBON } = require(path.join(ROOT, "planenv")), none = { steps: [], guild: { why: [] }, totalHours: 0 };
+  const run = async (raw) => { const { game, c } = await ctxOf((c) => { const B = c["MelvorBase:Combat"], id = (s) => Buffer.concat([Buffer.from([1, s.length]), Buffer.from(s)]); B.RareEvents = { _raw: raw };
+    const ar = require(path.join(ROOT, "gamedata")).loadGameData().Objects.CombatArea.find((a) => a.Enemies?.includes("MelvorBase:Golbin")); B.Areas = { _raw: Buffer.concat([Buffer.alloc(8), id("MelvorBase:" + ar.Id), id("MelvorBase:Golbin"), Buffer.from([0])]).toString("hex") }; }); return CP.combatPlan(game.Objects, c, combatBON(game, { components: c, guildRanks: [], guildEarned: {} }), { styleRoutes: () => ({ Melee: none, Ranged: none, Magic: none }) }); };
+  const a = await run(eventRaw()), w = await run(eventRaw("CombatAurora", false, 180)), on = await run(eventRaw("CombatAurora", true, 30)), kills = (p) => p.current?.fight?.killsHr;
+  assert.ok(kills(a) > 0, "the fixture is in a fight: " + JSON.stringify(a.current)?.slice(0, 200)); assert.equal(a.current.event, undefined);
+  assert.equal(kills(w), kills(a)); assert.equal(w.current.event.on, false); assert.ok(w.current.event.gain > 0.005 && w.current.event.gain < 0.05, "3% faster attacks: " + w.current.event.gain);
+  assert.ok(kills(on) > kills(a)); assert.ok(Math.abs(on.current.event.gain - w.current.event.gain) < 1e-9);
+  const best = (p) => JSON.stringify(Object.values(p.styles).map((s) => s.now?.fight?.killsHr ?? s.now?.killsHr ?? null)); assert.equal(best(on), best(a));
 });

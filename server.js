@@ -413,7 +413,7 @@ function combatPlanKey(c, BON) {
   const set = (x) => [...(x || [])].sort().join(",");
   // finished combat guild tasks: the route must drop them (and re-plan) as soon as one completes
   const gdone = ["Attack", "Strength", "Defence", "Hitpoints", "Ranged", "Magic", "Prayer", "Slayer"].map((k) => { try { const r = c["MelvorBase:" + k]?.MasteryGuild?._raw; return r ? Object.entries(decodeGuild(r)).filter(([id, x]) => liveDone(game.Objects, id, x)).length : 0; } catch { return 0; } }).join("."); // equip tasks count too, so finishing one re-plans combat
-  return [lv, gdone, Object.values(cb.Equipment || {}).map(raw).join(""), ids(cb.Areas), stances(cb.Player), ids(cb.Prayer), ids(cb.MagicSpells), gearCount, set(BON.ownedShop), set(BON.nodes), String(cb.Food?._raw || "").slice(0, 2 + 2 * (1 + parseInt(String(cb.Food?._raw || "").slice(2, 4) || "0", 16))), Math.floor(Date.now() / 1800e3)].join("|"); // the food you have selected: what it heals and gives
+  return [lv, gdone, Object.values(cb.Equipment || {}).map(raw).join(""), ids(cb.Areas), stances(cb.Player), ids(cb.Prayer), ids(cb.MagicSpells), gearCount, set(BON.ownedShop), set(BON.nodes), String(cb.Food?._raw || "").slice(0, 2 + 2 * (1 + parseInt(String(cb.Food?._raw || "").slice(2, 4) || "0", 16))), M.rareEvents(game.Objects, c).filter((e) => e.skill === "Combat").map((e) => e.id + e.on).join(), Math.floor(Date.now() / 1800e3)].join("|"); // the food you have selected: what it heals and gives
 }
 function decorateCombatPlan(r) {
   const icons = {}, eicons = {}, names = {};
@@ -635,6 +635,29 @@ function matchRow(act, models, extras, combat, prayers) {
   if (c) return { name: c.name, xpPerHr: act.skill === "Hitpoints" ? c.hpXpPerHr : c.xpPerHr, combat: true, rough: true };
   return null;
 }
+// Rare events (mechanics.js rareEvents): the ones you have, started or waiting, with what each adds to the XP/hr of what you do
+// (or of that skill's best action). `rows` = the same rankings with them counted: the live rate of a skill whose event is running
+// reads those. Guild hours, rankings and the Plan stay at your steady rates: 3 hours of +6% must not move a plan of years.
+let evMemo = null;
+function eventsNow(c, models, extras, act) {
+  const list = M.rareEvents(game.Objects, c); if (!list.length) { evMemo = null; return { list: [], on: null }; }
+  const on = list.find((e) => e.on && e.skill === act?.skill && e.skill !== "Combat") || null;
+  const key = JSON.stringify([list.map((e) => [e.id, e.on]), act?.skill, act?.action, act?.path, [...models, ...extras].map((m) => m.level)]);
+  // nothing running where you train: what they would add hardly moves, so it's worked out once a minute
+  if (on || evMemo?.key !== key || Date.now() - evMemo.at > 60e3) {
+    const B = M.bonusEngine(game.Objects, c, M.astrologyState(game.Objects, c), { guildRanks: lastGuildRanks || new Set(), bait: true, events: list });
+    const m2 = allModels(game, c, levelOf, B), x2 = extraModels(game, c, levelOf, B), gain = {};
+    for (const e of list) {
+      const rows = [...models, ...extras].find((m) => m.skill === e.skill)?.rows || [], name = e.skill === act?.skill ? matchRow(act, models, extras, null)?.name : null;
+      const r = rows.find((x) => x.name === name) || rows.filter((x) => x.unlocked && !x.risk && x.xpPerHr > 0).sort((a, b) => b.xpPerHr - a.xpPerHr)[0];
+      const w = r && [...m2, ...x2].find((m) => m.skill === e.skill)?.rows?.find((x) => x.id === r.id && x.name === r.name);
+      gain[e.id] = w && r.xpPerHr > 0 ? w.xpPerHr / r.xpPerHr - 1 : null;
+    }
+    evMemo = { key, at: Date.now(), gain, rows: on ? [m2, x2] : null };
+  }
+  const cur = combatPlanS?.current?.event;
+  return { on, rows: evMemo.rows, list: list.map((e) => ({ skill: e.skill, id: e.id, name: e.ev.DisplayName?.Singular || e.id, icon: toUrl(e.ev.Icon), on: e.on, left: e.left, total: e.total, gain: e.skill === "Combat" ? (cur?.id === e.id ? cur.gain : null) : evMemo.gain[e.id] })) };
+}
 let goldWatch = null; // session.js watch(): what the maths expected of the current activity so far, in gold and items
 function updateCheck(act, row, now, comps) {
   goldWatch = row?.gold ? watch(goldWatch, { ses: session, comps, now, rate: row.gold }) : null;
@@ -830,8 +853,9 @@ async function refresh() {
   for (const k of skills) k.icon = skillIcon(k.name);
   let gp = [], goldHr = null;
   try { const all = gpBoard(models, extras, combat, BON); gp = gpTop(all); goldHr = goldRate(all); gpArgs = [models, extras, combat, BON]; } catch (e) { noteErr("gp list", e); }
-  let check = null;
-  try { check = updateCheck(parsed.header, matchRow(activity, models, extras, combat, cst?.prayers?.active), now, c); } catch (e) { noteErr("rate check", e); }
+  let check = null, ev = { list: [], on: null };
+  try { ev = eventsNow(c, models, extras, activity); } catch (e) { noteErr("rare events", e); }
+  try { check = updateCheck(parsed.header, matchRow(activity, ev.on ? ev.rows[0] : models, ev.on ? ev.rows[1] : extras, combat, cst?.prayers?.active), now, c); } catch (e) { noteErr("rate check", e); }
   // (after the rate check, so the line carries what the maths said: p)
   if (now - lastHistoryWrite >= 60e3) { lastHistoryWrite = now; try { fs.appendFileSync(HISTORY, JSON.stringify(snapshots[snapshots.length - 1]) + "\n"); } catch {} } // a locked or full disk must not stop the page updating
   if (!newRanks) try { kickAgility(c); } catch (e) { agility = keepOk(agility, e); }
@@ -878,7 +902,7 @@ async function refresh() {
   state = {
     history: hist,
     status: "ok", char: charId, updatedAt: now, saveWrittenAt: save.m, saveSeenAt: seen.at, perf: (mark("ranch+rest"), { ...perf, total: Date.now() - pt0 }),
-    activity, gains,
+    activity, gains, rareEvents: ev.list,
     playtimeMs: cs["MelvorBase:TotalPlaytime"], trainingMs: cs["MelvorBase:TotalTrainingTime"], idleMs: cs["MelvorBase:TotalNothingTime"],
     skills, xpTable: XP_TABLE,
     models, extras, combat, guild, quests, gpBoard: gp, agility, upgrades, farm, ranch, routes, master, combatPlan: combatPlanS, combatLive,

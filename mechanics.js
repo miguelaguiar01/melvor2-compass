@@ -136,9 +136,24 @@ const SKILL_XP = [0, 0];
 { let p = 0; for (let l = 1; l < 120; l++) { p += Math.floor(l + 300 * Math.pow(2, l / 7)); SKILL_XP[l + 1] = Math.floor(p / 4); } }
 const skillLevel = (xp) => { let l = 1; while (l < 120 && SKILL_XP[l + 1] <= xp) l++; return l; };
 
+// Rare events (RareEventsComponent.WriteTo): each skill's record is its one-minute timer (bool, int32 state, int32 ticks, int32
+// ticks left), bool has an event, its id, then in a region (int32 size) bool IsActivated and int32 charges left, one per
+// minute trained. Only one at a time: while you have one, started or not, no new one comes (RareBonusesEvent.CanOccur).
+function rareEvents(O, components) {
+  const out = [];
+  for (const [cid, c] of Object.entries(components)) {
+    const b = Buffer.from(c?.RareEvents?._raw || "", "hex"); if (b.length < 15 || b[13] !== 1) continue;
+    const n = b[14], at = 15 + n + 4; if (n > 127 || b.length < at + 5) continue;
+    const id = short(b.toString("latin1", 15, 15 + n)), ev = (O.RareBonusesEvent || []).find((x) => x.Id === id), left = b.readInt32LE(at + 1);
+    if (ev && left > 0) out.push({ skill: short(cid), id, on: b[at] === 1, left, total: ev.Charges, ev });
+  }
+  return out;
+}
+
 // Every bonus you have right now, read from the save each time: shop purchases, equipped gear (combat + every
 // skill's toolbelt, potions included), equipment set bonuses, unlocked astrology nodes, pets you've found and
 // Mastery Guild rank rewards. opts.guildRanks = Set of rank ids you've reached (from the guild model).
+// opts.events = rare events to count (rareEvents): only for the rate you see now, a plan never counts on one.
 function bonusEngine(O, components, astro, opts = {}) {
   const shopRaw = Buffer.from(components["MelvorBase:Shop"]?.Shop?._raw || "", "hex");
   const ownedShop = new Set();
@@ -197,6 +212,7 @@ function bonusEngine(O, components, astro, opts = {}) {
       for (const b of collectBonuses(f.BonusesWhenGrown)) SOURCES.push({ kind: "flower", id: f.Id, name: f.DisplayName + " in bloom", b: share === 1 ? b : { ...b, value: b.value * share }, active: share > 0, obj: f });
     }
   } catch {}
+  for (const e of opts.events || []) add("event", e.ev, e.ev.DisplayName?.Singular || e.id, e.ev.Bonuses, true);
   for (const p of O.Pet || []) add("pet", p, "pet " + p.DisplayName, p.Bonuses, pets.has(p.Id));
   for (const g of O.MasteryGuildBonus || []) {
     const rq = (g.Requirements || []).find((r) => short(r.Type) === "MasteryGuildRank");
@@ -270,4 +286,4 @@ function bonusEngine(O, components, astro, opts = {}) {
   };
 }
 
-module.exports = { petFound, statReq, techniqueXp, journalXp, levelFrom, astrologyState, journal, bonusEngine, reqStatus, collectBonuses, skillLevel };
+module.exports = { rareEvents, petFound, statReq, techniqueXp, journalXp, levelFrom, astrologyState, journal, bonusEngine, reqStatus, collectBonuses, skillLevel };

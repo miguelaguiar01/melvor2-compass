@@ -744,6 +744,10 @@
   .gain.gold { padding-left: 9px; }
   .gain.pet { border-color: var(--k, var(--bar-xp)); background: color-mix(in srgb, var(--k, var(--bar-xp)) 16%, transparent); font-weight: 600; }
   .nc-gain details .gains { margin-top: 6px; }
+  .rev { display: flex; align-items: center; gap: 12px; padding: 10px 14px; border-radius: var(--r-md); background: var(--bg-inset); font-size: 13px; }
+  .rev .grow { flex: 1; min-width: 0; } .tabs2-ev { margin: 16px 0; }
+  .rev .t { font-weight: 600; } .rev .d { color: var(--text-muted); } .rev .bar { margin-top: 6px; }
+  .rev.go { background: color-mix(in srgb, var(--k, var(--bar-xp)) 16%, transparent); box-shadow: inset 0 0 0 1px var(--k, var(--bar-xp)); }
   .nc-h4 { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--text-muted); }
   .bar.guild > i { background: var(--bar-guild); }
   .bar.done > i { background: var(--bar-done); }
@@ -1439,7 +1443,7 @@ const ICON = {"bell":"<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentC
 // the same defaults as settings.js, until the app answers; the last copy is kept here so the theme and the first page
 // are right before the first read
 const SET_DEF = { char: null, look: { theme: "system", textSize: "normal", openOn: "plan", shortLists: true, shortNumbers: true }, time: { playHours: 4, awayHours: 8 },
-  plan: { shop: true, keepGold: 0, combat: true, skipStyles: [], careful: true }, alerts: { on: false, level: true, rank: true, step: true, mats: true, idle: true, quiet: false, quietFrom: "23:00", quietTo: "08:00" },
+  plan: { shop: true, keepGold: 0, combat: true, skipStyles: [], careful: true }, alerts: { on: false, level: true, rank: true, step: true, mats: true, event: true, idle: true, quiet: false, quietFrom: "23:00", quietTo: "08:00" },
   app: { startWithWindows: false, keepRunning: false, lessCpu: false } };
 const STYLES = ["Melee", "Ranged", "Magic", "Slayer", "Prayer"];
 let CFG = (() => { const c = store.get("melvorSettings", null); return c && c.look && c.plan && c.alerts ? c : JSON.parse(JSON.stringify(SET_DEF)); })();
@@ -1690,7 +1694,7 @@ function srIndex() {
 const SR_SETS = [["Theme", "look.theme", "dark light"], ["Text size", "look.textSize", "large"], ["Open on", "look.openOn", "start page"], ["Short lists", "look.shortLists", "show more"], ["Short numbers", "look.shortNumbers", "k m"],
   ["Hours I play a day", "time.playHours", "finish date"], ["Hours away", "time.awayHours", "overnight"], ["Buy materials when it's quicker", "plan.shop", "shop"], ["Keep at least", "plan.keepGold", "gold GP"],
   ["Put combat in the plan", "plan.combat", ""], ["Combat styles to plan", "plan.skipStyles", "melee ranged magic slayer prayer"], ["Risky tasks wait until 99", "plan.careful", "danger"],
-  ["Pop-ups", "alerts.on", "alerts notifications"], ["Level-ups and 99s", "alerts.level", "alerts"], ["New guild rank", "alerts.rank", "alerts"], ["Next route step", "alerts.step", "alerts"], ["Materials running out", "alerts.mats", "alerts"], ["Nothing is training", "alerts.idle", "alerts"], ["Quiet hours", "alerts.quiet", "alerts night"],
+  ["Pop-ups", "alerts.on", "alerts notifications"], ["Level-ups and 99s", "alerts.level", "alerts"], ["New guild rank", "alerts.rank", "alerts"], ["Next route step", "alerts.step", "alerts"], ["Materials running out", "alerts.mats", "alerts"], ["Rare events", "alerts.event", "alerts aurora"], ["Nothing is training", "alerts.idle", "alerts"], ["Quiet hours", "alerts.quiet", "alerts night"],
   ["Start with Windows", "app.startWithWindows", "app"], ["Keep running when closed", "app.keepRunning", "app tray"], ["Use less CPU", "app.lessCpu", "app threads"], ["Check for updates", "app.autoUpdate", "app update new version"]];
 function srFind(q) {
   const words = srNorm(q).split(/\s+/).filter(Boolean); if (!words.length) return [];
@@ -1857,6 +1861,7 @@ function ovParts() {
         </div>
       </div>
       ${verdict ? `<div style="padding:0 20px 20px;margin-top:-8px">${verdict}</div>` : ""}
+      ${evOf(act.skill) ? `<div style="padding:0 20px 14px">${eventHtml(act.skill)}</div>` : ""}
       ${S.check ? `<div style="padding:0 20px 14px;margin-top:-8px">${checkFold(S.check, "sk-check")}</div>` : ""}
     </div>`;
   } else {
@@ -2035,7 +2040,7 @@ function skHead(name) {
 }
 function skillTabs(name, on) {
   const hasRoute = skHasRoute(name), cmb = COMBAT_SK.includes(name), u = encodeURIComponent(name);
-  return `<a class="back" href="#/skills">‹ Skills</a>${skHead(name)}<div><div class="tabs2">${hasRoute ? `<a class="${on === "route" ? "on" : ""}" href="#/routes/${u}">Route to 99</a>` : cmb ? `<a href="#/combat">Route to 99 ›</a>` : ""}<a class="${on === "skill" ? "on" : ""}" href="#/skill/${u}">Best actions</a></div></div>`;
+  return `<a class="back" href="#/skills">‹ Skills</a>${skHead(name)}<div><div class="tabs2">${hasRoute ? `<a class="${on === "route" ? "on" : ""}" href="#/routes/${u}">Route to 99</a>` : cmb ? `<a href="#/combat">Route to 99 ›</a>` : ""}<a class="${on === "skill" ? "on" : ""}" href="#/skill/${u}">Best actions</a></div></div>${evOf(name) ? `<div class="tabs2-ev">${eventHtml(name)}</div>` : ""}`;
 }
 // ---------- one skill ----------
 function viewSkill(name) {
@@ -2319,7 +2324,8 @@ function viewCombat() {
   // your fight in full on its own style's tab; on the others one line that takes you there
   const C = P.current, mine = !C || C.error || C.style === tab;
   const now = focus ? "" : mine ? cpNow(P) : `<div class="card pad lrow" style="cursor:pointer" onclick="ui.cpTab=${esc(JSON.stringify(C.style))};store.set('melvorCpTab',ui.cpTab);render()">${img(cpEIc(C.enemy), "ic")}<span class="grow">Fighting <b>${esc(C.enemyName)}</b> with ${esc(C.style)}</span><span class="more">›</span></div>`;
-  return head + tabs + dn + (now && tab !== "Enemies" ? `<div class="sec" style="margin-top:12px">${now}</div>` : "") + body;
+  const ev = eventHtml("Combat");
+  return head + tabs + (ev ? `<div class="sec" style="margin-top:12px">${ev}</div>` : "") + dn + (now && tab !== "Enemies" ? `<div class="sec" style="margin-top:12px">${now}</div>` : "") + body;
 }
 
 // ---- Mastery Guild tasks for combat: which fight moves which task ----
@@ -3596,6 +3602,19 @@ function stepProgress(it) {
     return { frac: sf.frac, lab: `Level ${sf.fromLv} → ${it.to} · now ${L.lv}, ${Math.round(L.frac * 100)}% to ${L.lv + 1}`, val: `${Math.round(sf.frac * 100)}% done`, cls: "", lvFrac: L.frac, lvVal: `${Math.round(L.frac * 100)}% to ${L.lv + 1}` }; }
   return null;
 }
+// ---- rare events (an Aurora: a few hours of faster training): one at a time per skill, yours to start ----
+const evOf = (sk) => (S.rareEvents || []).find((e) => e.skill === (COMBAT_SK.includes(sk) || sk === "Melee" ? "Combat" : sk)) || null;
+const evGain = (e) => (e.gain > 0 ? `+${(e.gain * 100).toFixed(1).replace(/\.0$/, "")}% XP/hr` : "faster training");
+const evTime = (e) => dur(e.left * 60e3).replace(/h 00m$/, " h");
+const evShort = (e) => e.name.replace(e.skill + " ", "");
+function eventHtml(sk) {
+  const e = evOf(sk); if (!e) return "";
+  const a = S.activity?.skill, here = evOf(a) === e, left = evTime(e), by = e.skill === "Combat" ? "fight" : "train " + e.skill;
+  const [t, d] = e.on ? [`${e.name} is on`, `${evGain(e)} · ${left} left${here ? "" : `, it waits while you don't ${by}`}`]
+    : here ? [`${e.left < e.total ? "Turn" : "Start"} your ${e.name}${e.left < e.total ? " back on" : ""}`, `${evGain(e)} for ${left}. You can't find another while this one waits.`]
+    : [`Your ${e.name} is waiting`, `Start it when you ${by}: ${evGain(e)} for ${left}.`];
+  return `<div class="rev${here && !e.on ? " go" : ""}">${img(e.icon, "ic")}<div class="grow"><div class="t">${esc(t)}</div><div class="d">${esc(d)}</div>${e.on ? `<div class="bar thin"><i style="width:${pct(e.left / e.total)}"></i></div>` : ""}</div></div>`;
+}
 // what this activity has given you since you started it
 function gainsHtml() {
   const g = S.gains; if (!g || !S.activity || g.tag !== `${S.activity.skill}|${S.activity.action}`) return "";
@@ -3617,7 +3636,7 @@ function bigStep(CK, doing, next, pick) {
   // one quiet line for the rates; the numbers and the accuracy check open from it
   const xOff = R.c && R.c.minutes >= 5 && isOff(checkDiff(R.c), R.c), gOff = R.c && R.c.minutes >= 5 && gpOff(R.c);
   const rOff = xOff ? offWord(R.c) : gOff ? "Gold rate looks off" : "";
-  const ratesF = A ? `<details class="nc-rates" data-k="nc-rates"><summary><span>${R.live ? `<b>${cpt(R.live)}</b> XP/hr now` : "No live rate yet"}${R.pred ? ` · maths says ${cpt(R.pred)} at your level` : ""}</span>${rOff ? `<span class="tag warn">${rOff}</span>` : R.c?.minutes >= 5 ? `<span class="tag done">Matches the maths</span>` : ""}<span class="more">Details</span></summary>${rates}</details>` : "";
+  const ratesF = A ? `<details class="nc-rates" data-k="nc-rates"><summary><span>${R.live ? `<b>${cpt(R.live)}</b> XP/hr now` : "No live rate yet"}${R.pred ? ` · maths says ${cpt(R.pred)} ${evOf(S.activity.skill)?.on ? "with your " + esc(evShort(evOf(S.activity.skill))) : "at your level"}` : ""}</span>${rOff ? `<span class="tag warn">${rOff}</span>` : R.c?.minutes >= 5 ? `<span class="tag done">Matches the maths</span>` : ""}<span class="more">Details</span></summary>${rates}</details>` : "";
   // you started this skill before the plan gets to it: say where the plan has it, not the levels it expects by then
   const early = (it) => { const l = it === doing && it.match?.skill === it.skill ? skillOf(it.skill)?.level : null; return l != null && it.startLv > l ? `You're early, which is fine: the plan does this ${it.startLv >= 99 ? `once ${it.skill} is 99` : `at ${it.skill} ${it.startLv}`}, you're ${l}` : ""; };
   const tasks = (it) => { const all = [...(it.tasks || []), ...(it.along || [])]; return all.length > 1 || (all.length && it.needN > 0) ? `<div><h3>Guild tasks this step finishes</h3>${ggLines(all, { max: 4 })}</div>` : ""; };
@@ -3635,13 +3654,13 @@ function bigStep(CK, doing, next, pick) {
   };
   const mats = (it) => (it.mrows?.length ? ckMatsHtml(it.mrows) + mkFold(it.mchain) : it.first ? `<div class="sub">First: ${esc(it.first)}</div>` : "");
   const rest = (it) => (it.warn ? note("warn", esc(it.warn)) : "") + mats(it) + tasks(it) + ranks(it);
-  if (pick && pick !== (doing || next)) return `<section class="nowsec">${big(pick, "", false)}${rest(pick)}</section>`;
-  if (doing) return `<section class="nowsec">${big(doing, '<span class="dnow">Doing now</span>', true)}${CK.forMat ? note("info", `You're getting <b>${esc(CK.forMat)}</b> for this step.`) : ""}${riskNow() || (doing.warn ? note("warn", esc(doing.warn)) : "")}${mats(doing)}${gainsHtml()}${ratesF}${tasks(doing)}${ranks(doing)}</section>`;
+  if (pick && pick !== (doing || next)) return `<section class="nowsec">${big(pick, "", false)}${pick.done ? "" : eventHtml(pick.match?.skill || pick.skill)}${rest(pick)}</section>`;
+  if (doing) return `<section class="nowsec">${big(doing, '<span class="dnow">Doing now</span>', true)}${CK.forMat ? note("info", `You're getting <b>${esc(CK.forMat)}</b> for this step.`) : ""}${eventHtml(S.activity.skill)}${riskNow() || (doing.warn ? note("warn", esc(doing.warn)) : "")}${mats(doing)}${gainsHtml()}${ratesF}${tasks(doing)}${ranks(doing)}</section>`;
   // off the plan: one line about what you do, then the plan's own step stays the big one
   const near = CK.near ? note("warn", CK.near.match.path ? `Step ${CK.near.n} runs the <b>${esc(CK.near.match.path)}</b> path of this course: <b>${capT(CK.near.title)}</b>. Switch path and it counts.` : CK.near.match.prayers ? `Step ${CK.near.n} fights this enemy with <b>${esc(CK.near.match.prayerNames.join(" + "))}</b> on: <b>${capT(CK.near.title)}</b>. ${CK.near.match.prayers.every((p) => [...S.combatLive.prayers, ...(S.combatLive.prayersIdle || [])].includes(p)) ? "You're out of prayer points: bury bones" : `Turn ${CK.near.match.prayers.length > 1 ? "them" : "it"} on`} and it counts.` : `Step ${CK.near.n} fights this enemy, but in <b>${esc(pretty(CK.near.match.stance))}</b> stance: <b>${capT(CK.near.title)}</b>. Switch stance and it counts.`) : "";
-  const now = A ? `<div class="offnow"><div class="offnow-h">${img(A.icon, "ic")}<div class="grow"><div class="t">${esc(A.title)}</div><div class="d">${esc(A.sub || "You're doing this now")}</div></div>${warm ? `<span class="tag">Checking…</span>` : `<span class="tag warn">Not on the plan</span>`}</div>${warm ? note("info", "The combat plan is still loading. Your fight is matched to its step once it's ready.") : ""}${near}${riskNow()}${gainsHtml()}${ratesF}</div>`
+  const now = A ? `<div class="offnow"><div class="offnow-h">${img(A.icon, "ic")}<div class="grow"><div class="t">${esc(A.title)}</div><div class="d">${esc(A.sub || "You're doing this now")}</div></div>${warm ? `<span class="tag">Checking…</span>` : `<span class="tag warn">Not on the plan</span>`}</div>${warm ? note("info", "The combat plan is still loading. Your fight is matched to its step once it's ready.") : ""}${near}${riskNow()}${eventHtml(S.activity.skill)}${gainsHtml()}${ratesF}</div>`
     : note("warn", "Nothing is training right now.");
-  return `<section class="nowsec">${now}${next ? big(next, '<span class="ribbon">Do this now</span>', false) + rest(next) : ""}</section>`;
+  return `<section class="nowsec">${now}${next ? big(next, '<span class="ribbon">Do this now</span>', false) + (evOf(next.match?.skill || next.skill) === evOf(S.activity?.skill) ? "" : eventHtml(next.match?.skill || next.skill)) + rest(next) : ""}</section>`;
 }
 // ---------- the Plan page: the whole plan as a thin strip, the list of steps and the details of the one you pick ----------
 const playedH = () => (S.trainingMs || 0) / 36e5;
@@ -4027,7 +4046,7 @@ function viewSettings() {
   const A = C.alerts, off = !A.on;
   const alerts = card("Alerts", "", [
     row("Pop-ups", "Also a Windows notification when the game is in front", tg("alerts.on", A.on, "Pop-ups")),
-    ...[["level", "Level-ups and 99s"], ["rank", "New guild rank"], ["step", "Next route step"], ["mats", "Materials running out"], ["idle", "Nothing is training"]].map(([k, t]) => row(t, "", tg("alerts." + k, A[k], t, off), { sub: true, dim: off })),
+    ...[["level", "Level-ups and 99s"], ["rank", "New guild rank"], ["step", "Next route step"], ["mats", "Materials running out"], ["event", "Rare events"], ["idle", "Nothing is training"]].map(([k, t]) => row(t, "", tg("alerts." + k, A[k], t, off), { sub: true, dim: off })),
     row("Quiet hours", "No pop-ups between these times", `<div class="qh"><input type="time" value="${esc(A.quietFrom)}" aria-label="Quiet from" data-set="alerts.quietFrom" onchange="setS('alerts.quietFrom', this.value)"><span>→</span><input type="time" value="${esc(A.quietTo)}" aria-label="Quiet until" data-set="alerts.quietTo" onchange="setS('alerts.quietTo', this.value)">${tg("alerts.quiet", A.quiet, "Quiet hours")}</div>`),
   ]);
   const app = card("App", "", [
@@ -5506,6 +5525,11 @@ function alertsFor(s) {
     const key = "mats|" + a.skill + "|" + a.action;
     if (row?.supplyHr != null && row.supplyHr < 10 / 60 && !saidOnce.has(key)) { saidOnce.add(key); say("mats", `${a.skill}: materials running out`, row.supplyHr <= 0 ? `Nothing left for ${row.name}.` : `About ${dur(row.supplyHr * 3600e3)} left for ${row.name}.`, "warn", "#/skill/" + encodeURIComponent(a.skill)); }
     if (row?.supplyHr != null && row.supplyHr > 0.5) saidOnce.delete(key);
+  }
+  // a rare event: when you find one, and when you start training a skill whose event is still waiting
+  for (const e of s.rareEvents || []) {
+    const mineNow = (x) => x === e.skill || (e.skill === "Combat" && COMBAT_SK.includes(x)), had = (P.rareEvents || []).some((x) => x.id === e.id);
+    if (!e.on && P.rareEvents && (!had || (mineNow(a?.skill) && !mineNow(P.activity?.skill)))) say("event", had ? `Your ${e.name} is waiting` : `${e.name} found`, `Start it: ${evGain(e)} for ${evTime(e)}.`, "good", "#/plan");
   }
   if (P.activity?.skill && !a?.skill) say("idle", "Nothing is training", `${P.activity.skill} stopped.`, "warn", "#/away");
 }

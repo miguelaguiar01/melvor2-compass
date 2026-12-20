@@ -52,6 +52,9 @@ function makeCtx(O, c, BON) {
   const beltB = belt.filter((id) => !usesUp(id)), beltNow = belt.filter(usesUp);
   // a sandwich, cake or pie selected as your food counts the same way, while one is left (FoodComponent.LoadBonuses)
   if (St.food?.item && St.food.inBank >= 1 && (O.Item.find((x) => x.Id === St.food.item)?.Capabilities?.["MelvorBase:Food"]?.Bonuses?.Component?.Entity) === "MelvorBase:Combat") beltNow.push(St.food.item);
+  // a rare event you found while fighting: only counts in the fight you're in, like a potion
+  const event = M.rareEvents(O, c).find((x) => x.skill === "Combat") || null;
+  if (event) item.set("event:" + event.id, { Id: "event:" + event.id, Capabilities: { "MelvorBase:Toolbelt": { Bonuses: event.ev.Bonuses } } });
   const baseB = CM.collectCombatBonuses(O, baseBON, { belt: beltB });
   const S = statsOf(c["MelvorBase:Combat"]);
   const ctx = {
@@ -66,7 +69,7 @@ function makeCtx(O, c, BON) {
     memo: new Map(), gearB: new Map(), extraB: new Map(), enemyC: new Map(), statsCache: new Map(),
     wallet: { gp: St.gold || 0, slayerCoins: St.slayerCoins || 0 },
   };
-  ctx.belt = beltB; ctx.beltNow = beltNow; ctx.eatShare = autoEatShare(O, BON); ctx.eatEff = autoEatEff(O, BON);
+  ctx.belt = beltB; ctx.beltNow = event?.on ? [...beltNow, "event:" + event.id] : beltNow; ctx.event = event; ctx.eatShare = autoEatShare(O, BON); ctx.eatEff = autoEatEff(O, BON);
   try { ctx.quests = require("./quests").decodeQuests(c["MelvorBase:Quests"]?.Quests?._raw); } catch (e) { ctx.quests = {}; }
   ctx.statE = new Map(); // item -> its stats, power and protection as lists
   ctx.baseBON = baseBON; ctx.baseRanks = new Set(BON.ranks || []); ctx.rankSig = [...ctx.baseRanks].sort().join(",");
@@ -1810,6 +1813,9 @@ function combatPlan(O, c, BON, opts = {}) {
       // while you fight, so the rate check needs both without a new plan
       const lootOf = (s) => (({ items, gold }) => ({ items, gold }))(lootPerKill(ctx, e, playerChar(ctx, L, s, e, short((e.Stances || []).at(-1)?.Stance || "Stab"), area || 0).bonuses));
       const idle = ctx.St.prayers?.idle || [], s2 = setup.prayers.length || idle.length ? { ...setup, prayers: idle.length ? [...setup.prayers, ...idle] : [] } : null, f2 = s2 && evalFight(ctx, L, s2, e, area || 0);
+      // a rare event: what it adds to this fight, started or not
+      const evId = ctx.event && "event:" + ctx.event.id, rest = setup.belt.filter((x) => x !== evId), sumX = (x) => Object.values(x?.xpHr || {}).reduce((a, v) => a + v, 0);
+      const evGain = evId ? sumX(evalFight(ctx, L, { ...setup, belt: [...rest, evId] }, e, area || 0)) / Math.max(1e-9, sumX(evalFight(ctx, L, { ...setup, belt: rest }, e, area || 0))) - 1 : null;
       const style = ctx.stance.get(setup.stance)?.CombatStyle ? short(ctx.stance.get(setup.stance).CombatStyle) : "Melee";
       const trains = Object.keys(ctx.A.stances.find((s) => s.id === setup.stance)?.xpPerDamage || {}).filter((k) => k !== "Hitpoints");
       const skill = trains.length === 1 ? trains[0] : "any";
@@ -1818,7 +1824,7 @@ function combatPlan(O, c, BON, opts = {}) {
       const fb = su ? evalFight(ctx, L, { ...su, prayers: setup.prayers, belt: setup.belt }, e, area || 0) : null;
       current = {
         enemy: e.Id, enemyName: enemyName(ctx, e.Id), area: area?.id, areaName: area?.name, style, stance: setup.stance, trains,
-        setup: setupOut(ctx, setup), prayers: setup.prayers, fight: fightOut(ctx, f), loot: lootOf(setup),
+        setup: setupOut(ctx, setup), prayers: setup.prayers, fight: fightOut(ctx, f), loot: lootOf(setup), ...(evId ? { event: { id: ctx.event.id, on: ctx.event.on, gain: evGain } } : {}),
         other: f2 ? { prayers: s2.prayers, fight: { xpHr: f2.xpHr, killsHr: f2.killsHr }, loot: lootOf(s2) } : null,
         swap: su && fb && score(fb, skill) > score(f, skill) * 1.01 ? { setup: setupOut(ctx, su), changes: changesFrom(ctx, setup, su, style), fight: fightOut(ctx, fb), gain: score(fb, skill) / Math.max(1e-9, score(f, skill)) - 1 } : null,
       };

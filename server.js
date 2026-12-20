@@ -292,6 +292,11 @@ function decoUse(list) {
   const ic = (id) => toUrl(ITEM_ICON.get(short(id)) || ICON_OF.get(short(id)));
   for (const u of list || []) { u.icon = ic(u.id); for (const x of u.from || []) { x.item = ITEM_NAME.get(x.id) || short(x.id); x.icon = ic(x.id); } }
 }
+// the things to get before a step (a skill's gathering, a fight's food, runes and ammo) show the item's own picture
+function decoGather(st) {
+  const L = [...(st.segments || []).flatMap((sg) => sg.gather || []), ...(st.supply || []).flatMap((q) => [q?.main, ...(q?.stops || [])]).flatMap((q) => q?.rows || [])];
+  for (const g of L) if (g.id && g.item) g.icon = toUrl(ITEM_ICON.get(short(g.id)) || ICON_OF.get(short(g.id)));
+}
 // the Guild page's task materials get the same icons
 function decoGuild(g) { for (const t of g?.tasks || []) decoUse(t.matUse); return g; }
 function decorateRoutes(r) {
@@ -320,7 +325,7 @@ function kickRoutes(c, BON, bestGpHr) {
         master = m.ok ? { status: "ok", key: m.key, at: Date.now(), ...m.m } : keepOk(master, m.error, m.key);
         if (mDue) master.computing = true;
         // the Plan page lists each step's materials with their icons, like the skill routes
-        if (master.steps) for (const st of master.steps) { if (!st.combat) st.icon = skillIcon(st.skill); for (const sg of st.segments || []) { decoUse(sg.use); for (const u of sg.unlocks || []) decoUse(u.use); for (const x of sg.tasks || []) decoUse(x.use); } }
+        if (master.steps) for (const st of master.steps) { decoGather(st); if (!st.combat) st.icon = skillIcon(st.skill); for (const sg of st.segments || []) { decoUse(sg.use); for (const u of sg.unlocks || []) decoUse(u.use); for (const x of sg.tasks || []) decoUse(x.use); } }
         state.master = master; markAgility();
         try { recraft(); } catch (e) { noteErr("combat gear", e); }
         return;

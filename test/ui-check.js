@@ -123,10 +123,10 @@ const agilityPages = `(async () => {
       const d = dead.find((x) => n.textContent.includes(x)); if (!d) continue;
       let e = n.parentElement, ok = false; seen++;
       // its own row only: a warning on the row next to it doesn't count
-      while (e && e.id !== "view" && !e.matches(".ckitems, .card, .sec, tbody, table")) { if (WARN.test(e.textContent)) { ok = true; break; } if (e.matches(".ck, tr, .li, .qi, .qc, .lrow, .gtr")) break; e = e.parentElement; }
+      while (e && e.id !== "view" && !e.matches(".ckitems, .card, .sec, tbody, table")) { if (WARN.test(e.textContent)) { ok = true; break; } if (e.matches(".ck, tr, .li, .qi, .qc, .lrow, .gtr, .unx, .now1, .chain button, .ps, .offnow")) break; e = e.parentElement; }
       if (ok || n.parentElement.closest(".sec")?.querySelector("h2")?.textContent === "Marks after 99") continue;
       // a later step of the route: safe once the steps before it have trained your techniques
-      const st = n.parentElement.closest(".ck") ? agiScen().steps.filter((x) => x.name === d) : [];
+      const st = n.parentElement.closest(".ck, .ps, .now1, .chain button") ? agiScen().steps.filter((x) => x.name === d) : [];
       if (st.length && st.every((x) => x.maxHit <= cover)) continue;
       bad.push(h + ": no warning at '" + n.textContent.trim().slice(0, 90) + "'");
     }
@@ -150,6 +150,61 @@ const agilityPages = `(async () => {
       if (!!riskNow() !== all) bad.push("running " + c.course + " on an unknown path: " + (all ? "no warning" : "warns, but one path is safe"));
     }
   } finally { S.activity = real; }
+  return bad;
+})()`;
+
+// runs in the page: the Plan follows what you do. For one step of each kind it draws the Plan as if you were on it: that step is
+// the big one, its title and its bar say the same amount, and everything it needs first is there. A step you click in the list
+// opens beside it (under it on a narrow window) and stays open when the page redraws. The strip holds every part
+const planPage = `(async () => {
+  const bad = [], real = S.activity, live = S.combatLive, q = (s) => document.querySelector("#view " + s), W = document.documentElement.clientWidth;
+  location.hash = "#/plan"; await new Promise((r) => setTimeout(r, 150));
+  const CK = buildChecklist(), left = CK.blocks.flatMap((b) => b.left); render();
+  const n = document.querySelectorAll("#view .road a").length, want = CK.blocks.filter((b) => b.hours > 0.01).length; if (n !== want) bad.push("the road has " + n + " parts, the plan " + want);
+  // click through the list: every row opens its own step, and the first row closes it again
+  const rows = () => [...document.querySelectorAll("#view .ps")].filter((r) => !/Not on the plan/.test(r.textContent)), nar = planNarrow.matches, n0 = rows().length;
+  if (n0 < 12) bad.push("the list has only " + n0 + " steps");
+  for (let i = nar ? 0 : 1; i < n0; i++) {
+    const name = rows()[i].querySelector("b").firstChild.textContent.trim(); rows()[i].click(); render();
+    const on = rows().filter((r) => r.classList.contains("on")), big = [...document.querySelectorAll("#view .now1 h2")].map((h) => h.textContent);
+    if (on.length !== 1 || on[0] !== rows()[i] || !big.includes(name)) bad.push("clicked " + name + ", but the page shows " + big.join(" and "));
+    if (nar && !on[0]?.nextElementSibling?.matches(".ps-in")) bad.push(name + ": its details don't open under it");
+    const over = [...document.querySelectorAll("#view .planpg *")].filter((e) => e.getBoundingClientRect().right > W + 1).length; if (over) bad.push(name + " opened: " + over + " things run off the side at " + W + "px");
+  }
+  ui.pick = null; render();
+  const picks = new Map(); for (const x of left) { const k = x.kind + (x.goal ? " for a goal" : "") + (x.have > 0 ? " started" : ""); if (x.match && !picks.has(k)) picks.set(k, x); }
+  const most = left.filter((x) => x.goal && x.match).sort((a, b) => left.filter((y) => y.goal === b.goal).length - left.filter((y) => y.goal === a.goal).length)[0]; if (most) picks.set("most to get first", most);
+  if (picks.size < 4) bad.push("only " + picks.size + " kinds of step to test");
+  try {
+    for (const [k, x] of picks) {
+      if (x.match.combat) { S.activity = { ...real, skill: "Combat", action: x.match.combat }; S.combatLive = { ...live, enemy: x.match.combat, stance: x.match.stance, prayers: x.match.prayers || live?.prayers || [], task: null }; }
+      else { S.activity = { ...real, skill: x.match.skill, action: x.match.action, path: x.match.path }; S.combatLive = live; }
+      render(); const CK2 = buildChecklist(), it = ckDoing(CK2), title = q(".now1 h2")?.textContent;
+      if (!it) { if (!q(".offnow")) bad.push(k + ": off the plan, but the page doesn't say so"); continue; }
+      if (title?.toLowerCase() !== it.title.toLowerCase()) bad.push(k + ": on " + it.title + ", but the big step says " + title);
+      if (it.verb && it.needN >= 0.5) { const bar = q(".now1-l span b")?.textContent.split(" / ")[1]; if (!title.includes(" " + bar + " ")) bad.push(title + ": its bar counts to " + bar); }
+      const G = it.goal || it, pre = it.block.items.filter((y) => y.goal === G), cells = document.querySelectorAll("#view .chain button").length;
+      if (pre.some((y) => !y.done) && cells !== pre.length + 1) bad.push(k + ": " + pre.length + " things to get first, " + cells + " shown");
+      const over = [...document.querySelectorAll("#view .planpg *")].filter((e) => e.getBoundingClientRect().right > W + 1).length; if (over) bad.push(k + " (" + it.title + "): " + over + " things run off the side at " + W + "px");
+    }
+    // two steps need the same thing: what you got for the later one stays with it, whatever the earlier one could use
+    const sid2 = (x) => String((x.gath || x.row)?.id || "").replace(/^MelvorBase:/, ""), same = (a, b) => a.skill === b.skill && a.action === b.action, bank = S.bank, gains = S.gains, kept = mine.get("heldFor", null);
+    const G = left.filter((x) => (x.gath || x.row) && x.match && !x.match.combat && !x.match.late && x.needN > 2), pair = G.flatMap((a) => G.filter((b) => b.n > a.n && b.block !== a.block && sid2(a) === sid2(b) && same(a.match, b.match)).slice(0, 1).map((b) => [a, b])).slice(0, 6);
+    if (!pair.length) bad.push("no two steps that need the same thing to test");
+    let tried = 0;
+    try {
+      for (const [a, b] of pair) {
+        S.combatLive = live; S.activity = { ...real, skill: b.match.skill, action: b.match.action }; S.gains = { tag: "test", since: b.n }; mine.set("heldFor", { on: "test|" + b.n, ids: [heldId(b.block, b)] });
+        const got = Math.max(1, Math.floor(b.needN / 2)); S.bank = { ...bank, ["MelvorBase:" + sid2(b)]: got };
+        const c = buildChecklist(), d = ckDoing(c);
+        // with first pick of the bank the later step can have all it needs already (cooked fish cover raw ones): nothing to show then
+        if (c.blocks.flatMap((y) => y.items).filter((y) => (y.gath || y.row) && heldId(y.block, y) === heldId(b.block, b)).every((y) => y.done)) continue;
+        tried++; if (!d || heldId(d.block, d) !== heldId(b.block, b) || d.have < Math.min(got, d.needN) - 1) bad.push("got " + got + " for " + b.title + " (step " + b.n + "), but the page shows " + (d ? d.title + " with " + Math.floor(d.have) : "nothing"));
+        if (Math.abs(c.total - CK.total) > 0.02 * CK.total) bad.push(b.title + ": the plan went from " + Math.round(CK.total) + " to " + Math.round(c.total) + " h");
+      }
+      if (pair.length && !tried) bad.push("every pair of steps that need the same thing was already covered: nothing tested");
+    } finally { S.bank = bank; S.gains = gains; mine.set("heldFor", kept); }
+  } finally { S.activity = real; S.combatLive = live; render(); }
   return bad;
 })()`;
 
@@ -179,6 +234,7 @@ app.whenReady().then(async () => {
       try { res.pages[width + "px " + p] = await win.webContents.executeJavaScript(probe(p)); }
       catch (e) { res.errors.push(`${width}px ${p}: ${e.message}`); }
     }
+    try { for (const e of await win.webContents.executeJavaScript(planPage)) res.errors.push(`plan, ${width}px: ` + e); } catch (e) { res.errors.push(`plan page, ${width}px: ` + e.message); }
   }
   try { for (const e of await win.webContents.executeJavaScript(agilityPages)) res.errors.push("agility: " + e); } catch (e) { res.errors.push("agility pages: " + e.message); }
   // the switches on the Settings page (in the wide window)

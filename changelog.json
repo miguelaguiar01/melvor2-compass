@@ -1,5 +1,20 @@
 [
   {
+    "version": "0.3.11",
+    "date": "2026-12-23",
+    "title": "A clearer Plan",
+    "changes": [
+      "The Plan is now a list of your steps with the details of the one you pick beside it. The whole plan is a strip at the top.",
+      "Star nodes show up in Upgrades and as steps in the Plan, at the level you reach them.",
+      "Click \"Train Fletching to 20\" to see just the steps to that level.",
+      "Auroras count in your live XP/hr. The app tells you when you find one and reminds you to start it.",
+      "Every page now shows the same hours as the Plan, and Slayer and Prayer levels have real times.",
+      "What you gather stays with the step you're gathering for. If that step is far above your level, the Plan says so.",
+      "A pet you find shows under \"You got since you started\".",
+      "Live counts from when the app sees a new save, so a PC clock that's off no longer makes it look old."
+    ]
+  },
+  {
     "version": "0.3.10",
     "date": "2026-12-17",
     "title": "Ready for game update 0.11.9",

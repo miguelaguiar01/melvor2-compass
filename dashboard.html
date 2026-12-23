@@ -3100,13 +3100,20 @@ function openItem(o) {
   return { kind: o.kind === "train" ? "train" : "gather", label: "Unlock", skill: o.skill || o.why, title: t ? t() : `Open ${o.why}`, sub: [o.kind === "train" ? `${o.skill} ${o.from} → ${o.to}` : o.kind === "other" ? `needs ${o.item}` : o.kind === "wear" ? "" : src, opens].filter(Boolean).join(" · "),
     hours: o.hours || 0, icon: ckSkIc(o.skill) || ckSkIc(o.why), to: o.kind === "train" ? o.to : undefined, match: src ? { skill: o.skill, action: o.action } : null };
 }
+// clothes and gloves for Agility Marks are bought as a set; one you already have only needs putting on
+const isSet = (b) => /^set:/.test(b.id);
+const theSet = (b, name = b.name) => (isSet(b) && / set$/.test(name) ? "the " : "") + name;
+const marksOf = (id, name) => (/AgilityMark$/.test(id) ? "Agility Marks" : name); // always counted in hundreds
+const buyWords = (b) => (b.wear ? { title: `Put on the ${b.name}`, verb: "Put on", label: "Wear" } : { title: `Buy ${theSet(b)}` });
+// ... the ones for gathering go before whatever step comes next, whichever skill that is
+const earlyItems = (st) => (st.early || []).map((b) => ({ kind: "buy", skill: b.skill, ...buyWords(b), sub: [`+${(b.gain * 100).toFixed(1)}% ${b.skill} XP/hr`, b.wear ? "" : "in the shop under Agility"].filter(Boolean).join(" · "), mbuy: buyMats(b), marksAlong: true, hours: 0, icon: b.icon || ckSkIc(b.skill) }));
 // items of one skill route: per step, what opens the skill, shop buys, then materials, then guild tasks (one item per action), then the training
 function ckSkillItems(skill, segs) {
   const out = [];
   for (const sg of segs || []) {
     const first = out.length;
     for (const o of sg.opens || []) out.push(openItem(o));
-    for (const b of sg.buys || []) { const mb = buyMats(b); out.push({ kind: "buy", skill, title: `Buy ${b.name}`, sub: [b.guild ? "for quicker guild tasks" : "", b.gp ? cpt(b.gp) + " GP" : "", ...(mb ? [] : (b.mats || []).map((m) => `${cpt(m.qty)} ${m.item}`))].filter(Boolean).join(" · "), mbuy: mb, hours: b.hours || 0, icon: ckSkIc(skill), forGuild: b.guild ? skill : "" }); }
+    for (const b of sg.buys || []) { const mb = buyMats(b); out.push({ kind: "buy", skill, ...buyWords(b), sub: [b.guild ? "for quicker guild tasks" : "", b.gp ? cpt(b.gp) + " GP" : "", ...(mb ? [] : (b.mats || []).map((m) => `${cpt(m.qty)} ${m.item}`))].filter(Boolean).join(" · "), mbuy: mb, marksAlong: isSet(b) && !b.hours, hours: b.hours || 0, icon: (isSet(b) && b.icon) || ckSkIc(skill), forGuild: b.guild ? skill : "" }); }
     const un = new Map(); // a lower potion to make so many of before the next one opens
     for (const u of sg.unlocks || []) {
       // a chest's key: got once, then the chest opens without lockpicks
@@ -3163,7 +3170,7 @@ function buyMats(b) {
   if (!b.mats?.length) return null;
   const U = S.upgrades, u = U && [...(U.best || []), ...Object.values(U.bySkill || {}).flat()].find((x) => x.id === b.id);
   const L = b.mats.map((m) => { const x = u?.mats?.find((y) => y.name === m.item); const st = x?.steps?.[x.steps.length - 1];
-    return x ? { id: x.id, item: x.name, icon: x.icon, need: m.qty, how: st?.how ? (([k, ...a]) => getHow(k, a.join(": ")))(st.how.split(": ")) : "" } : m.id ? { id: m.id, item: m.item, icon: m.icon, need: m.qty, how: wayOf(m.id) } : null; });
+    return x ? { id: x.id, item: marksOf(x.id, x.name), icon: x.icon, need: m.qty, how: st?.how ? (([k, ...a]) => getHow(k, a.join(": ")))(st.how.split(": ")) : "" } : m.id ? { id: m.id, item: marksOf(m.id, m.item), icon: m.icon, need: m.qty, how: wayOf(m.id) } : null; });
   return L.every(Boolean) ? L : null;
 }
 const BAIT_NOTE = / as bait: about [0-9,.k]+ needed, you have [0-9,.k]+$/;
@@ -3387,7 +3394,7 @@ function supplyLive(blocks0) {
       continue;
     }
     // a shop upgrade: its materials, from the bank after the steps before it
-    if (it.mbuy) { it.mrows = it.mbuy.map((o) => { const r = take(sid(o.id), o.need); return matRow(o, r.need, r.have, o.how); }); continue; }
+    if (it.mbuy) { it.mrows = it.mbuy.map((o) => { const r = take(sid(o.id), o.need); return matRow(o, r.need, r.have, it.marksAlong ? "your Agility steps before this earn the rest" : o.how); }); continue; }
     // a chest's key: done once this half or the whole key is in your bank
     if (it.keyIds?.some((id) => S.bank?.["MelvorBase:" + sid(id)] >= 1)) { it.done = true; continue; }
     // a guild step (or a chest key): what it still uses, from the bank after the steps before it
@@ -3427,7 +3434,7 @@ function supplyLive(blocks0) {
   // what the bank had then). `key` keeps the plan's title, so an open fold stays open while the amount moves
   for (const b of blocks) for (const it of b.items) if (it.verb && it.needN >= 0.5 && !it.done) { it.key = it.title; it.title = `${it.verb} ${cpt(Math.ceil(it.needN - 1e-6))} ${(it.row || it.gath).item}`; }
   // then what getting the missing ones takes ("Making them takes …"), inputs from what the bank has left, in plan order
-  for (const b of blocks) for (const it of b.items) it.mchain = !it.done && (it.mneed || it.mbuy) && it.mrows?.some((m) => m.short > 0) ? chainRows(it.mrows, (id, n) => take(id, n).have) : null;
+  for (const b of blocks) for (const it of b.items) it.mchain = !it.done && !it.marksAlong && (it.mneed || it.mbuy) && it.mrows?.some((m) => m.short > 0) ? chainRows(it.mrows, (id, n) => take(id, n).have) : null;
 }
 // one material row: amounts rounded the way the page shows them
 const matRow = (m, need, have, how) => { const N = Math.ceil(need - 1e-6), H = have >= need - 1e-6 ? N : Math.min(N, Math.floor(have + 1e-6)); return { id: m.id, item: m.item, icon: m.icon, need: N, have: H, short: Math.max(0, N - H), how }; };
@@ -3476,7 +3483,7 @@ function agiPlanItems(part) {
     ? { kind: "buy", skill: "Agility", title: s.name, sub: s.detail || "", hours: s.hours || 0, icon: ckSkIc("Agility") }
     : { kind: "train", skill: "Agility", title: s.endLevel > s.startLevel || s.until === TOPUP ? `Run ${s.name}` : `Run ${s.name} until ${s.until}`,
         sub: [s.endLevel > s.startLevel || s.until !== TOPUP ? "" : cap(TOPUP), s.endLevel > s.startLevel ? `Agility ${s.startLevel} → ${s.endLevel}` : "", s.endLevel > s.startLevel && /,/.test(s.until || "") ? "also " + String(s.until).split(", ").slice(1).join(", ") : ""].filter(Boolean).join(" · "), hours: s.hours || 0, icon: ckSkIc("Agility"),
-        // at the Hitpoints the plan has when Agility's turn comes (`riskPlan`, server.js), else at today's
+        sheet: s.sheet, // at the Hitpoints the plan has when Agility's turn comes (`riskPlan`, server.js), else at today's
         warn: s.riskPlan !== undefined ? riskStep(s.riskPlan, "Agility", null, s.risk) : riskTxt(s.risk, "Agility"),
         to: s.endLevel > s.startLevel ? s.endLevel : undefined, ranks: (s.ranks || []).map((n) => ({ name: n, skill: "Agility" })), match: { skill: "Agility", action: s.course, path: s.kind } });
 }
@@ -3519,7 +3526,10 @@ function buildChecklist() {
         sub: `${praySub(r)} · ${prayPays(r)}`,
         ranks: r.ranks, match: { combat: r.enemy, prayers: r.prayers, prayerNames: r.prayerNames } })) };
   };
+  let early = [], at = 0;
+  const putEarly = () => { if (early.length && blocks.length > at) { const b = blocks[at]; b.items = [...early, ...b.items]; early = []; } at = blocks.length; };
   for (const st of MP.steps) {
+    putEarly(); early.push(...earlyItems(st));
     // a skill the earlier steps' gathering takes to 99 keeps its place in the list (no time of its own); never left out
     if (st.phase === 1 && st.already) {
       const lv = skillOf(st.skill)?.level || 0; if (lv >= 99) continue;
@@ -3553,6 +3563,7 @@ function buildChecklist() {
     if (!items.length && !(hours > 0)) continue;
     blocks.push({ key: `p${st.phase}-${st.skill}`, phase: st.phase, skill: st.skill, icon: st.icon || ckSkIc(st.skill), title: st.techs ? "Agility: techniques to 40" : st.phase === 1 ? `${st.skill} ${st.from} → 99` : `${st.skill}: finish the Mastery Guild`, note: [st.phase === 1 && (skillOf(st.skill)?.level || 0) < st.from && !(st.skill === "Agility" && agiSplit()) ? `${skillOf(st.skill)?.level} now: earlier steps get it to ${st.from}` : "", agiWait(st)].filter(Boolean).join(". "), hours, items, link: `#/routes/${encodeURIComponent(st.skill)}` });
   }
+  putEarly();
   // combat (Melee, Ranged, Magic, Slayer): slotted into phase 1 by length, like the skills (quickest first)
   const extra = [];
   if (CP?.styles) for (const style of ["Melee", "Ranged", "Magic"]) {
@@ -3928,6 +3939,8 @@ function gainsHtml() {
 }
 const cpWarming = (A) => A?.combat && !S.combatPlan?.styles;
 // the Plan's details side: what you're doing (or what to do), how far it is and how long is left. `pick` = another step you clicked
+// a cheat sheet worth its marks on this Agility step (agility.js sheetOf)
+const sheetNote = (it) => (it.sheet ? note("info", `<b>${esc(it.sheet.name)}s</b> pay off here: ${upPct(it.sheet.gain)} XP/hr. Buy ${fmt(it.sheet.qty)} for ${fmt(it.sheet.marks)} marks.`) : "");
 function bigStep(CK, doing, next, pick) {
   const A = actNow(), R = liveRates(), warm = cpWarming(A);
   const rates = A ? `<div class="nc-stats">${st("Live XP/hr", R.live ? cpt(R.live) : "–", esc(liveXp(R.k)?.lab || (R.c ? "since you started" : "")))}${R.avg ? st("Your average", cpt(R.avg), "lifetime XP/hr") : ""}${R.pred ? st("Predicted", cpt(R.pred), R.c.row) : ""}</div>${R.c ? checkLine(R.c) : ""}` : "";
@@ -3958,9 +3971,9 @@ function bigStep(CK, doing, next, pick) {
       ${p || h ? `<div class="now1-l ${p?.cls || ""}"><span>${p ? `<b>${esc(p.val)}</b> ${esc(lv ? p.lab : it.needN > 0 && p.lab === "In your bank" ? "in your bank" : cap(p.lab.replace(/^Toward: /, "")))}${one(it) ? ` <span class="pts">${one(it)}</span>` : ""}` : esc(soon)}</span>${h ? `<b class="t">${h}${live ? " left" : ""}</b>` : ""}</div>` : ""}${p ? `<div class="bar ${p.cls}"><i style="width:${pct(p.frac)}"></i></div>` : ""}</div></div>`;
   };
   const mats = (it) => (it.mrows?.length ? ckMatsHtml(it.mrows) + mkFold(it.mchain, { total: it === doing }) + makeLine(it) : it.first ? `<div class="sub">First: ${esc(it.first)}</div>` : "");
-  const rest = (it) => (it.warn ? note("warn", esc(it.warn)) : "") + mats(it) + names(it) + extra(it);
+  const rest = (it) => (it.warn ? note("warn", esc(it.warn)) : "") + sheetNote(it) + mats(it) + names(it) + extra(it);
   if (pick && pick !== (doing || next)) return `<section class="nowsec">${big(pick, "", false)}${pick.done || evOf(ev(pick))?.on ? "" : eventHtml(ev(pick))}${rest(pick)}</section>`;
-  if (doing) return `<section class="nowsec">${big(doing, '<span class="dnow">Doing now</span>', true)}${CK.forMat ? note("info", `You're getting <b>${esc(CK.forMat)}</b> for this step.`) : ""}${eventHtml(S.activity.skill)}${riskNow() || (doing.warn ? note("warn", esc(doing.warn)) : "")}${mats(doing)}${gainsHtml()}${ratesF}${names(doing)}${extra(doing)}</section>`;
+  if (doing) return `<section class="nowsec">${big(doing, '<span class="dnow">Doing now</span>', true)}${CK.forMat ? note("info", `You're getting <b>${esc(CK.forMat)}</b> for this step.`) : ""}${eventHtml(S.activity.skill)}${riskNow() || (doing.warn ? note("warn", esc(doing.warn)) : "")}${sheetNote(doing)}${mats(doing)}${gainsHtml()}${ratesF}${names(doing)}${extra(doing)}</section>`;
   // off the plan: one line about what you do, then the plan's own step stays the big one
   const near = CK.near ? note("warn", CK.near.match.path ? `Step ${CK.near.n} runs the <b>${esc(CK.near.match.path)}</b> path of this course: <b>${capT(CK.near.title)}</b>. Switch path and it counts.` : CK.near.match.prayers ? `Step ${CK.near.n} fights this enemy with <b>${esc(CK.near.match.prayerNames.join(" + "))}</b> on: <b>${capT(CK.near.title)}</b>. ${CK.near.match.prayers.every((p) => [...S.combatLive.prayers, ...(S.combatLive.prayersIdle || [])].includes(p)) ? "You're out of prayer points: bury bones" : `Turn ${CK.near.match.prayers.length > 1 ? "them" : "it"} on`} and it counts.` : `Step ${CK.near.n} fights this enemy, but in <b>${esc(stanceTxt(CK.near.match.stance))}</b> stance: <b>${capT(CK.near.title)}</b>. Switch stance and it counts.`) : "";
   const now = A ? `<div class="offnow"><div class="offnow-h">${img(A.icon, "ic")}<div class="grow"><div class="t">${esc(A.title)}</div><div class="d">${esc(A.sub || "You're doing this now")}</div></div>${warm ? `<span class="tag">Checking…</span>` : `<span class="tag warn">Not on the plan</span>`}</div>${warm ? note("info", "The combat plan is still loading. Your fight is matched to its step once it's ready.") : ""}${near}${riskNow()}${eventHtml(S.activity.skill)}${gainsHtml()}${ratesF}</div>`
@@ -4475,7 +4488,7 @@ const CALM = {
     "Animals": (s) => `${fmt(s.querySelectorAll("tbody tr").length)} kinds`,
     "Treats and products": () => `${(S.ranch?.treats || []).length} treats · ${(S.ranch?.products || []).length} products`,
   }, ref: [/^Every build option/, /^Animals/, /^Treats and products/] },
-  upgrades: { keep: [/^Potions worth/, /^Best upgrades to work toward/], meta: {
+  upgrades: { keep: [/^Potions worth/, /^Best upgrades to work toward/, /^Charms and cheat/], meta: {
     "Star nodes": (s) => `${fmt(s.querySelectorAll("tbody tr").length)} constellations`,
     "In your bank, but you can't equip it yet": (s) => `${fmt(s.querySelectorAll("tbody tr").length)} items`,
     "Every upgrade, by skill": (s) => `${fmt(s.querySelectorAll(".li").length)} upgrades`,
@@ -5244,7 +5257,7 @@ function rtRows(R) {
     const post = sg.from >= R.target, lvTo = sg.to > sg.from && sg.from < R.target ? Math.min(sg.to, R.target) : null;
     const start = steps.length;
     for (const o of sg.opens || []) { const q = openItem(o); steps.push({ seg: i, post, kind: "make", icon: q.icon, what: q.title, sub: q.sub, use: [], hours: q.hours, gain: o.why ? "Opens " + o.why : "", goals: [], along: [] }); }
-    for (const b of sg.buys || []) { const mb = buyMats(b); steps.push({ seg: i, post, kind: "buy", icon: b.icon, what: "Buy " + b.name, hours: b.hours || 0,
+    for (const b of sg.buys || []) { const mb = buyMats(b); steps.push({ seg: i, post, kind: "buy", icon: b.icon, what: buyWords(b).title, hours: b.hours || 0,
       gain: b.unlocks ? "Unlocks " + b.unlocks : b.guild ? "Quicker guild tasks" : b.gain > 1e-4 ? "+" + (b.gain * 100).toFixed(b.gain < 0.1 ? 1 : 0) + "% XP/hr" : "",
       use: (mb || []).map((m, j) => ({ ...m, how: b.mats[j].gather?.how || null })), sub: [b.gp ? cpt(b.gp) + " GP" + (b.goldShort ? ` (earn ${cpt(b.goldShort)} more first)` : "") : "", ...(mb ? [] : b.mats || []).map((m) => `${fmt(m.qty)} ${m.item}${m.gather ? " (gather " + fmt(m.gather.qty) + ")" : ""}`)].filter(Boolean).join(" + "), goals: [], along: [] }); }
     for (const u of sg.unlocks || []) if (u.key) { const [what, sub] = keyWords(u); steps.push({ seg: i, post, kind: "make", what, sub, use: u.use || [], hours: u.hours || 0, gain: "", goals: [], along: [] }); }
@@ -5548,7 +5561,7 @@ function upCost(u) {
   const parts = ["<span>Cost:</span>"];
   if (u.gp) parts.push(`<span class="${u.gpShort ? "warn-ink" : ""}">${cpt(u.gp)} GP</span>`);
   for (const c of u.otherCur || []) parts.push(`<span>${fmt(c.need)} ${esc(c.name)}</span>`);
-  for (const m of u.mats) parts.push(`<span class="who">${img(m.icon, "ic s")}<span class="${m.missing ? "warn-ink" : ""}">${fmt(Math.min(m.have, m.need))}/${fmt(m.need)} ${esc(m.name)}</span></span>`);
+  for (const m of u.mats) parts.push(`<span class="who">${img(m.icon, "ic s")}<span class="${m.missing ? "warn-ink" : ""}">${fmt(Math.min(m.have, m.need))}/${fmt(m.need)} ${esc(marksOf(m.id, m.name))}</span></span>`);
   return parts.join("");
 }
 function upFarm(u) {
@@ -5575,6 +5588,27 @@ function upStatus(u) {
   if (u.hours == null) return `<span class="chip lock">Can't afford yet</span>`;
   return `<span class="chip">${rtH(u.hours)} to go</span>`;
 }
+// charms and cheat sheets: used up as you go, bought by the 1,000 with Agility Marks. A charm's hours come from your route
+// to 99 fought again with it on (combatplan.js), a sheet's from the Plan's own courses (agility.js)
+function marksHtml() {
+  const CH = S.combatPlan?.charms, sc = (S.agility?.scenarios || []).find((x) => x.key === "light-fast"), MK = "MelvorBase:AgilityMark";
+  if (!CH && !sc) return "";
+  const have = S.bank?.[MK] || 0, left = S.master?.marksLeft, rows = [], no = [];
+  const mHr = Math.max(0, ...((S.extras || []).find((m) => m.skill === "Agility")?.rows || []).filter((r) => r.unlocked && !r.risk).map((r) => r.perHr * (r.items?.[MK] || 0)));
+  const row = (icon, name, chip, line, big, unit) => `<div class="urow">${img(icon, "ic")}<div><div class="t">${esc(name)} ${chip}</div><div class="d">${esc(line)}</div></div><div class="r"><b>${big}</b><span class="tiny">${unit}</span></div></div>`;
+  const by = new Map(); for (const s of sc?.steps || []) if (s.sheet) { const o = by.get(s.sheet.id) || { ...s.sheet, at: [], saved: 0, qty: 0, marks: 0 }; o.at.push(s.name); o.saved += s.sheet.saved; o.qty += s.sheet.qty; o.marks += s.sheet.marks; by.set(o.id, o); }
+  for (const o of by.values()) rows.push(row(ckSkIc("Agility"), o.name, `<span class="chip good">Pays off</span>`, `On ${andList([...new Set(o.at)])} · ${fmt(o.qty)} sheets for ${fmt(o.marks)} marks`, `−${rtH(o.saved)}`, "on the way to 99"));
+  const lock = (S.upgrades.bySkill ? Object.values(S.upgrades.bySkill).flat() : []).find((u) => u.id === "CombatToolbelt");
+  for (const [style, L] of Object.entries(CH || {})) {
+    const x = [...L].sort((a, b) => b.saved - a.saved)[0]; if (!x || !(x.saved >= 1) || !(x.marks > 0)) continue;
+    const earn = mHr > 0 ? x.marks / mHr : Infinity, pays = x.saved > earn, spare = !pays && left >= x.marks;
+    if (!pays && !spare) { no.push(style); continue; }
+    rows.push(row(S.combatPlan.skillIcons?.[style === "Melee" ? "Attack" : style], x.name, `<span class="chip${pays ? " good" : ""}">${pays ? "Pays off" : "Spare marks only"}</span>`,
+      `${style} to 99 · uses ${fmt(x.marks)} marks${isFinite(earn) ? `, about ${rtH(earn)} to earn` : ""}${lock ? " · needs the Combat Toolbelt" : ""}`, `−${rtH(x.saved)}`, "on the way to 99"));
+  }
+  if (!rows.length && !no.length) return "";
+  return `<div class="sec">${panel("Charms and cheat sheets", `<div class="tiny" style="padding:6px 0 2px">Used up as you go, so they cost marks all the time. You have ${fmt(have)} marks.${left != null ? ` After the clothes, your Plan has about ${fmt(left)} to spare by the end.` : ""} The Plan doesn't count on these.</div>${rows.join("")}${no.length ? `<div class="tiny" style="margin-top:8px">Charms for ${esc(andList(no))} take longer to earn than they save.</div>` : ""}`)}</div>`;
+}
 function viewUpgrades() {
   const U = S.upgrades;
   let title = ph("Upgrades", "Shop upgrades, gear and star nodes you don't have yet: what they take and how much faster each makes that skill.");
@@ -5591,7 +5625,7 @@ function viewUpgrades() {
       <div class="nc-stats">${top.gains.map((g) => g.xpGain > 1e-4 ? st(g.skill + " XP/hr", upPct(g.xpGain), g.xpAfter ? `${cpt(g.xpBefore)} → ${cpt(g.xpAfter)}${onWhat(g)}` : "on your way to 99") : st(g.skill + " GP/hr", upPct(g.gpGain), `${cpt(g.gpBefore)} → ${cpt(g.gpAfter)}`)).join("")}</div>
       <div><div class="nc-h4">In this order</div>${nodeSteps(top)}</div></div>`)
     : top ? lead(`<div class="nc-body" style="padding:14px 0 6px">
-      <div class="nc-main">${img(top.skillIcon, "ic")}<div class="grow"><div class="nc-title">Buy ${esc(upName(top))}</div><div class="sub">${esc(top.skill)} · ${esc(top.effects.map(effLabel).join(", "))}</div></div><div class="nc-time">${upStatus(top)}</div></div>
+      <div class="nc-main">${img(top.skillIcon, "ic")}<div class="grow"><div class="nc-title">Buy ${esc(theSet(top, upName(top)))}</div><div class="sub">${esc([top.skill, top.effects.map(effLabel).join(", "), isSet(top) ? top.what : ""].filter(Boolean).join(" · "))}</div></div><div class="nc-time">${upStatus(top)}</div></div>
       <div class="nc-stats">${st(top.skill + " XP/hr", upPct(top.xpGain), `${cpt(top.xpBefore)} → ${cpt(top.xpAfter)}${onWhat(top)}`)}${top.gpGain > 0.0005 && top.gpAfter > 0 ? st("Best GP/hr", upPct(top.gpGain), `${cpt(top.gpBefore)} → ${cpt(top.gpAfter)}`) : ""}</div>
       <div class="sub bcost">${upCost(top)}</div>
       ${top.ready && !top.tiers ? "" : `<div><div class="nc-h4">${top.tiers ? "In this order" : "How to get it"}</div>${upFarm(top)}</div>`}</div>`)
@@ -5666,7 +5700,7 @@ function viewUpgrades() {
       <td class="l">${pickCell(a.bestMinor, a.blockedMinor)}${a.bestMinor && a.blockedMinor?.length ? `<div class="tiny">later: ${esc(andList(a.blockedMinor.slice(0, 2).map((b) => `${b.name} (${andList(b.needs)})`)))}</div>` : ""}</td>
       <td class="l">${a.unspentMajor || a.minorsToMajor <= 4 ? pickCell(a.bestMajor, a.blockedMajor) : "–"}${a.unspentMajor ? "" : `<div class="tiny">after ${a.minorsToMajor} more minor${a.minorsToMajor > 1 ? "s" : ""}</div>`}</td>
       <td>${a.next == null ? "all done" : a.hoursToNext == null ? "–" : rtH(a.hoursToNext)}</td></tr>`).join("")}</tbody></table></div></div>` : "";
-  return title + hero + free + potions + sets + best + astro + locked + paths + how;
+  return title + hero + free + potions + sets + best + marksHtml() + astro + locked + paths + how;
 }
 
 // ---------- agility route ----------

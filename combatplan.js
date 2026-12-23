@@ -10,6 +10,7 @@ const { enemyLevel, enemyStyle } = require("./combat");
 const { stats: statsOf, price } = require("./models");
 const { bankItems } = require("./skills2");
 const { autoEatShare, autoEatEff } = require("./danger");
+const { usedUp } = require("./clothes");
 
 const short = (id) => String(id || "").replace(/^MelvorBase:/, "");
 const full = (id) => (String(id).startsWith("MelvorBase:") ? String(id) : "MelvorBase:" + id);
@@ -1876,6 +1877,8 @@ function combatPlan(O, c, BON, opts = {}) {
   mark("slayer+prayer+guild");
   let nodes = {}; try { nodes = nodeGains(ctx, styles); } catch (e) { nodes = {}; }
   mark("nodes");
+  let charms = {}; try { charms = charmGains(ctx, styles); } catch (e) { charms = {}; }
+  mark("charms");
   for (const st of Object.values(styles)) { if (st.now) delete st.now.setup; for (const p of Object.values(st.perSkill || {})) if (p) delete p._setup; for (const q of st.route?.steps || []) { delete q._setup; delete q._L; delete q._T; } } // internal
   return {
     levels: Object.fromEntries([...COMBAT, "Prayer", "Slayer"].map((k) => [k, L[k] || 1])),
@@ -1883,9 +1886,31 @@ function combatPlan(O, c, BON, opts = {}) {
     food: ctx.St.food ? { id: ctx.St.food.item, name: ctx.St.food.name, heal: ctx.St.food.baseHealing, qty: ctx.St.food.inBank } : null,
     equipped: setupOut(ctx, { items: ctx.equipped }),
     current, styles, slayer, prayer, gpTable, guild, enemyInfo: enemyInfo(ctx, { current, styles, slayer, prayer }),
-    rules: { safeHit: ctx.eatShare, foodBars: FOOD_BARS }, craftMarks: craftMarks(ctx), nodeGains: nodes,
+    rules: { safeHit: ctx.eatShare, foodBars: FOOD_BARS }, craftMarks: craftMarks(ctx), nodeGains: nodes, charms,
     computeMs: Date.now() - t0, perf: (mark("enemyInfo+out"), perf), simStats: { n: ctx.simN || 0, ms: ctx.simMs || 0 },
   };
+}
+
+// charms from the Agility shop (Marks): each style's route to 99 fought again with the charm on. Per style, per charm: the
+// hours the fights take, the hours the charm takes off, and how many it uses (one per attack you make, or per attack you
+// take in that style: CharacterAttacked and CharacterDefended, both raised once per attack in PerformAttack)
+function charmGains(ctx, styles) {
+  const out = {}, areas = areaList(ctx), L0 = usedUp(ctx.O).filter((x) => /CombatUtility$/.test(x.slot));
+  for (const [style, st] of Object.entries(styles)) {
+    const steps = (st.route?.steps || []).filter((q) => q.hours > 0 && q._setup && q._L && ctx.enemy.get(q.enemy)); if (!steps.length) continue;
+    for (const x of L0) {
+      const of = short(x.on.Data?.Conditions?.[0]?.Data?.Style || ""), mine = short(x.on.Type) === "CharacterAttacked"; if (mine && of && of !== style) continue;
+      let h = 0, saved = 0, used = 0;
+      for (const q of steps) {
+        const e = ctx.enemy.get(q.enemy), area = areas.find((a) => a.id === q.area) || 0, a = evalFight(ctx, q._L, q._setup, e, area, true), b = evalFight(ctx, q._L, { ...q._setup, belt: [...(q._setup.belt || []), x.id] }, e, area, true);
+        const va = score(a, q.skill), vb = score(b, q.skill); if (!(va > 0) || !(vb > 0)) continue;
+        const now = q.hours * va / vb; h += q.hours; saved += q.hours - now;
+        used += now * (mine ? b.shotsHr ?? b.attacksHr : !of || CM.enemyStyleOf(ctx.O, e, short(e.Stances?.[0]?.Stance || "Stab")) === of ? b.enemyAttacksHr : 0);
+      }
+      if (h > 0) (out[style] = out[style] || []).push({ id: x.id, name: x.name, h, saved, used, marks: used / x.qty * x.marks });
+    }
+  }
+  return out;
 }
 
 // what each star node you don't have would add to the XP/hr of every combat skill: the fights your route has to 99, fought

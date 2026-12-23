@@ -10,6 +10,7 @@ const { stockItems } = require("./skills2");
 const { wallet } = require("./upgrades");
 const { combatState, quiver } = require("./combatstate");
 const { autoEatShare, eatHeal, safeHpLevel } = require("./danger");
+const clothes = require("./clothes");
 
 const SKILLS = ["Woodcutting", "Fishing", "Mining", "Astrology", "Smithing", "Crafting", "Fletching", "Runecrafting", "Beastcrafting", "Cooking", "Herblore", "Firemaking", "Thieving", "Agility", "Hunting", "Farming", "Ranching"];
 const PASSIVE = new Set(["Farming", "Ranching"]);
@@ -24,7 +25,7 @@ const segsOut = (segs) => (segs || []).map((sg) => ({
   gather: (sg.gather || []).map((g) => ({ id: g.id, item: g.item, how: g.how, qty: g.qty, h: g.h, plots: !!g.plots, risk: g.risk || null, gp: g.gp || 0 })),
   // what the step uses up in all, so the page can count your bank against it
   use: (sg.use || []).map((u) => ({ id: u.id, need: Math.ceil(u.need) })),
-  buys: (sg.buys || []).map((b) => ({ id: b.id, name: b.name, gp: b.gp, hours: b.hours, guild: b.guild, mats: (b.mats || []).map((m) => ({ id: m.id, item: m.item, qty: m.qty })) })),
+  buys: (sg.buys || []).map((b) => ({ id: b.id, name: b.name, wear: b.wear, gp: b.gp, hours: b.hours, guild: b.guild, mats: (b.mats || []).map((m) => ({ id: m.id, item: m.item, qty: m.qty })) })),
   ranks: (sg.ranks || []).map((r) => ({ id: r.id, name: r.name, gives: r.gives })),
   unlocks: (sg.unlocks || []).map((u) => ({ name: u.name, by: u.by, qty: u.qty, item: u.item, hours: u.hours, key: u.key,
     // what it uses up (a chest key's lockpicks), and for a key how to tell from your bank that you have it
@@ -33,7 +34,7 @@ const segsOut = (segs) => (segs || []).map((sg) => ({
   tasks: (sg.tasks || []).map((t) => ({ task: t.task, what: t.what, points: t.points, mode: t.mode, hours: t.hours, how: t.how, note: t.note, mats: t.mats || null, use: t.use?.length ? t.use.map((u) => ({ id: u.id, item: u.item, need: Math.ceil(u.need) })) : undefined, wait: t.wait || null, waitH: t.waitH || 0, ahead: t.ahead || 0, risk: t.risk || null, food: t.food || undefined, have: t.have, need: t.need, type: t.type, level: t.level })),
 }));
 
-function masterPlan({ game, components, guildRanks, xpTable, levelOf, bestGpHr, combat, routes0, agilityHours, agilityHits, agilitySplit, agilityTechs, combatUse, plan, pool = null }) {
+function masterPlan({ game, components, guildRanks, xpTable, levelOf, bestGpHr, combat, routes0, agilityHours, agilityHits, agilitySplit, agilityTechs, agilityMarks, combatUse, plan, pool = null }) {
   const O = game.Objects;
   const comps = JSON.parse(JSON.stringify(components));
   const xpOf = (sk) => comps["MelvorBase:" + sk]?.Experience || 0;
@@ -150,20 +151,46 @@ function masterPlan({ game, components, guildRanks, xpTable, levelOf, bestGpHr, 
     const A = comps["MelvorBase:Agility"], T = (A.Techniques = { ...(A.Techniques || {}) });
     for (const [id, x] of Object.entries(agilityTechs)) T["MelvorBase:" + id] = Math.max(typeof T["MelvorBase:" + id] === "number" ? T["MelvorBase:" + id] : 0, x);
   };
+  // Clothes for Agility Marks: the gathering skills work for every other skill, so their sets go on as soon as the marks and
+  // the level are there, not when that skill's own turn comes. Marks you hold only compete with other sets: of each skill's
+  // best set you can pay for, the one that saves the most hours per mark comes first. The next step lists them (`early`)
+  const GATHER = ["Mining", "Woodcutting", "Fishing"], MARK = clothes.MARK;
+  const lastSet = new Map(), unworn = (sk) => { const u = lastSet.get(sk); return u && u.xp === xpOf(sk) ? u : null; };
+  const dress = () => {
+    const out = [];
+    for (;;) {
+      const { BON, models, extras } = build(), marks = bag.pool[MARK] || 0, best = new Map();
+      for (const s of clothes.forSale(O, BON, stock0).reverse()) {
+        const q = s.Costs.Items[0]?.Quantity || 0, back = unworn(s.skill)?.q || 0, m = [...models, ...extras].find((x) => x.skill === s.skill);
+        if (!GATHER.includes(s.skill) || best.has(s.skill) || shopGot.has(s.Id) || q > marks + back || !m?.rerate || levelOf(xpOf(s.skill)) < s.level || s.pieces.every((p) => BON.equipped.has(p.id))) continue;
+        const top = (rs) => Math.max(0, ...rs.filter((r) => r.unlocked).map((r) => r.xpPerHr || 0)), a = top(m.rerate([])), b = top(m.rerate(clothes.gives(O, BON, s)));
+        const saves = a > 0 && b > a * 1.0001 ? (routes0[s.skill]?.hours || 0) * (1 - a / b) : 0;
+        if (saves > 0) best.set(s.skill, { s, q, gain: b / a - 1, worth: q ? saves / q : Infinity });
+      }
+      const top = [...best.values()].sort((x, y) => y.worth - x.worth)[0]; if (!top) return out;
+      // the set before it never got used (not one XP in that skill since): skip it and go straight to this one
+      const u = unworn(top.s.skill); if (u) { u.L.splice(u.L.indexOf(u.x), 1); shopGot.delete(u.x.id); top.gain = (1 + u.x.gain) * (1 + top.gain) - 1; }
+      shopGot.add(top.s.Id); bag.pool[MARK] = marks + (u?.q || 0) - top.q;
+      const x = { id: top.s.Id, name: top.s.DisplayName, skill: top.s.skill, gp: 0, hours: 0, gain: top.gain, ...(top.s.missing.length ? {} : { wear: true }), mats: top.q ? [{ id: MARK, item: "Agility Mark", qty: top.q }] : [] };
+      out.push(x); lastSet.set(top.s.skill, { L: out, x, q: top.q, xp: xpOf(top.s.skill) });
+    }
+  };
+  const stock0 = stockItems(components), early = []; // [which step comes next, what to buy before it]
   for (const sk of order) {
     growPassive(clock);
+    { const L = dress(); if (L.length) early.push([steps.length, L]); }
     if (fights.has(sk)) { fightStep(sk); continue; }
     // Agility on courses that are safe now: the course planner's levels and hours (its guild tasks come with the rest)
     if (sk === "Agility:safe") {
       const a = comps["MelvorBase:Agility"], from = levelOf(a.Experience);
-      a.Experience = Math.max(a.Experience, xpTable[split.safeTo]); clock += split.safeHours;
+      a.Experience = Math.max(a.Experience, xpTable[split.safeTo]); clock += split.safeHours; bag.pool[MARK] = (bag.pool[MARK] || 0) + (agilityMarks?.safe || 0);
       steps.push({ phase: 1, skill: "Agility", part: "safe", from, to: split.safeTo, hours: split.safeHours, clock, alone: split.safeHours, gained: [] });
       continue;
     }
     const lv0 = levelOf(xpOf(sk));
     // the safe part already took Agility to 99: what's left are the techniques no safe course could train (agility.js `end`)
     if (sk === "Agility" && split && lv0 >= TARGET) {
-      trainTechs(); clock += split.restHours;
+      trainTechs(); clock += split.restHours; bag.pool[MARK] = (bag.pool[MARK] || 0) + (agilityMarks?.rest || 0);
       steps.push({ segments: [], phase: 1, skill: sk, from: lv0, to: lv0, hours: split.restHours, clock, alone: split.restHours, gained: [], hp: levelOf(xpOf("Hitpoints")), techs: true });
       continue;
     }
@@ -188,12 +215,14 @@ function masterPlan({ game, components, guildRanks, xpTable, levelOf, bestGpHr, 
     if (r.at99) { doneTasks[sk] = [...(doneTasks[sk] || []), ...r.at99.done]; preProgress[sk] = r.at99.progress; delete preActs[sk]; addActs(r.at99.acts); }
     for (const sg of r.segments) if (sg.from < TARGET) { for (const k of sg.ranks || []) ranksGot.add(k.id); for (const b of sg.buys || []) shopGot.add(b.id); }
     keepLeft(r.at99?.left);
+    if (sk === "Agility") bag.pool[MARK] = (bag.pool[MARK] || 0) + ((split ? agilityMarks?.rest : agilityMarks?.all) || 0);
     clock += h;
     // Agility: the Hitpoints it's done with (its risks are worked out at that level), and the level it waited for
     const hpAt = sk === "Agility" ? levelOf(xpOf("Hitpoints")) : 0;
     steps.push({ segments: segsOut(r.segments.filter((x) => x.from < TARGET)), phase: 1, skill: sk, from: lv0, to: TARGET, hours: h, clock, alone: sk === "Agility" && agilityHours > 0 ? h : routes0[sk].hoursTo99, gained, firstAction: r.segments.find((x) => x.action)?.action || null,
       ...(hpAt ? { hp: hpAt } : {}), ...(hpAt && agiHp && hpAt >= agiHp ? { waitHp: agiHp } : {}) });
   }
+  { const L = dress(); if (L.length) early.push([steps.length, L]); }
   // phase 2: quickest guild first. Each is planned twice: on its own for the order, then in that order with what the
   // guilds before it left in the bank
   growPassive(clock);
@@ -268,12 +297,13 @@ function masterPlan({ game, components, guildRanks, xpTable, levelOf, bestGpHr, 
     p2At += p.hours;
   }
   for (const p of p2) { clock += p.hours; steps.push({ phase: 2, ...p, clock, segments: segsOut(all[p.skill].segments) }); }
+  for (const [i, L] of early) if (L.length) { const s = steps.slice(i).find((x) => !x.already && !x.error); if (s) s.early = [...(s.early || []), ...L]; }
   const passive = SKILLS.filter((s) => PASSIVE.has(s) && comps["MelvorBase:" + s] && routes0[s]).map((s) => { const r = routes0[s]?.error ? all[s] : routes0[s]; return r && !r.error ? { skill: s, hours: r.hours, to99: r.hoursTo99 } : { skill: s, error: (r || routes0[s])?.error || "no route" }; });
   const sumAlone99 = skillOrder.reduce((a, s) => a + (s === "Agility" && agilityHours > 0 ? agilityHours : routes0[s]?.hoursTo99 || 0), 0);
   const sumAloneAll = skillOrder.reduce((a, s) => a + (routes0[s]?.hours || 0) - (s === "Agility" && agilityHours > 0 ? (routes0[s]?.hoursTo99 || 0) - agilityHours : 0), 0);
   const to99 = steps.filter((x) => x.phase === 1 && !x.error).reduce((a, x) => a + (x.hours || 0), 0);
   return {
-    steps, passive, to99, total: clock, growAhead: [...ahead.values()].sort((a, b) => a.at - b.at).map((a) => ({ ...a, qty: Math.ceil(a.qty) })), sumAlone99, sumAloneAll, order: skillOrder, useSig: combatUse ? combatUse.sig : null,
+    steps, passive, to99, total: clock, marksLeft: Math.floor(bag.pool[MARK] || 0), growAhead: [...ahead.values()].sort((a, b) => a.at - b.at).map((a) => ({ ...a, qty: Math.ceil(a.qty) })), sumAlone99, sumAloneAll, order: skillOrder, useSig: combatUse ? combatUse.sig : null,
     blockers: Object.fromEntries([...hard.entries()].filter(([, v]) => v.size).map(([k, v]) => [k, [...v]])),
     feeds: Object.fromEntries([...soft.entries()].filter(([, v]) => v.size).map(([k, v]) => [k, [...v]])),
   };

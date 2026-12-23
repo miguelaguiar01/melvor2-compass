@@ -3,6 +3,7 @@
 const { short, price, miningStats } = require("./models");
 const M = require("./mechanics");
 const { nodePlans, starMap } = require("./starnodes");
+const clothes = require("./clothes");
 
 const GP = "MelvorBase:GoldPieces";
 const asInt = (v) => {
@@ -246,18 +247,24 @@ function upgradePlan({ O, components, BON, models, extras, levelOf, gpBoard, bes
   // the bank-space purchases all share a name; say which skill (and tier) each one comes from
   const ROMAN = ["", "I", "II", "III", "IV", "V", "VI"];
   const bankName = (sp) => { const m = /^BankSpace([A-Za-z]+?)(\d+)$/.exec(sp.Id); return m ? sp.DisplayName + " (" + m[1].replace(/([a-z])([A-Z])/g, "$1 $2") + " " + (ROMAN[+m[2]] || m[2]) + ")" : sp.DisplayName; };
+  const setText = (s) => { const worn = s.pieces.filter((p) => !s.missing.includes(p.id)).length; return `${s.pieces.length > 1 ? `${s.pieces.length} pieces` : "Gloves"}, in the shop under Agility${worn ? `. You have ${worn}` : ""}`; };
   const out = [];
-  for (const sp of O.ShopPurchase) {
+  // clothes and gloves for Agility Marks are sold as items: here each set is one purchase, worth what it changes against
+  // what you wear now (clothes.js). A set you have, or one that's no better than what you wear, isn't listed
+  const sets = clothes.forSale(O, BON, bank).filter((s) => s.missing.length), bonOf = (x) => (clothes.isSet(x.Id) ? clothes.gives(O, BON, x) : BON.bonusesOf(x.Provides?.Bonuses));
+  const canBuy = (s) => lvl(s.skill) >= s.level && (bank[clothes.MARK] || 0) >= s.Costs.Items[0].Quantity;
+  for (const sp of [...O.ShopPurchase, ...sets]) {
     if (ownedShop.has(sp.Id)) continue;
+    const set = clothes.isSet(sp.Id); if (set && sets.some((s) => s.skill === sp.skill && s.order > sp.order && canBuy(s))) continue; // the better one is in reach
     const sub = short(sp.Subcategory);
     // items you buy (materials, ammo, gear, quest and arena rewards) aren't upgrades; nor are test-only entries
     if ((sp.Provides?.Items || []).length || /QuestRewards|AgilityArenaRewardShop/.test(sub)) continue;
     if ((sp.DisplayRequirements || []).some((q) => /DemoLocked/.test(q.Type))) continue;
-    const bonuses = BON.bonusesOf(sp.Provides?.Bonuses);
+    const bonuses = bonOf(sp);
     // old entries nothing in the game uses any more (the pre-toolbelt axes, pickaxes and rods)
     const globals = sp.Provides?.Bonuses?.Global || [];
     if (!bonuses.length && !globals.length && !(refs[sp.Id] || []).length) continue;
-    const skill = shopSkill(sp);
+    const skill = set ? sp.skill : shopSkill(sp);
     const { chain, blockers } = costChain(sp);
     // the shop hides a purchase until its display requirements are met (ShopPurchaseView.UpdateVisibility); one that asks
     // for more than level 99 (the Bonfire: Firemaking 121) isn't in the game yet
@@ -271,7 +278,7 @@ function upgradePlan({ O, components, BON, models, extras, levelOf, gpBoard, bes
     }
     // only show the next tier or two of a chain, not the whole ladder
     if (chain.length > 2) continue;
-    const allBon = chain.flatMap((x) => BON.bonusesOf(x.Provides?.Bonuses));
+    const allBon = chain.flatMap(bonOf);
     const cur = {}, mats = {};
     for (const x of chain) {
       for (const c of x.Costs?.Currencies || []) cur[c.Currency] = (cur[c.Currency] || 0) + c.Quantity;
@@ -307,10 +314,12 @@ function upgradePlan({ O, components, BON, models, extras, levelOf, gpBoard, bes
     const gpGain = v.gpBefore > 0 ? v.gpAfter / v.gpBefore - 1 : 0;
     // when the skill loses GP (upkeep bigger than what it makes), a % means nothing: count the GP/hr it saves
     const gpSaved = v.gpBefore <= 0 && v.gpAfter > v.gpBefore ? v.gpAfter - v.gpBefore : 0;
+    if (set && (xpGain < -1e-4 || !(xpGain > 1e-4 || gpGain > 1e-4 || gpSaved > 0.5))) continue; // slower than what you wear
     const ready = !blockers.length && gpShort === 0 && matRows.every((m) => !m.missing) && otherCur.every((c) => c.have == null || c.have >= c.need);
     out.push({
       id: sp.Id, name: bankName(sp), skill, category: sub.replace(/([a-z])([A-Z])/g, "$1 $2"), chain: chain.map((x) => x.DisplayName), tiers, firstReady,
-      effects: effectsOf(chain.map((x) => [...BON.bonusesOf(x.Provides?.Bonuses), ...distBon(x)])), what: [globalText(chain), whatOf(sp)].filter(Boolean).join(". "),
+      effects: effectsOf(set ? bonuses.filter((b) => b.name !== "PercentMaxInterval").map((b) => [b.name === "PercentMinInterval" ? { ...b, name: "PercentInterval" } : b]) // a set moves both ends of the catch time alike
+         : chain.map((x) => [...BON.bonusesOf(x.Provides?.Bonuses), ...distBon(x)])).filter((e) => Math.abs(e.value) > 1e-9), what: set ? setText(sp) : [globalText(chain), whatOf(sp)].filter(Boolean).join(". "),
       gp: cur[GP] || 0, gpShort, otherCur, mats: matRows, blockers, ready,
       hours: blockers.length ? null : hours, cantMake, gpHours, matHours,
       xpBefore: v.xpBefore, xpAfter: v.xpAfter, xpGain, gpGain, gpSaved, gpBefore: v.gpBefore, gpAfter: v.gpAfter,

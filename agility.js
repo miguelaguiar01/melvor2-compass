@@ -10,6 +10,7 @@
 // Route: from your current save, a greedy search that values each hour by how much end-game grind it saves
 // (dual prices of an end-game linear program) plus marks at the post-99 farming rate, re-deciding at every level-up.
 const M = require("./mechanics");
+const { usedUp } = require("./clothes");
 const { stats } = require("./models");
 const short = (id) => String(id || "").replace(/^MelvorBase:/, "");
 
@@ -134,7 +135,8 @@ function buildData(O) {
     id: b.Id, rank: short(b.Requirements?.[0]?.Data?.Rank), bonus: addBonuses({}, b.Rewards?.Bonuses?.Component),
   }));
   const paths = courses.flatMap((c) => c.paths);
-  return { techs, courses, paths, pathOf: new Map(paths.map((p) => [p.id, p])), sets, stew, ranks, rankBonus, ticketGp };
+  const sheets = usedUp(O).filter((x) => /AgilityUtility$/.test(x.slot)).map((x) => ({ ...x, bonus: addBonuses({}, x.bonuses.Component) }));
+  return { techs, sheets, courses, paths, pathOf: new Map(paths.map((p) => [p.id, p])), sets, stew, ranks, rankBonus, ticketGp };
 }
 
 // ---- one lap of a path: exact expectation via the obstacle Markov chain ----
@@ -210,7 +212,7 @@ function evalPathRaw(P, st) {
     return b[0] >= 1 - 1e-12 ? Infinity : a[0] / (1 - b[0]);
   };
   const Z = new Array(n).fill(0);
-  const sec = solve(t, Z, Z), hp = solve(Z, Z, h), fails = solve(Z, Z, p.map((x) => 1));
+  const sec = solve(t, Z, Z), hp = solve(Z, Z, h), fails = solve(Z, Z, p.map((x) => 1)), tries = solve(p.map(() => 1), Z, Z);
   // marks: each lap ends by rolling ONE reward on a random obstacle; it is paid when that obstacle is cleared,
   // and any failure before then wipes it. So marks/lap = (1/n) * sum_j reward_j * P(clear obstacle j with no failure yet).
   // With KeepObstacleRewardOnFail (an Astrology node) a fail no longer wipes it: OnObstacleFailed.
@@ -227,7 +229,7 @@ function evalPathRaw(P, st) {
   const txp = {};
   if (P.course.givesTxp) for (const tc of st.techs) if (st.unlocked.has(tc.id) && P.obs.some((o) => o.tech === tc.id)) txp[tc.id] = Math.max(1, P.txp * (tc.id === P.course.primary ? 1 : 0.25));
   const perHr = isFinite(sec) && sec > 0 ? 3600 / sec : 0;
-  return { sec, laps: perHr, xp, txp, marks, hp, fails, maxHit, minP: Math.min(...p), tokens: P.course.tokens, tickets: P.course.tickets * (1 - clamp((bag0.EntryCostPreservationChance || 0) + (bag0["EntryCostPreservationChance@" + P.course.location] || 0))) };
+  return { sec, laps: perHr, xp, txp, marks, hp, fails, tries, maxHit, minP: Math.min(...p), tokens: P.course.tokens, tickets: P.course.tickets * (1 - clamp((bag0.EntryCostPreservationChance || 0) + (bag0["EntryCostPreservationChance@" + P.course.location] || 0))) };
 }
 
 // ---- tiny simplex: max b.y  s.t.  A y <= 1, y >= 0  (dual of "cover the remaining needs in the fewest hours") ----
@@ -702,6 +704,23 @@ function setup(O, components) {
   return { D, G, init, info, now0, bank, stewOn };
 }
 
+// cheat sheets from the Agility shop (Marks): one technique's obstacles count as 1 level easier, one sheet is used per obstacle
+// you try, whichever technique it is. The one that pays on a step: the hours it takes off must beat the time to earn the
+// marks it uses, less the extra marks it brings in. The route's own hours don't count it
+function sheetOf(D, s, now0, earn) {
+  const P = !s.buy && D.pathOf.get(s.path); if (!P || !s.startTl || !(s.hours > 1)) return null;
+  const tl = Object.fromEntries(D.techs.map((t) => [t.id, Math.floor(((s.startTl[t.id] || 1) + ((s.endTl || s.startTl)[t.id] || 1)) / 2)]));
+  const at = (bag) => evalPathRaw(P, { techs: D.techs, unlocked: new Set(D.techs.filter((t) => s.startLevel >= t.unlock).map((t) => t.id)), tl, bag }), a = at(now0.bag);
+  let best = null;
+  for (const x of D.sheets) {
+    if (s.startLevel < x.level || !(a.laps > 0)) continue;
+    const bag = { ...now0.bag }; for (const [k, v] of Object.entries(x.bonus)) bag[k] = (bag[k] || 0) + v;
+    const b = at(bag), gain = b.laps / a.laps - 1; if (!(gain > 1e-3)) continue;
+    const h = s.hours / (1 + gain), saved = s.hours - h, uses = h * b.laps * b.tries, marks = Math.ceil(uses / x.qty) * x.marks, back = h * b.laps * b.marks - s.hours * a.laps * a.marks, net = saved - (marks - back) / earn;
+    if (net > 0 && (!best || net > best.net)) best = { id: x.id, name: x.name, gain, saved, uses, qty: Math.ceil(uses / x.qty) * x.qty, marks, back, net };
+  }
+  return best;
+}
 function report(D, G, init, info, now0, bank, stewOn, scen) {
   const tname = Object.fromEntries(D.techs.map((t) => [t.id, t.name]));
   const strip = (r) => {
@@ -726,6 +745,8 @@ function report(D, G, init, info, now0, bank, stewOn, scen) {
     for (const k of r.ranks) { const st = r.steps.find((x) => !x.buy && x.endHours >= k.hours - 1e-6) || r.steps[r.steps.length - 1]; if (st) (st.ranks = st.ranks || []).push(k.rank); }
     return r;
   };
+  const earn = Math.max(1, ...D.paths.filter((P) => available(D, now0, info, P)).map((P) => { const e = evalPath(P, now0); return e.marks * e.laps; }));
+  if (scen[0]?.key === "light-fast") for (const s of scen[0].steps) { const x = sheetOf(D, s, now0, earn); if (x) s.sheet = x; }
   scen.forEach(strip);
 
   // every course at your current state

@@ -806,7 +806,7 @@ test("Windows registry text keeps its accents", { skip: process.platform !== "wi
 
 test("page: a skill step's gather rows count your bank once, in Plan order", () => {
   const html = fs.readFileSync(path.join(ROOT, "dashboard.html"), "utf8");
-  assert.match(html, /gath: g, segUse/); assert.match(html, /\(it\.supply \|\| it\.gath \|\| it\.keyIds\) && it\.done/); assert.match(html, /\$\{fmt\(Math\.min\(m\.have, m\.need\)\)\}\/\$\{fmt\(m\.need\)\} \$\{esc\(m\.name\)\}/); assert.match(html, /class="d bcost">\$\{upCost\(u\)\}/);
+  assert.match(html, /gath: g, segUse/); assert.match(html, /\(it\.supply \|\| it\.gath \|\| it\.keyIds\) && it\.done/); assert.match(html, /\$\{fmt\(Math\.min\(m\.have, m\.need\)\)\}\/\$\{fmt\(m\.need\)\} \$\{esc\(marksOf\(m\.id, m\.name\)\)\}/); assert.match(html, /class="d bcost">\$\{upCost\(u\)\}/);
 });
 
 // ---------- Settings (settings.js): every switch on the Settings page goes through merge, so bad input can't get in ----------
@@ -1144,7 +1144,8 @@ test("routes: an upgrade that only opens the next tier is bought with it, in ord
   const R = routePlan({ ...env, bestGpHr: 1e6, only: "Herblore", noFast: true }).routes.Herblore, seen = [];
   const id = (v) => String(v).split(":").pop(), own = new Set(R.segments.flatMap((s) => s.buys.map((b) => b.id)));
   assert.ok(own.size > 0, "it buys something");
-  for (const b of R.segments.flatMap((s) => s.buys)) { for (const q of O.ShopPurchase.find((x) => x.Id === b.id).Requirements || []) if (id(q.Type) === "ShopPurchase" && own.has(id(q.Data.ShopPurchase))) assert.ok(seen.includes(id(q.Data.ShopPurchase)), b.name + " before its earlier tier"); seen.push(b.id); }
+  for (const b of R.segments.flatMap((s) => s.buys)) { for (const q of O.ShopPurchase.find((x) => x.Id === b.id)?.Requirements || []) // gloves for marks (clothes.js) have no tier before them
+    if (id(q.Type) === "ShopPurchase" && own.has(id(q.Data.ShopPurchase))) assert.ok(seen.includes(id(q.Data.ShopPurchase)), b.name + " before its earlier tier"); seen.push(b.id); }
 });
 
 test("upgrades: a locked one lists the tiers to buy first, in order", async () => {
@@ -1513,4 +1514,48 @@ test("routes: a guild rank says what it gives in plain words", async () => {
   const { routePlan } = require(path.join(ROOT, "routes")), { env } = await ctxOf();
   const ranks = routePlan({ ...env, bestGpHr: 50000, only: "Fletching", noFast: true }).routes.Fletching.segments.flatMap((s) => s.ranks || []), G = ranks.flatMap((r) => r.gives);
   assert.ok(ranks.length && G.includes("+10% Fletching XP"), JSON.stringify(ranks)); assert.ok(G.every((g) => /^([A-Z][A-Za-z ]+: )?[+−][0-9.]+%? [A-Za-z ]+$/.test(g)), JSON.stringify(G));
+});
+
+test("clothes for Agility Marks: every set the shop sells, bought as one, worth exactly what wearing it changes", async () => {
+  const C = require(path.join(ROOT, "clothes")), M = require(path.join(ROOT, "mechanics")), game = require(path.join(ROOT, "gamedata")).loadGameData(), O = game.Objects;
+  const c = (await require(path.join(ROOT, "melvor-save")).parseSave(FIX)).components, A = M.astrologyState(O, c), B = M.bonusEngine(O, c, A, {});
+  const L = C.setsOf(O), by = Object.fromEntries(L.map((s) => [s.Id, s]));
+  assert.equal(L.length, 21, "3 kinds of clothes in 3 tiers, and 2 gloves for 6 skills");
+  assert.equal(by["set:EliteMining"].marks, 28000); assert.equal(by["set:EliteMining"].pieces.length, 4); assert.equal(by["set:EliteMining"].level, 90);
+  assert.ok(!L.some((s) => /Charm|Cheat/.test(s.Id)), "charms and cheat sheets get used up: never a purchase of the plan");
+  // buying it in the plan (bonusEngine puts it on) and what the Plan and Upgrades say it changes are the same numbers
+  const sum = (list, skill) => { const o = {}; for (const b of list) if (String(b.ctx?.Component?.Entity).endsWith(":" + skill)) { const k = b.name + JSON.stringify(b.ctx); o[k] = (o[k] || 0) + b.value; } return o; };
+  const all = (E, skill) => sum(E.activeFor(skill).map((s) => ({ ...s.b, value: s.value })), skill);
+  for (const s of L) {
+    const a = all(B, s.skill), b = all(M.bonusEngine(O, c, A, { extraShop: new Set([s.Id]) }), s.skill), g = sum(C.gives(O, B, s, new Set()), s.skill);
+    for (const k of new Set([...Object.keys(a), ...Object.keys(b), ...Object.keys(g)])) assert.ok(Math.abs((b[k] || 0) - (a[k] || 0) - (g[k] || 0)) < 1e-9, `${s.Id} ${k}: ${a[k] || 0} -> ${b[k] || 0}, says ${g[k] || 0}`);
+  }
+  // a better set takes the place of the one before: they never add up
+  const both = all(M.bonusEngine(O, c, A, { extraShop: new Set(["set:NoviceMining", "set:EliteMining"]) }), "Mining"), one = all(M.bonusEngine(O, c, A, { extraShop: new Set(["set:EliteMining"]) }), "Mining");
+  assert.deepEqual(both, one);
+  // pieces you have cost nothing
+  const s = C.forSale(O, B, { "MelvorBase:EliteMiningHat": 1 }).find((x) => x.Id === "set:EliteMining");
+  assert.equal(s.Costs.Items[0].Quantity, 21000); assert.equal(s.missing.length, 3);
+});
+
+test("clothes in the whole-game plan: bought once, with marks it has, and the plan can be sent between threads", { timeout: 120000 }, async () => {
+  const C = require(path.join(ROOT, "clothes")), { routeEnv } = require(path.join(ROOT, "planenv")), { routePlan } = require(path.join(ROOT, "routes")), { masterPlan } = require(path.join(ROOT, "master")), game = require(path.join(ROOT, "gamedata")).loadGameData();
+  const c = (await require(path.join(ROOT, "melvor-save")).parseSave(FIX)).components, X = [0, 0]; for (let l = 2, a = 0; l <= 121; l++) { a += Math.floor(l - 1 + 300 * Math.pow(2, (l - 1) / 7)); X[l] = Math.floor(a / 4); }
+  const E = routeEnv(game, { components: c, guildRanks: [], bestGpHr: 5e4, xpTable: X, plan: {} }), routes0 = routePlan({ ...E.base, noFast: true }).routes;
+  const marks = require(path.join(ROOT, "skills2")).bankItems(c)[C.MARK] || 0, earned = 50000;
+  const m = masterPlan({ game, components: c, guildRanks: [], xpTable: X, levelOf: E.levelOf, bestGpHr: 5e4, combat: E.base.combat, routes0, agilityHours: 100, agilityMarks: { all: earned, safe: 0, rest: earned }, plan: {} });
+  assert.doesNotThrow(() => structuredClone(m), "it goes from the worker to the server");
+  const buys = m.steps.flatMap((s) => [...(s.early || []), ...(s.segments || []).flatMap((g) => g.buys || [])]).filter((b) => C.isSet(b.id));
+  assert.ok(m.steps.some((s) => s.early?.length), "the gathering sets come before the skills they help");
+  assert.equal(new Set(buys.map((b) => b.id)).size, buys.length, "never the same set twice");
+  assert.ok(m.steps.flatMap((s) => s.early || []).reduce((a, b) => a + (b.mats[0]?.qty || 0), 0) <= marks + earned, "only marks the plan has by then");
+  for (const b of m.steps.flatMap((s) => s.early || [])) assert.ok(b.gain > 0, b.name + " makes the skill faster");
+  const at = {}; m.steps.forEach((s, i) => { for (const b of s.early || []) { if (at[b.skill] != null) assert.ok(m.steps.slice(at[b.skill], i).some((x) => x.skill === b.skill || x.gained?.some((g) => g.skill === b.skill)), b.name + ": the set before it was never used"); at[b.skill] = i; } });
+});
+
+test("cheat sheets: named only where they win back more than their marks cost", async () => {
+  const AG = require(path.join(ROOT, "agility")), game = require(path.join(ROOT, "gamedata")).loadGameData(), c = (await require(path.join(ROOT, "melvor-save")).parseSave(FIX)).components;
+  let first = null; try { AG.agilityPlan(game.Objects, c, { onFirst: (r) => { first = r; throw new Error("enough"); } }); } catch (e) { if (e.message !== "enough") throw e; }
+  const D = AG.buildData(game.Objects); assert.equal(D.sheets.length, 5);
+  for (const s of first.scenarios[0].steps) if (s.sheet) { assert.ok(s.sheet.net > 0 && s.sheet.saved > 0 && s.sheet.saved < s.hours); assert.equal(s.sheet.qty % 1000, 0); assert.ok(s.startLevel >= D.sheets.find((x) => x.id === s.sheet.id).level); }
 });

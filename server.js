@@ -16,6 +16,7 @@ const { guildModel, decodeGuild, liveDone } = require("./guild");
 const { extraModels, bankItems, stockItems, opensOf } = require("./skills2");
 const { autoEatShare, eatHeal, killRisk, rowRisk, safeHpLevel } = require("./danger");
 const { combatUse, slayerFor, prayerFor, makingHours } = require("./supply");
+const { isSet, setsOf } = require("./clothes");
 const { questModel } = require("./quests");
 const { saveSeen, track: trackSession, gained, watch, goldCheck, dropSpread, expectedRate } = require("./session");
 
@@ -254,6 +255,8 @@ const agHitsOf = (a) => (a?.scenarios?.find((x) => x.key === "light-fast")?.step
 const agSplitOf = (a) => { const sc = a?.scenarios?.find((x) => x.key === "light-fast"); return sc?.safeTo ? { safeTo: sc.safeTo, safeHours: sc.safeHours, restHours: sc.hours - sc.safeHours, restHits: sc.steps.filter((s) => !s.buy && !s.safeNow && s.maxHit > 0).map((s) => s.maxHit) } : null; };
 // the technique XP the Agility route ends with: phase 2 starts from it, not from the save
 const agTechsOf = (a) => { const st = (a?.scenarios?.find((x) => x.key === "light-fast")?.steps || []).filter((s) => !s.buy && s.endTxp); return st.length ? st[st.length - 1].endTxp : null; };
+// the Agility Marks that route earns on the way: they buy the clothes in the plan (clothes.js)
+const agMarksOf = (a) => { const L = (a?.scenarios?.find((x) => x.key === "light-fast")?.steps || []).filter((s) => !s.buy), sum = (l) => Math.floor(l.reduce((x, s) => x + (s.marks || 0), 0)); return { all: sum(L), safe: sum(L.filter((s) => s.safeNow)), rest: sum(L.filter((s) => !s.safeNow)) }; };
 const agGateOf = (a) => { let g = 0; if (health) for (const h of agHitsOf(a)) { const l = safeHpLevel(h, health.share); if (l && l <= 99) g = Math.max(g, l); } const sp = agSplitOf(a); return g + (sp ? "|" + sp.safeTo + ":" + Math.round(sp.safeHours) : ""); };
 let routes = { status: "waiting" }, rtBusy = false, rtPending = null, rtWorker = null, master = { status: "waiting" };
 // The whole-game plan needs the routes, the fights (runes and arrows) and the Agility course. They are worked out side by
@@ -276,22 +279,24 @@ function kickMaster() {
     clearTimeout(mTimer); if (wait > 0) { mTimer = setTimeout(kickMaster, wait); return; }
   }
   noHold(); mAsked = sig; mDue++; busySince.rt = Date.now(); rtAgHours = agHoursOf(agility); rtAgGate = agGateOf(agility);
-  rtWorker.postMessage({ masterOnly: true, combatUse: use, agi: { agilityHours: rtAgHours || null, agilityHits: agHitsOf(agility), agilitySplit: agSplitOf(agility), agilityTechs: agTechsOf(agility) } });
+  rtWorker.postMessage({ masterOnly: true, combatUse: use, agi: { agilityHours: rtAgHours || null, agilityHits: agHitsOf(agility), agilitySplit: agSplitOf(agility), agilityTechs: agTechsOf(agility), agilityMarks: agMarksOf(agility) } });
 }
 const noHold = () => { clearTimeout(mTimer); mTimer = null; mHeld = 0; };
 let mAsked = null; // which routes and combat numbers the newest whole-game plan was asked to use
 function routesKey(c, BON) {
   const lv = Object.entries(c).filter(([, v]) => v && typeof v.Experience === "number").map(([k, v]) => short(k) + levelOf(v.Experience)).join(",");
-  const set = (x) => [...(x || [])].sort().join(",");
+  const set = (x) => [...(x || [])].sort().join(","), bankNow = bankItems(c);
   // finished guild tasks too: what's left of a guild changes with each one
   let done = 0; for (const [cid, comp] of Object.entries(c)) if (comp?.MasteryGuild?._raw) try { for (const [id, r] of Object.entries(decodeGuild(comp.MasteryGuild._raw))) if (liveDone(game.Objects, id, r)) done++; } catch {}
-  return [lv, done, set(BON.ownedShop), set(BON.ranks), set(BON.equipped), set(BON.nodes), set(BON.pets), SET.planSig(settings), Math.floor(Date.now() / 1800e3)].join("|");
+  return [lv, done, set(BON.ownedShop), set(BON.ranks), set(BON.equipped), setsOf(game.Objects).flatMap((s) => s.pieces).filter((p) => bankNow["MelvorBase:" + p.id] > 0).map((p) => p.id).join(","), set(BON.nodes), set(BON.pets), SET.planSig(settings), Math.floor(Date.now() / 1800e3)].join("|");
 }
 // materials a step uses: their icons, and names for what each gathered item is made from
 function decoUse(list) {
   const ic = (id) => toUrl(ITEM_ICON.get(short(id)) || ICON_OF.get(short(id)));
   for (const u of list || []) { u.icon = ic(u.id); for (const x of u.from || []) { x.item = ITEM_NAME.get(x.id) || short(x.id); x.icon = ic(x.id); } }
 }
+// clothes and gloves for Agility Marks (clothes.js): the picture of the shirt, or the gloves
+const setIcon = (id) => (isSet(id) ? toUrl(ITEM_ICON.get(short(id).slice(4) + "Body") || ITEM_ICON.get(short(id).slice(4))) : null);
 // the things to get before a step (a skill's gathering, a fight's food, runes and ammo) show the item's own picture
 function decoGather(st) {
   const L = [...(st.segments || []).flatMap((sg) => sg.gather || []), ...(st.supply || []).flatMap((q) => [q?.main, ...(q?.stops || [])]).flatMap((q) => q?.rows || [])];
@@ -306,7 +311,7 @@ function decorateRoutes(r) {
   for (const [sk, rt] of Object.entries(r.routes || {})) {
     rt.icon = skillIcon(sk);
     for (const sg of rt.segments || []) {
-      sg.icon = iconOf.get(sk + "|" + sg.actionId) || null; for (const b of sg.buys || []) { b.icon = ic(b.id); decoUse(b.mats); }
+      sg.icon = iconOf.get(sk + "|" + sg.actionId) || null; for (const b of sg.buys || []) { b.icon = setIcon(b.id) || ic(b.id); decoUse(b.mats); }
       decoUse(sg.use); for (const u of sg.unlocks || []) decoUse(u.use); for (const x of sg.tasks || []) decoUse(x.use);
     }
   }
@@ -325,7 +330,7 @@ function kickRoutes(c, BON, bestGpHr) {
         master = m.ok ? { status: "ok", key: m.key, at: Date.now(), ...m.m } : keepOk(master, m.error, m.key);
         if (mDue) master.computing = true;
         // the Plan page lists each step's materials with their icons, like the skill routes
-        if (master.steps) for (const st of master.steps) { decoGather(st); if (!st.combat) st.icon = skillIcon(st.skill); for (const sg of st.segments || []) { decoUse(sg.use); for (const b of sg.buys || []) decoUse(b.mats); for (const u of sg.unlocks || []) decoUse(u.use); for (const x of sg.tasks || []) decoUse(x.use); } }
+        if (master.steps) for (const st of master.steps) { decoGather(st); for (const b of st.early || []) { b.icon = setIcon(b.id); decoUse(b.mats); } if (!st.combat) st.icon = skillIcon(st.skill); for (const sg of st.segments || []) { decoUse(sg.use); for (const b of sg.buys || []) { b.icon = setIcon(b.id); decoUse(b.mats); } for (const u of sg.unlocks || []) decoUse(u.use); for (const x of sg.tasks || []) decoUse(x.use); } }
         state.master = master; markAgility();
         try { recraft(); } catch (e) { noteErr("combat gear", e); }
         return;

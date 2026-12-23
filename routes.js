@@ -17,6 +17,7 @@ const { statReq } = require("./mechanics");
 const { wallet, goldRate } = require("./upgrades");
 const { autoEatShare, eatHeal, killRisk } = require("./danger");
 const { anyOf } = require("./gamedata");
+const clothes = require("./clothes");
 
 const GP = "MelvorBase:GoldPieces";
 const TARGET = 99;
@@ -104,6 +105,7 @@ function routePlan(opts) {
   // the rows to choose from: the safe ones, unless every open one can kill you
   const safeRows = (rows) => { if (!careful) return rows; const s = rows.filter((r) => !r.risk); return s.some((r) => r.unlocked && r.xpPerHr > 0) ? s : rows; };
   const ITEM_BY = new Map(); for (const x of O.Item || []) { if (!ITEM_BY.has("MelvorBase:" + x.Id)) ITEM_BY.set("MelvorBase:" + x.Id, x); if (!ITEM_BY.has(x.Id)) ITEM_BY.set(x.Id, x); }
+  const SETS = clothes.forSale(O, BON, stock); // clothes and gloves for Agility Marks: bought as a set, worn instead of what's there
   const itemName = (id) => { const it = ITEM_BY.get(id); return it?.DisplayName?.Singular || it?.DisplayName || short(id); };
   // why a skill can't be planned at level L, in words: the first thing it could train and what that still needs
   // one level that would mostly be waiting (over this many hours, and 10x the work) for your plots or animals to make the
@@ -192,6 +194,8 @@ function routePlan(opts) {
     let xp = xp0;
     const owned = new Set(BON.ownedShop), ranks = new Set(BON.ranks);
     const extra = [];
+    // what a purchase gives you: for clothes, the difference with what you'd be wearing by then
+    const givesOf = (sp, own = owned) => (clothes.isSet(sp.Id) ? clothes.gives(O, BON, sp, own) : BON.bonusesOf(sp.Provides?.Bonuses));
     let gold = gold0, goldEarned = 0;
     const coins = { ...W }; // every other currency (Slayer coins...): what this route has left to spend
     const otherCosts = (sp) => (sp.Costs?.Currencies || []).filter((c) => c.Currency !== GP);
@@ -544,7 +548,7 @@ function routePlan(opts) {
     const touches = (sp) => (BON.bonusesOf(sp.Provides?.Bonuses) || []).some((b) => short(b.ctx?.Component?.Entity) === skill);
     const unlockIds = new Set();
     for (const r of B[skill](comp, levelOf(xp0)).rows) for (const q of REQ.get(r.id) || []) if (short(q.Type) === "ShopPurchase") unlockIds.add(short(q.Data?.ShopPurchase));
-    const shopFor = O.ShopPurchase.filter((sp) => !SKIP_SUB.test(short(sp.Subcategory)) && (touches(sp) || unlockIds.has(sp.Id)));
+    const shopFor = [...O.ShopPurchase.filter((sp) => !SKIP_SUB.test(short(sp.Subcategory)) && (touches(sp) || unlockIds.has(sp.Id))), ...SETS.filter((s) => s.skill === skill && s.pieces.some((p) => !BON.equipped.has(p.id)))];
     const available = (sp, L) => {
       if (owned.has(sp.Id)) return false;
       for (const r of sp.Requirements || []) {
@@ -587,6 +591,9 @@ function routePlan(opts) {
       return { h, gp, goldShort: short1, mats };
     }
 
+    // Agility Marks in the bank aren't free when there aren't enough for every set: what one takes, another has to earn. So a set
+    // is judged on all its marks, and (with the marks at hand) on the guild tasks it speeds up too, not only the way to 99
+    const markH = (sp) => { const q = clothes.isSet(sp.Id) ? sp.Costs.Items[0]?.Quantity || 0 : 0, b = Math.min(q, pool[clothes.MARK] || 0); return !b || (pool[clothes.MARK] || 0) >= SETS.reduce((a, s) => a + (owned.has(s.Id) ? 0 : s.Costs.Items[0]?.Quantity || 0), 0) ? 0 : b * (unit(clothes.MARK)?.h || 0); };
     // a purchase with the earlier tiers it still needs, in buying order
     const tiersOf = (sp, out = [], d = 0) => { if (!owned.has(sp.Id) && !out.includes(sp) && d < 12) { for (const q of sp.Requirements || []) if (short(q.Type) === "ShopPurchase") { const pre = O.ShopPurchase.find((y) => y.Id === short(q.Data.ShopPurchase)); if (pre) tiersOf(pre, out, d + 1); } out.push(sp); } return out; };
     // what they cost together: the gold you have pays for the first ones
@@ -743,6 +750,7 @@ function routePlan(opts) {
       // nothing by itself still opens the next one: earlier tiers are bought with the one they lead to
       const xpLeft = Math.max(0, XP_TABLE[TARGET] - xp);
       const worth1 = (rs) => { if (passive) return rateOf(rs); let b = 0; for (const r of safeRows(rs)) if (r.unlocked && r.xpPerHr > b) b = Math.max(b, evalRow(r, xpLeft, false)?.eff || 0); return b; };
+      const guildLeft = () => { const by = {}; for (const g of open()) if (g.hours > 0 && g.row) by[g.row] = Math.max(by[g.row] || 0, g.hours * (1 - (progress.get(g.task) || 0))); return Object.values(by).reduce((a, x) => a + x, 0); };
       for (let k = 0; k < 8 && xpLeft > 0 && m.rerate; k++) {
         const rNow = worth1(rows); if (!(rNow > 0)) break;
         let pick = null;
@@ -751,12 +759,13 @@ function routePlan(opts) {
           if (!chain) continue;
           const rj = rejected.get(sp.Id);
           if (rj && rj.owned === owned.size && rj.ranks === ranks.size && L < rj.level + 5) continue;
-          const bon = chain.flatMap((x) => BON.bonusesOf(x.Provides?.Bonuses));
+          const bon = chain.flatMap((x) => givesOf(x));
           const rr = bon.length ? new Map(m.rerate([...extra, ...bon]).map((y) => [y.id, y])) : null;
           const own2 = new Set([...owned, ...chain.map((x) => x.Id)]);
           const rB = worth1(rows.map((r) => { const y = rr?.get(keyOf(r)), q = y?.full ? { ...r, ...y, inputs: keyed.has(r.id) ? noPick(y.inputs) : y.inputs, actHr: (y.perHr || 0) / (y.successRate || 1) } : y ? { ...r, xpPerHr: y.xpPerHr } : r; return { ...q, unlocked: unlockedNow(r, L, own2) }; }));
           const cost = chainCost(chain);
-          const saved = rB > rNow * 1.0001 ? (xpLeft / rNow) * (1 - rNow / rB) : 0;
+          const saved = rB > rNow * 1.0001 ? (xpLeft / rNow + (clothes.isSet(sp.Id) && cost && !cost.h ? guildLeft() : 0)) * (1 - rNow / rB) : 0;
+          if (cost) cost.h += markH(sp);
           if (!cost || saved - cost.h <= 0) { rejected.set(sp.Id, { owned: owned.size, ranks: ranks.size, level: L }); continue; }
           if (!pick || saved - cost.h > pick.net) pick = { sp, chain, net: saved - cost.h, gain: rB / rNow - 1, saved };
         }
@@ -764,9 +773,9 @@ function routePlan(opts) {
         let all = true;
         for (const x of pick.chain) {
           const cost = shopCost(x, true); if (!cost) { all = false; break; }
-          owned.add(x.Id); extra.push(...BON.bonusesOf(x.Provides?.Bonuses)); pay(x, cost); t.upgrades += cost.h;
+          extra.push(...givesOf(x)); owned.add(x.Id); pay(x, cost); t.upgrades += cost.h;
           const last = x === pick.sp;
-          ev.buys.push({ id: x.Id, name: x.DisplayName, gp: cost.gp, goldShort: cost.goldShort, mats: cost.mats, hours: cost.h, gain: last ? pick.gain : 0, saved: last ? pick.saved : 0, unlocks: last ? undefined : pick.sp.DisplayName });
+          ev.buys.push({ id: x.Id, name: x.DisplayName, ...(x.missing && !x.missing.length ? { wear: true } : {}), gp: cost.gp, goldShort: cost.goldShort, mats: cost.mats, hours: cost.h, gain: last ? pick.gain : 0, saved: last ? pick.saved : 0, unlocks: last ? undefined : pick.sp.DisplayName });
         }
         rebuild(); if (!all) break;
       }
@@ -995,12 +1004,12 @@ function routePlan(opts) {
         for (let k = 0; k < 12; k++) {
           let pick = null; const was = new Map(open().map((g) => [g.task, g]));
           for (const sp of shopFor) {
-            if (owned.has(sp.Id) || shopBlockers(sp, L).length || !BON.bonusesOf(sp.Provides?.Bonuses).length) continue;
+            if (owned.has(sp.Id) || shopBlockers(sp, L).length || !givesOf(sp).length) continue;
             const chain = tiersOf(sp); let cost = 0;
-            for (const x of chain) { const c = shopCost(x, false); if (!c) { cost = null; break; } cost += c.h; }
+            for (const x of chain) { const c = shopCost(x, false); if (!c) { cost = null; break; } cost += c.h + markH(x); }
             if (cost == null) continue;
             const own2 = new Set([...owned, ...chain.map((x) => x.Id)]), n0 = extra.length;
-            extra.push(...chain.flatMap((x) => BON.bonusesOf(x.Provides?.Bonuses)));
+            extra.push(...chain.flatMap((x) => givesOf(x)));
             const b2 = buildAt(L), G2 = guildAt(L, { ...b2.m, rows: b2.rows }, c2, own2); extra.length = n0;
             // tasks on one action finish together (5, 10, 20 of the same thing): only the longest of them saves time
             let needed = false; const by = {};
@@ -1012,8 +1021,8 @@ function routePlan(opts) {
           let ok = true;
           for (const x of pick.chain) {
             const c = shopCost(x, true); if (!c) { ok = false; break; }
-            owned.add(x.Id); extra.push(...BON.bonusesOf(x.Provides?.Bonuses)); pay(x, c); t.upgrades += c.h;
-            ev.buys.push({ id: x.Id, name: x.DisplayName, gp: c.gp, goldShort: c.goldShort, mats: c.mats, hours: c.h, gain: 0, saved: Math.max(0, pick.saved), guild: true });
+            extra.push(...givesOf(x)); owned.add(x.Id); pay(x, c); t.upgrades += c.h;
+            ev.buys.push({ id: x.Id, name: x.DisplayName, ...(x.missing && !x.missing.length ? { wear: true } : {}), gp: c.gp, goldShort: c.goldShort, mats: c.mats, hours: c.h, gain: 0, saved: Math.max(0, pick.saved), guild: true });
           }
           rebuild(); G = guildAt(L, { ...m, rows }, c2); lastGuild = G; lastRows = rows;
           if (!ok) break;

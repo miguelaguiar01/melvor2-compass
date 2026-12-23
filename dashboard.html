@@ -1285,10 +1285,13 @@
   .ps .ic { width: 34px; height: 34px; object-fit: contain; }
   .ps b { display: block; font-weight: 500; line-height: 1.3; overflow-wrap: anywhere; }
   .ps .d { display: block; font-size: 13px; color: var(--text-muted); } .ps.on .d, .rev.go .d { color: var(--text-secondary); }
+  .ps[hidden] { display: none; }
   .ps .h { color: var(--text-secondary); white-space: nowrap; }
-  .pl-d { display: grid; gap: 26px; min-width: 0; position: sticky; top: 20px; }
+  .pl-r { display: grid; gap: 26px; min-width: 0; position: sticky; top: 20px; }
+  .pl-d { display: grid; gap: 26px; min-width: 0; }
   .nowsec { display: grid; gap: 14px; min-width: 0; }
   .nowsec .bl { font-size: 13px; line-height: 1.6; }
+  .gives { display: grid; gap: 8px; } .gives h3 { margin: 0; }
   .nowsec h3 { margin: 0 0 4px; font-size: 13px; font-weight: 600; color: var(--text-secondary); }
   .now1 { display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 24px; align-items: center; }
   .now1-art { width: 120px; height: 120px; border-radius: 14px; display: grid; place-items: center; background: color-mix(in srgb, var(--bar-xp) 16%, var(--bg-app)); }
@@ -1329,6 +1332,7 @@
   .chain .f { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: var(--bar-track); }
   .chain .f i { display: block; height: 100%; background: var(--bar-xp); }
   .planpg .side { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 26px 40px; align-items: start; border-top: 1px solid var(--border-default); padding-top: 22px; }
+  .pl-r .side { grid-template-columns: minmax(0, 1fr); gap: 22px; }
   .planpg .side .card { background: none; border: 0; border-radius: 0; box-shadow: none; }
   .planpg .side .panel-h { padding: 0 0 4px; border: 0; background: none; }
   .planpg .side .panel-h h2 { font-size: 18px; }
@@ -1344,7 +1348,7 @@
   a.more { display: inline-flex; align-items: center; min-height: 24px; }
   :where(button, .btn, a.lrow, a.unx, a.li, .rail .rl):active { opacity: .7; }
   @media (max-width: 900px) {
-    .planpg { gap: 18px; } .pl { grid-template-columns: minmax(0, 1fr); gap: 20px; } .pl-l { border-right: 0; padding: 0; } .pl-l h2, .pl-l > .more { margin-left: 0; } .pl-d { position: static; }
+    .planpg { gap: 18px; } .pl { grid-template-columns: minmax(0, 1fr); gap: 20px; } .pl-l { border-right: 0; padding: 0; } .pl-l h2, .pl-l > .more { margin-left: 0; }
     .ps { padding: 8px 0; border-radius: 0; border-top: 1px solid var(--border-default); } .pl-l h2 + .ps { border-top: 0; } .ps.on { background: none; } .ps.on b { color: var(--value-xp); }
     .ps-in { display: grid; gap: 18px; padding: 6px 0 18px; }
   }
@@ -1689,6 +1693,7 @@ function render() {
   // the full plan opens on the step you're on, else on the block you're in, not at the top
   if (fresh) { const t = v.querySelector("h1")?.cloneNode(true); t?.querySelectorAll(".sk-lv, .tag").forEach((x) => x.remove()); const h = t && t.textContent.trim() + (r.page === "routes" && r.arg ? " route" : ""); document.title = !h ? "Melvor Compass" : h.includes("Melvor Compass") ? h : h + " · Melvor Compass"; }
   if (fresh && location.hash === "#/plan/full") { const me = v.querySelector(".ckblock[open] .ck.me"), c = me || v.querySelector(".ckblock.cur"); if (c) requestAnimationFrame(() => c.scrollIntoView({ block: me ? "center" : "start" })); }
+  evenPlan();
 }
 // before the first good read: what's wrong and what to do. Settings, About, Report and the search work already, from what
 // the app sent without a save (S0)
@@ -3066,7 +3071,8 @@ function ckTask1(t) {
   return { ...plan, lvSkill: t.lvSkill, id: t.task || t.id, skill: t.skill, what: t.what, points: t.points, need: t.need, have, done: !!(L && L[1]) || (have != null && t.need != null && have >= t.need) };
 }
 // "347 / 2,000", or "level 2 / 60" for a level to reach
-const ckCount = (t, have, need) => (t.lvSkill ? `level ${fmt(have)} / ${fmt(need)}` : `${cpt(Math.floor(have))} / ${cpt(need)}`);
+// (a star node task counts knowledge until the nodes open)
+const ckCount = (t, have, need) => (t.lvSkill ? `level ${fmt(have)} / ${fmt(need)}` : `${cpt(Math.floor(have))} / ${cpt(need)}${need > +(/^Unlock ([0-9]+) (?:minor|major) nodes? in /.exec(t.what)?.[1] || need) ? " knowledge" : ""}`);
 // one goal is one row: tiers that finish on the way join the tiers the step does on purpose (display only)
 function joinTiers(tasks, along) {
   const own = new Set(tasks.map(tierKey)), mine = along.filter((t) => own.has(tierKey(t)));
@@ -3917,7 +3923,7 @@ function gainsHtml() {
   const top = g.items.slice(0, 6), rest = g.items.slice(6);
   const gold = g.gold > 0 ? `<span class="gain gold"><b>+${cpt(Math.round(g.gold))}</b><span class="gn">GP</span></span>` : "";
   const pets = (g.pets || []).map((p) => `<span class="gain pet">${img(p.icon, "ic s")}<b>${esc(p.name)}</b><span>New pet!</span></span>`).join("");
-  if (!pets && !gold && !top.length) return `<div class="nc-gain">${head}<div class="tiny">Nothing yet.</div></div>`;
+  if (!pets && !gold && !top.length) return ""; // Astrology keeps no item total, and a new activity has nothing yet
   return `<div class="nc-gain">${head}<div class="gains">${pets}${gold}${top.map(chip).join("")}</div>${rest.length ? `<details data-k="nc-gains"><summary class="tiny">${rest.length} more item${rest.length === 1 ? "" : "s"}</summary><div class="gains">${rest.map(chip).join("")}</div></details>` : ""}${g.worth > 0 ? `<div class="tiny">The items sell for ${fmt(Math.round(g.worth))} GP.</div>` : ""}</div>`;
 }
 const cpWarming = (A) => A?.combat && !S.combatPlan?.styles;
@@ -3931,13 +3937,15 @@ function bigStep(CK, doing, next, pick) {
   const ratesF = A ? `<details class="nc-rates" data-k="nc-rates"><summary><span>${R.live ? `<b>${cpt(R.live)}</b> XP/hr now` : "No live rate yet"}${R.pred ? ` · maths says ${cpt(R.pred)} ${evOf(S.activity.skill)?.on ? "with your " + esc(evShort(evOf(S.activity.skill))) : "at your level"}` : ""}</span>${rOff ? `<span class="tag warn">${rOff}</span>` : R.c?.minutes >= 5 ? `<span class="tag done">Matches the maths</span>` : ""}<span class="more">Details</span></summary>${rates}</details>` : "";
   // you started this skill before the plan gets to it: say where the plan has it, not the levels it expects by then
   const early = (it) => { const g = it === doing && it.goal && goalLater(it); if (g) return `You're early, which is fine: this is for ${g.sk} ${g.at}, you're ${g.l}`; const l = it === doing && (it.match?.combat || it.match?.skill === it.skill) ? skillOf(it.skill)?.level : null, at = it.startLv || it.fromLv; return l != null && at > l ? `You're early, which is fine: the plan does this ${at >= 99 ? `once ${it.skill} is 99` : `at ${it.skill} ${at}`}, you're ${l}` : ""; };
-  const tasks = (it) => { const all = [...(it.tasks || []), ...(it.along || [])]; return all.length > 1 || (all.length && it.needN > 0) ? `<div><h3>Guild tasks this step finishes</h3>${ggLines(all, "gg-" + pickId(it))}</div>` : ""; };
+  const opens = (it) => { const x = it.block?.items[it.block.items.indexOf(it) + 1]; return x?.kind === "node" && !x.done ? `<div class="rankup star"><div>${img(ckSkIc("Astrology"), "ic s")} <b>Then ${esc(x.title.charAt(0).toLowerCase() + x.title.slice(1))}</b>${x.gain ? `<span class="tiny">${esc(x.gain)}</span>` : ""}</div></div>` : ""; };
+  const tasks = (it) => { const all = [...(it.tasks || []), ...(it.along || [])]; if (it.kind === "train") { const h = (all.length ? `<div>${ggLines(all, "gg-" + pickId(it))}</div>` : "") + ranks(it) + starRows(it) + opens(it); return h ? `<div class="gives"><h3>This step gives you</h3>${h}</div>` : ""; } return all.length > 1 || (all.length && it.needN > 0) ? `<div><h3>Guild tasks this step finishes</h3>${ggLines(all, "gg-" + pickId(it))}</div>` : ""; };
+  const extra = (it) => tasks(it) + (it.kind === "train" ? "" : ranks(it) + starRows(it));
   // the star nodes to unlock, or the names a short title leaves out
   const names = (it) => (it.list?.length ? `<div>${it.kind === "node" ? "<h3>Nodes to unlock</h3>" : ""}${moreList("bl-" + pickId(it), it.list.map((x) => `<div class="bl">${esc(x)}</div>`), 6, { small: true })}</div>` : "");
   // an Aurora only on steps that train its skill
   const ev = (it) => (it.match && ["train", "gather", "guild", "stop"].includes(it.kind) ? it.match.skill || it.skill : null);
   const ranks = (it) => rankRow(it.ranks, it.block?.skill);
-  const one = (it) => { const all = [...(it.tasks || []), ...(it.along || [])]; return all.length === 1 && !(it.needN > 0) ? all[0].points || 0 : 0; };
+  const one = (it) => { const all = [...(it.tasks || []), ...(it.along || [])]; return it.kind !== "train" && all.length === 1 && !(it.needN > 0) ? all[0].points || 0 : 0; };
   const big = (it, head, live) => {
     const lk = (t) => `<a class="lk" ${cpA(it.block?.skill || it.skill)}>${esc(t)}</a>`, p0 = stepProgress(it),
       gear = (w, get) => { const L = (it.gear || []).filter((x) => x.get === get).map((x) => x.name); return L.length ? `<div class="sub">${w} ${L.length > 3 ? `${esc(L.slice(0, 2).join(", "))} and ${lk(L.length - 2 + " more")}` : get ? lk(andList(L)) : esc(andList(L))}</div>` : ""; }, lv = p0?.lvFrac != null && skillOf(it.skill)?.level;
@@ -3950,9 +3958,9 @@ function bigStep(CK, doing, next, pick) {
       ${p || h ? `<div class="now1-l ${p?.cls || ""}"><span>${p ? `<b>${esc(p.val)}</b> ${esc(lv ? p.lab : it.needN > 0 && p.lab === "In your bank" ? "in your bank" : cap(p.lab.replace(/^Toward: /, "")))}${one(it) ? ` <span class="pts">${one(it)}</span>` : ""}` : esc(soon)}</span>${h ? `<b class="t">${h}${live ? " left" : ""}</b>` : ""}</div>` : ""}${p ? `<div class="bar ${p.cls}"><i style="width:${pct(p.frac)}"></i></div>` : ""}</div></div>`;
   };
   const mats = (it) => (it.mrows?.length ? ckMatsHtml(it.mrows) + mkFold(it.mchain, { total: it === doing }) + makeLine(it) : it.first ? `<div class="sub">First: ${esc(it.first)}</div>` : "");
-  const rest = (it) => (it.warn ? note("warn", esc(it.warn)) : "") + mats(it) + names(it) + tasks(it) + ranks(it) + starRows(it);
+  const rest = (it) => (it.warn ? note("warn", esc(it.warn)) : "") + mats(it) + names(it) + extra(it);
   if (pick && pick !== (doing || next)) return `<section class="nowsec">${big(pick, "", false)}${pick.done || evOf(ev(pick))?.on ? "" : eventHtml(ev(pick))}${rest(pick)}</section>`;
-  if (doing) return `<section class="nowsec">${big(doing, '<span class="dnow">Doing now</span>', true)}${CK.forMat ? note("info", `You're getting <b>${esc(CK.forMat)}</b> for this step.`) : ""}${eventHtml(S.activity.skill)}${riskNow() || (doing.warn ? note("warn", esc(doing.warn)) : "")}${mats(doing)}${gainsHtml()}${ratesF}${names(doing)}${tasks(doing)}${ranks(doing)}${starRows(doing)}</section>`;
+  if (doing) return `<section class="nowsec">${big(doing, '<span class="dnow">Doing now</span>', true)}${CK.forMat ? note("info", `You're getting <b>${esc(CK.forMat)}</b> for this step.`) : ""}${eventHtml(S.activity.skill)}${riskNow() || (doing.warn ? note("warn", esc(doing.warn)) : "")}${mats(doing)}${gainsHtml()}${ratesF}${names(doing)}${extra(doing)}</section>`;
   // off the plan: one line about what you do, then the plan's own step stays the big one
   const near = CK.near ? note("warn", CK.near.match.path ? `Step ${CK.near.n} runs the <b>${esc(CK.near.match.path)}</b> path of this course: <b>${capT(CK.near.title)}</b>. Switch path and it counts.` : CK.near.match.prayers ? `Step ${CK.near.n} fights this enemy with <b>${esc(CK.near.match.prayerNames.join(" + "))}</b> on: <b>${capT(CK.near.title)}</b>. ${CK.near.match.prayers.every((p) => [...S.combatLive.prayers, ...(S.combatLive.prayersIdle || [])].includes(p)) ? "You're out of prayer points: bury bones" : `Turn ${CK.near.match.prayers.length > 1 ? "them" : "it"} on`} and it counts.` : `Step ${CK.near.n} fights this enemy, but in <b>${esc(stanceTxt(CK.near.match.stance))}</b> stance: <b>${capT(CK.near.title)}</b>. Switch stance and it counts.`) : "";
   const now = A ? `<div class="offnow"><div class="offnow-h">${img(A.icon, "ic")}<div class="grow"><div class="t">${esc(A.title)}</div><div class="d">${esc(A.sub || "You're doing this now")}</div></div>${warm ? `<span class="tag">Checking…</span>` : `<span class="tag warn">Not on the plan</span>`}</div>${warm ? note("info", "The combat plan is still loading. Your fight is matched to its step once it's ready.") : ""}${near}${riskNow()}${eventHtml(S.activity.skill)}${gainsHtml()}${ratesF}</div>`
@@ -4018,6 +4026,16 @@ function chainHtml(CK, cur) {
   return `<section class="forsec"><div class="sec-h"><h2>${cur === G ? "What this step needs" : cur.forGuild ? `This is ${esc(stepFor(cur))}` : lv ? `This is for ${esc(lv.replace(/ → /, "\u00a0→\u00a0"))}` : `${cur.kind === "buy" ? "This is" : "You need this"} to ${esc(G.title.charAt(0).toLowerCase() + G.title.slice(1))}`}</h2><a class="more" href="#/plan/full" onclick="goStep(${cur.n}, event)">Full plan ›</a></div>
     <div class="sub">${rtH(h)} to prepare${G.hours > 0 ? `, then ${rtH(hLeft(G))} for the step itself` : ""}</div>
     <div class="chain${pre.length < 6 ? " row" : ""}" style="--n:${pre.length + 2}">${pre.map((x) => cell(x)).join("")}${cell(G, true)}</div></section>`;
+}
+// beside a tall right column the list shows more of its steps, so neither side ends in a gap. viewPlan draws PLAN_FIT rows; the ones
+// that don't fit are hidden here, down to PLAN_N, and never the row you picked
+const PLAN_N = 12, PLAN_FIT = 32, planFits = () => !planNarrow.matches && CFG.look.shortLists && !PV.has("plan-next");
+function evenPlan() {
+  const l = document.querySelector("#view .pl-l"), r = document.querySelector("#view .pl-r"); if (!l || !r || !planFits()) return;
+  const rows = [...l.querySelectorAll(".ps.nx")], over = () => l.lastElementChild.getBoundingClientRect().bottom - r.getBoundingClientRect().bottom;
+  let n = rows.length; const least = Math.max(PLAN_N, rows.findIndex((x) => x.classList.contains("on")) + 1);
+  while (n > least && over() > 0) rows[--n].hidden = true;
+  const b = l.querySelector(".pv-more"); if (b) b.outerHTML = pvButton("plan-next", n, +l.dataset.max, { step: 10, what: "steps" });
 }
 function liveSeen() { const r = document.querySelector("#view .now1.is-now, #view .offnow")?.getBoundingClientRect(); document.body.classList.toggle("now-seen", !!r && r.bottom > 40 && r.top < innerHeight - 80); }
 addEventListener("scroll", liveSeen, { passive: true }); addEventListener("resize", liveSeen);
@@ -4760,15 +4778,15 @@ function viewPlan(sub) {
   const allLeft = CK.blocks.flatMap((b) => b.left).sort((a, b) => a.n - b.n), cur = doing || next, nar = planNarrow.matches, A = actNow();
   let pick = picked(CK); if (pick === cur) pick = ui.pick = null;
   const sel = pick || cur, G = cur && (cur.goal || cur), same = cur && !goalLater(cur) ? allLeft.filter((x) => x !== cur && (x === G || x.goal === G)) : [], rest0 = [...same, ...allLeft.filter((x) => x !== cur && !same.includes(x))];
-  const N = 12, MAX = Math.min(rest0.length, 52), details = (it) => bigStep(CK, doing, next, it) + (it ? chainHtml(CK, it) : "");
+  const N = planFits() ? PLAN_FIT : PLAN_N, MAX = Math.min(rest0.length, 52), details = (it) => bigStep(CK, doing, next, it) + (it ? chainHtml(CK, it) : "");
   // a step of this goal that starts above your level says where you are
   const youre = (it) => { const m = (same.includes(it) || it === doing) && /([A-Z][a-z]+) ([0-9]+) → /.exec(stepFor(it)), l = m && skillOf(m[1])?.level; return l && l < +m[2] ? `, you're ${l}` : ""; };
   const nShow = Math.min(MAX, pvShown("plan-next", N)), far = nar && pick && !rest0.slice(0, nShow).includes(pick); // a step without a row in the list: its details go on top
-  const row = (it) => { const h = it.hours > 0 ? hLeft(it) : 0, on = it === sel; return `<button type="button" class="ps${kc(it.skill || it.block?.skill)}${on ? " on" : ""}" data-k="ps-${esc(pickId(it))}" ${nar ? `aria-expanded="${on}"` : `aria-pressed="${on}" aria-controls="pl-d"`} onclick="pickStep(${it.n})">${img(it.icon, "ic")}<span class="grow"><b>${capT(it.title)}${killTag(it.warn)}</b><span class="d">${esc(stepFor(it) + youre(it))}</span></span><span class="h">${h > 0 ? rtH(h) : ""}</span></button>${nar && on ? `<div class="ps-in">${details(it)}</div>` : ""}`; };
+  const row = (it, i) => { const h = it.hours > 0 ? hLeft(it) : 0, on = it === sel; return `<button type="button" class="ps${i >= 0 ? " nx" : ""}${kc(it.skill || it.block?.skill)}${on ? " on" : ""}" data-k="ps-${esc(pickId(it))}" ${nar ? `aria-expanded="${on}"` : `aria-pressed="${on}" aria-controls="pl-d"`} onclick="pickStep(${it.n})">${img(it.icon, "ic")}<span class="grow"><b>${capT(it.title)}${killTag(it.warn)}</b><span class="d">${esc(stepFor(it) + youre(it))}</span></span><span class="h">${h > 0 ? rtH(h) : ""}</span></button>${nar && on ? `<div class="ps-in">${details(it)}</div>` : ""}`; };
   const offRow = !doing && A ? `<button type="button" class="ps" onclick="pickStep(${cur ? cur.n : 0})">${img(A.icon, "ic")}<span class="grow"><b>${esc(A.title)}</b><span class="d">Not on the plan</span></span></button>` : "";
-  const listHtml = `<div class="pl-l">${nar && !far ? "" : doing ? `<h2>Doing now</h2>${row(doing)}` : `${offRow ? `<h2>Doing now</h2>${offRow}` : ""}${cur ? `<h2>Do this now</h2>${row(cur)}` : ""}`}${rest0.length ? `<h2>Next</h2>${rest0.slice(0, nShow).map(row).join("")}${pvButton("plan-next", N, MAX, { step: 10, what: "steps" })}` : ""}<a class="more" href="#/plan/full">All ${fmt(CK.items)} steps ›</a></div>`;
-  const bgN = bg.filter((t) => t.kind === "bad" || t.kind === "warn").length, plD = `<div class="pl-d" id="pl-d" role="region" aria-label="Step details">`;
-  return ph("Plan", "", planSum(CK)) + `<div class="planpg">${roadHtml(CK, cur?.block)}<div class="pl">${nar ? `${plD}${details(far ? pick : cur)}</div>${listHtml}` : `${listHtml}${plD}${details(sel)}</div>`}</div><div class="side">${bgN ? keep.replace("<h2>In the background</h2>", "<h2>Needs you</h2>") : keep}${quick}${questPlanRow()}</div></div>`;
+  const listHtml = `<div class="pl-l" data-max="${MAX}">${nar && !far ? "" : doing ? `<h2>Doing now</h2>${row(doing)}` : `${offRow ? `<h2>Doing now</h2>${offRow}` : ""}${cur ? `<h2>Do this now</h2>${row(cur)}` : ""}`}${rest0.length ? `<h2>Next</h2>${rest0.slice(0, nShow).map(row).join("")}${pvButton("plan-next", N, MAX, { step: 10, what: "steps" })}` : ""}<a class="more" href="#/plan/full">All ${fmt(CK.items)} steps ›</a></div>`;
+  const bgN = bg.filter((t) => t.kind === "bad" || t.kind === "warn").length, plD = `<div class="pl-d" id="pl-d" role="region" aria-label="Step details">`, side = `<div class="side">${bgN ? keep.replace("<h2>In the background</h2>", "<h2>Needs you</h2>") : keep}${quick}${questPlanRow()}</div>`;
+  return ph("Plan", "", planSum(CK)) + `<div class="planpg">${roadHtml(CK, cur?.block)}<div class="pl">${nar ? `${plD}${details(far ? pick : cur)}</div>${listHtml}` : `${listHtml}<div class="pl-r">${plD}${details(sel)}</div>${side}</div>`}</div>${nar ? side : ""}</div>`;
 }
 
 // ---------- overnight / away planner ----------

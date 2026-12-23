@@ -174,6 +174,13 @@ const planPage = `(async () => {
     const over = [...document.querySelectorAll("#view .planpg *")].filter((e) => e.getBoundingClientRect().right > W + 1).length; if (over) bad.push(name + " opened: " + over + " things run off the side at " + W + "px");
   }
   ui.pick = null; render();
+  // wide: the tips sit under the details, and the list is as long as they are (12 rows at least, and down to the row you picked)
+  if (!nar) for (const it of [null, ...left.slice(0, 12)]) {
+    ui.pick = it && { id: pickId(it), n: it.n }; render();
+    const R = q(".pl-r")?.getBoundingClientRect(), last = q(".pl-l").lastElementChild.getBoundingClientRect(), shown = [...document.querySelectorAll("#view .ps.nx")].filter((r) => !r.hidden), gap = R ? R.bottom - last.bottom : NaN, on = shown.findIndex((r) => r.classList.contains("on")) + 1;
+    if (!q(".pl-r .side") || !(gap < 75 || shown.length >= 32) || (gap < -1 && shown.length > Math.max(12, on))) bad.push((it?.title || "the current step") + ": the columns end " + Math.round(gap) + "px apart with " + shown.length + " steps listed");
+  }
+  ui.pick = null; render();
   // search opens a step's details on the Plan, a link to the full plan lands on its card: also far down a long block
   const far = left.filter((x) => x.block.items.length > 60).pop() || left[left.length - 1], wait = (ms) => new Promise((r) => setTimeout(r, ms)), bigs = () => [...document.querySelectorAll("#view .now1 h2")].map((h) => h.textContent.toLowerCase());
   openStep(far); await wait(150); if (!bigs().includes(far.title.toLowerCase())) bad.push("search for " + far.title + " opened " + bigs().join(" and "));

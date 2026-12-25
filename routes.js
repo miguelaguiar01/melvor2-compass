@@ -18,6 +18,7 @@ const { wallet, goldRate } = require("./upgrades");
 const { autoEatShare, eatHeal, killRisk } = require("./danger");
 const { anyOf } = require("./gamedata");
 const clothes = require("./clothes");
+const belt = require("./belt");
 
 const GP = "MelvorBase:GoldPieces";
 const TARGET = 99;
@@ -195,7 +196,7 @@ function routePlan(opts) {
     const owned = new Set(BON.ownedShop), ranks = new Set(BON.ranks);
     const extra = [];
     // what a purchase gives you: for clothes, the difference with what you'd be wearing by then
-    const givesOf = (sp, own = owned) => (clothes.isSet(sp.Id) ? clothes.gives(O, BON, sp, own) : BON.bonusesOf(sp.Provides?.Bonuses));
+    const givesOf = (sp, own = owned) => (belt.isWorn(sp.Id) ? belt.gives(O, BON, sp, own) : BON.bonusesOf(sp.Provides?.Bonuses));
     let gold = gold0, goldEarned = 0;
     const coins = { ...W }; // every other currency (Slayer coins...): what this route has left to spend
     const otherCosts = (sp) => (sp.Costs?.Currencies || []).filter((c) => c.Currency !== GP);
@@ -248,6 +249,8 @@ function routePlan(opts) {
     };
     let others = current.filter((m) => m.skill !== skill);
     const rejected = new Map(); // shop id -> when it was last turned down
+    // a piece of gear bought: the rest of its set is looked at again
+    const setChanged = (sp, no) => { if (!sp.gear) return; const M = belt.mates(O, sp.gear); for (const id of [...no.keys()]) if (M.has(belt.itemOf(id))) no.delete(id); };
     const keyed = new Set(); // locked chests whose own key the route has put together: no more lockpicks
     const cantMake = new Map(); // locked action (by name) -> what the items it asks for first are waiting on
     const notWorth = new Map(); // action -> {saved, cost}: an unlock after 99 that costs more time than it saves
@@ -364,6 +367,8 @@ function routePlan(opts) {
       return h;
     }
     const matHours = (g) => (g ? g.h + g.hp : 0);
+    // what makes an item once its skill is a few levels higher (nothing else in the way)
+    const laterMaker = (item) => (prodOthers.get(item) || []).filter((x) => !x.pas && x.r.level > lvl(x.skill) && x.r.level <= TARGET && (x.r.inputs || []).every((i) => i.food || unit(i.Item)) && (REQof(x.skill).get(x.r.id) || []).every((y) => short(y.Type) === "Level" ? short(y.Data?.Component?.Entity) === x.skill || reqMet(y, lastL || 1, owned) : reqMet(y, lastL || 1, owned))).sort((a, b) => a.r.level - b.r.level)[0];
     // one condition of a skill's lock: hours to meet it (0 = met), null = can't be planned
     function meet(q, take, why, depth) {
       if (reqMet(q, lastL || 1, owned) === true) return 0;
@@ -379,7 +384,7 @@ function routePlan(opts) {
         for (const w of beltReqs(D.Item)) { const x = meet(w, take, why, depth + 1); if (x == null) return null; h += x; }
         if ((stock[D.Item] || 0) + (produced[D.Item] || 0) > 0) return h;
         if (!unit(D.Item)) { // its recipe is a few levels away
-          const mk = (prodOthers.get(D.Item) || []).filter((x) => !x.pas && x.r.level > lvl(x.skill) && x.r.level <= TARGET && (x.r.inputs || []).every((i) => i.food || unit(i.Item)) && (REQof(x.skill).get(x.r.id) || []).every((y) => short(y.Type) === "Level" ? short(y.Data?.Component?.Entity) === x.skill || reqMet(y, lastL || 1, owned) : reqMet(y, lastL || 1, owned))).sort((a, b) => a.r.level - b.r.level)[0];
+          const mk = laterMaker(D.Item);
           const x = mk ? raise(mk.skill, mk.r.level, take, itemName(D.Item), depth + 1) : null; if (x == null) return null;
           h += x; if (!take) return h;
         }
@@ -577,7 +582,82 @@ function routePlan(opts) {
       for (const b of out) { const m2 = b.match(/^([A-Za-z]+) (\d+)$/); if (m2) lv[m2[1]] = Math.max(lv[m2[1]] || 0, +m2[2]); else rest.push(b); }
       return [...new Set([...Object.entries(lv).map(([k, v]) => k + " " + v), ...rest])];
     };
+    // Toolbelt gear: its price is the time it takes to get one (stolen, fished, crafted, or dropped in a fight: opts.fights),
+    // less what the XP on the way saves. One you already have only needs putting on. null = can't be got yet, or only from
+    // an action that can kill you
+    const LUCK = 0.05; // a rare drop can take a lot longer than its average, so it has to win by a margin
+    const MIN_GAIN = 0.25; // hours: under a quarter of an hour isn't worth a step
+    // what could go on now. A piece is left out when a better one of its kind costs about the same
+    const gearNow = (L) => {
+      const all = belt.offers(O, BON, skill, { own: owned, ranks }).filter((sp) => !owned.has(sp.Id) && !shopBlockers(sp, L).length), h = new Map();
+      const cost = (sp) => { if (!h.has(sp.gear)) h.set(sp.gear, gearCost(sp, false)?.h ?? Infinity); return h.get(sp.gear); };
+      return all.filter((sp) => { const b = belt.betterThan(O, BON, sp.gear); return cost(sp) < Infinity && !(b.size && all.some((x) => x.over === sp.over && b.has(x.gear) && cost(x) <= cost(sp) + 0.1)); });
+    };
+    const xpWorth = (g) => (bestRate(skill) > 0 ? g.xp / bestRate(skill) : 0) + (g.parts || []).reduce((a, p) => a + Object.entries(p.xs || {}).reduce((b, [sk, v]) => b + (sk !== skill && bestRate(sk) > 0 ? v / bestRate(sk) : 0), 0), 0);
+    // where a piece comes from is still locked: a few levels, or clothes the place wants (the Mage Tower: a wizard hat and
+    // robes). Those levels are on the way to 99 anyway, so only a tenth of them counts as a price
+    const OPEN_MAX_H = 10, laterMemo = new Map();
+    function fromLocked(id, take, why) {
+      const mk = laterMemo.get(id + "|" + lvl("Thieving") + "|" + lvl("Beastcrafting") + "|" + lvl("Crafting") + "|" + owned.size);
+      let best = mk || null;
+      if (mk === undefined) {
+        for (const x of prodOthers.get(id) || []) {
+          if (x.pas || x.r.unlocked || x.r.level > TARGET || closed(x.skill)) continue;
+          const L = Math.max(x.r.level || 0, lvl(x.skill)), r = L > lvl(x.skill) ? modelAt(x.skill, L).rows.find((y) => keyOf(y) === keyOf(x.r)) : x.r;
+          if (!r || !(r.items?.[id] * r.perHr > 0) || (careful && riskOf(r)) || (r.inputs || []).some((q) => !q.food && !unit(q.Item))) continue;
+          let h0 = 0, price = 0; const reqs = (REQof(x.skill).get(x.r.id) || []).filter((q) => !(short(q.Type) === "Level" && lvl(short(q.Data?.Component?.Entity)) >= q.Data.Level));
+          for (const q of reqs) { const a = short(q.Type) === "Level" && short(q.Data?.Component?.Entity) === skill ? null : meet(q, false, why, 1); if (a == null) { h0 = null; break; } h0 += a; price += short(q.Type) === "Level" ? a / 10 : a; }
+          if (h0 == null || h0 > OPEN_MAX_H) continue;
+          const own = GS.firstN(r.dbl, 1) / (r.items[id] * r.perHr), acts = (r.perHr / (r.successRate || 1)) * own; let h = own;
+          for (const q of r.inputs || []) { const u = unit(q.Item); if (u) h += Math.max(0, acts * q.Quantity - haveOf(q.Item)) * (u.h + u.hp); }
+          if (!best || price + h < best.net) best = { sk: x.skill, r, reqs, own, acts, h: h0 + h, net: price + h, how: x.skill + ": " + r.name };
+        }
+        laterMemo.set(id + "|" + lvl("Thieving") + "|" + lvl("Beastcrafting") + "|" + lvl("Crafting") + "|" + owned.size, best);
+      }
+      if (!best || !take) return best;
+      for (const q of best.reqs) if (meet(q, true, why, 1) == null) return null;
+      let h = best.own; for (const q of best.r.inputs || []) { const g = gatherCost(q.Item, best.acts * q.Quantity, true); if (g) h += g.h + g.hp; }
+      did({ [best.sk + "|" + keyOf(best.r)]: 1 }, best.acts); if (best.r.xpPerHr > 0) train({ [best.sk]: best.own * best.r.xpPerHr }, 1);
+      return { ...best, h };
+    }
+    // one made with what's in the bank, even when more of a material can't be got (Stardust): hours for the rest, or null
+    const matsOut = (r, acts, take) => { const out = []; for (const i of r.inputs || []) { if (i.food) continue; const g = gatherCost(i.Item, acts * i.Quantity, take); if (!g) return null; out.push({ i, g }); } return out; };
+    function makeOne(id, take) {
+      let best = null;
+      for (const { r, sk } of [...(prodL.get(id) || []).map((r) => ({ r, sk: skill })), ...(prodOthers.get(id) || []).filter((x) => !x.pas).map((x) => ({ r: x.r, sk: x.skill }))]) {
+        if (!r.unlocked || !(r.inputs || []).length || !(r.items?.[id] >= 0.99 && r.perHr > 0) || (careful && riskOf(r)) || deadlyNow(r)) continue; // a recipe, not a drop
+        const h = GS.firstN(r.dbl, 1) / (r.items[id] * r.perHr), acts = (r.actHr || r.perHr / (r.successRate || 1)) * h, m = matsOut(r, acts, false); if (!m) continue;
+        const T = h + m.reduce((a, x) => a + x.g.h + x.g.hp, 0); if (!best || T < best.h) best = { h: T, r, sk, own: h, acts };
+      }
+      if (!best) return null;
+      const { r, sk, own } = best, m = matsOut(r, best.acts, take), x = own * (r.xpPerHr || 0);
+      if (take) { did({ [sk + "|" + keyOf(r)]: 1 }, best.acts); if (sk !== skill && x > 0) train({ [sk]: x }, 1); }
+      const parts = [{ xs: { [sk]: x } }, ...m.flatMap((y) => y.g.parts || [])];
+      return { h: best.h, hp: 0, xp: (sk === skill ? x : 0) + m.reduce((a, y) => a + y.g.xp, 0), how: sk + ": " + r.name, skill: sk, parts,
+        mats: m.map(({ i, g }) => ({ id: i.Item, item: itemName(i.Item), qty: Math.ceil(best.acts * i.Quantity - 1e-6), gather: g.how ? { qty: Math.ceil(g.qty), how: g.how } : null })) };
+    }
+    function gearCost(sp, take) {
+      const id = "MelvorBase:" + sp.gear, off = sp.over ? "MelvorBase:" + sp.over : null, swap = () => { if (take && off) pool[off] = (pool[off] || 0) + 1; };
+      const res = (o) => ({ net: o.h, gp: 0, goldShort: 0, mats: [], ...o });
+      if ((pool[id] || 0) >= 1 - 1e-6) { if (take) pool[id] = Math.max(0, pool[id] - 1); swap(); return res({ h: 0, wear: true }); }
+      const ways = [], add = (kind, w, net) => ways.push({ kind, w, net });
+      const u = unit(id), n = u ? GS.firstN(u.r?.dbl, 1) : 0, netOf = (g) => Math.max(0, g.h + g.hp - xpWorth(g));
+      if (u && !(careful && (u.risk || deadlyNow(u.r || {})))) { const g = gatherCost(id, n, false); add("get", g, netOf(g)); }
+      const made = makeOne(id, false); if (made) add("make", made, netOf(made));
+      const f = opts.fights?.[id]; if (f && (f.levels || []).every((n) => n.skill === "Slayer" || lvl(n.skill) >= n.level)) add("fight", f, f.h);
+      if (!ways.length || ways.every((x) => x.net > 1)) { const w = fromLocked(id, false, sp.DisplayName); if (w) add("open", w, w.net); }
+      const best = ways.reduce((a, x) => (!a || x.net < a.net - 1e-9 ? x : a), null); if (!best) return null;
+      const { kind, w, net } = best;
+      if (kind === "fight") { swap(); return res({ h: f.h, how: f.how, fight: { enemy: f.enemy, dungeon: f.dungeon, first: f.first, style: f.style, stance: f.stance } }); }
+      if (!take) return res({ h: w.h + (w.hp || 0), net, mats: w.mats || [], how: w.how });
+      const g = kind === "make" ? makeOne(id, true) : kind === "open" ? fromLocked(id, true, sp.DisplayName) : gatherCost(id, n, true); if (!g) return null;
+      const by = kind === "open" ? g.sk : kind === "make" ? g.skill : u.skill; swap(); xp += g.xp || 0; got(id, 1, by === "Shop" ? null : by);
+      return res({ h: g.h + (g.hp || 0), net, mats: g.mats || [], how: g.how, risk: kind === "get" ? u.risk || null : null });
+    }
+    // what the plan shows of a piece it got
+    const gearOut = (x, c) => (x.gear ? { item: "MelvorBase:" + x.gear, how: c.how || null, over: x.overName || undefined, slot: x.slot, fight: c.fight } : {});
     function shopCost(sp, take) {
+      if (sp.gear) return gearCost(sp, take);
       const gp = (sp.Costs?.Currencies || []).find((c) => c.Currency === GP)?.Quantity || 0;
       const short1 = Math.max(0, gp - gold);
       if (short1 > 0 && !(bestGpHr > 0)) return null;
@@ -712,6 +792,11 @@ function routePlan(opts) {
           if (T < (best ? best.T : Infinity)) best = { T, r, h };
         }
         // the quick way can be done: only another one that is clearly quicker once its materials count beats it
+        // an open source of a material can be a rare drop (Jadestone from a chest) when a level opens the real one: left for later too
+        if (T0 > WAIT_MAX_H && !(best && best.T < T0 / 10)) {
+          const m = T0 > 10 * q * g.hours ? r0.inputs.filter((i) => !i.food && haveOf(i.Item) < 1).map((i) => [i, (prodOthers.get(i.Item) || []).filter((x) => !x.pas && !x.r.unlocked && x.r.level > lvl(x.skill) && x.r.level <= TARGET && x.r.items[i.Item] >= 0.5).sort((a, b) => a.r.level - b.r.level)[0]]).find(([i, x]) => x && unit(i.Item)?.h > 10 / (x.r.perHr * x.r.items[i.Item])) : null;
+          if (m) return { ...g, leave: "needs " + itemName(m[0].Item) + " (" + m[1].skill + " " + m[1].r.level + ") (without it: about " + hoursTxt(T0) + ")" };
+        }
         if (T0 != null) return best && best.T < T0 * 0.98 ? { ...g, row: keyOf(best.r), hours: best.h, how: best.r.name } : g;
         if (!best) return g;
         const miss = missing(r0), leave = best.T > WAIT_MAX_H && best.T > 10 * q * g.hours && miss.length && !miss.some((w) => w.endsWith(NO_WAY) || / \(dropped by .*\)$/.test(w)) ? "needs " + miss.join(", ") + " (without it: about " + hoursTxt(best.T) + " of " + best.r.name + ")" : null;
@@ -748,37 +833,43 @@ function routePlan(opts) {
       // 1. upgrades worth buying now (a rejected one is looked at again every 5 levels, or after a purchase / new rank)
       // judged with the materials gathered too, so keeping more of them counts, not just faster actions. A tier that gives
       // nothing by itself still opens the next one: earlier tiers are bought with the one they lead to
-      const xpLeft = Math.max(0, XP_TABLE[TARGET] - xp);
+      // opts.dress: only which toolbelt gear to put on now, for a skill the whole-game plan has this many hours of ahead
+      const xpLeft = Math.max(opts.dress ? 1e5 : 0, XP_TABLE[TARGET] - xp);
       const worth1 = (rs) => { if (passive) return rateOf(rs); let b = 0; for (const r of safeRows(rs)) if (r.unlocked && r.xpPerHr > b) b = Math.max(b, evalRow(r, xpLeft, false)?.eff || 0); return b; };
       const guildLeft = () => { const by = {}; for (const g of open()) if (g.hours > 0 && g.row) by[g.row] = Math.max(by[g.row] || 0, g.hours * (1 - (progress.get(g.task) || 0))); return Object.values(by).reduce((a, x) => a + x, 0); };
+      const net1 = new Map(); // what each piece of gear saved when last looked at here: another one only makes that less
       for (let k = 0; k < 8 && xpLeft > 0 && m.rerate; k++) {
         const rNow = worth1(rows); if (!(rNow > 0)) break;
         let pick = null;
-        for (const sp of shopFor) {
+        for (const sp of [...(opts.dress ? [] : shopFor), ...gearNow(L)]) {
           const chain = available(sp, L) ? [sp] : owned.has(sp.Id) || shopBlockers(sp, L).length ? null : tiersOf(sp);
           if (!chain) continue;
+          if (pick && pick.net >= (net1.get(sp.Id) ?? Infinity)) continue;
           const rj = rejected.get(sp.Id);
-          if (rj && rj.owned === owned.size && rj.ranks === ranks.size && L < rj.level + 5) continue;
+          if (rj && (sp.gear || rj.owned === owned.size) && rj.ranks === ranks.size && L < rj.level + 5) continue;
           const bon = chain.flatMap((x) => givesOf(x));
-          const rr = bon.length ? new Map(m.rerate([...extra, ...bon]).map((y) => [y.id, y])) : null;
           const own2 = new Set([...owned, ...chain.map((x) => x.Id)]);
+          const rr = bon.length ? new Map(m.rerate([...extra, ...bon], new Set(rows.filter((r) => unlockedNow(r, L, own2)).map(keyOf))).map((y) => [y.id, y])) : null;
           const rB = worth1(rows.map((r) => { const y = rr?.get(keyOf(r)), q = y?.full ? { ...r, ...y, inputs: keyed.has(r.id) ? noPick(y.inputs) : y.inputs, actHr: (y.perHr || 0) / (y.successRate || 1) } : y ? { ...r, xpPerHr: y.xpPerHr } : r; return { ...q, unlocked: unlockedNow(r, L, own2) }; }));
           const cost = chainCost(chain);
-          const saved = rB > rNow * 1.0001 ? (xpLeft / rNow + (clothes.isSet(sp.Id) && cost && !cost.h ? guildLeft() : 0)) * (1 - rNow / rB) : 0;
-          if (cost) cost.h += markH(sp);
-          if (!cost || saved - cost.h <= 0) { rejected.set(sp.Id, { owned: owned.size, ranks: ranks.size, level: L }); continue; }
+          const saved = rB > rNow * 1.0001 ? (opts.dress || xpLeft / rNow + (belt.isWorn(sp.Id) && cost && !cost.h ? guildLeft() : 0)) * (1 - rNow / rB) : 0;
+          if (cost) { cost.all = cost.h; cost.h = sp.gear ? cost.net : cost.h + markH(sp); }
+          if (!cost || saved - cost.h <= (sp.gear ? Math.max(cost.all ? MIN_GAIN : 0, LUCK * cost.all) : 0)) { rejected.set(sp.Id, { owned: owned.size, ranks: ranks.size, level: L }); continue; }
+          if (sp.gear) net1.set(sp.Id, saved - cost.h);
           if (!pick || saved - cost.h > pick.net) pick = { sp, chain, net: saved - cost.h, gain: rB / rNow - 1, saved };
         }
         if (!pick) break;
         let all = true;
         for (const x of pick.chain) {
           const cost = shopCost(x, true); if (!cost) { all = false; break; }
-          extra.push(...givesOf(x)); owned.add(x.Id); pay(x, cost); t.upgrades += cost.h;
+          extra.push(...givesOf(x)); belt.takeOff(O, BON, x.Id, owned, pool); owned.add(x.Id); pay(x, cost); t.upgrades += cost.h;
           const last = x === pick.sp;
-          ev.buys.push({ id: x.Id, name: x.DisplayName, ...(x.missing && !x.missing.length ? { wear: true } : {}), gp: cost.gp, goldShort: cost.goldShort, mats: cost.mats, hours: cost.h, gain: last ? pick.gain : 0, saved: last ? pick.saved : 0, unlocks: last ? undefined : pick.sp.DisplayName });
+          if (x.gear) credit(null, 0); setChanged(x, rejected); setChanged(x, net1);
+          ev.buys.push({ id: x.Id, name: x.DisplayName, ...((x.missing && !x.missing.length) || cost.wear ? { wear: true } : {}), ...gearOut(x, cost), gp: cost.gp, goldShort: cost.goldShort, mats: cost.mats, hours: cost.h, gain: last ? pick.gain : 0, saved: last ? pick.saved : 0, unlocks: last ? undefined : pick.sp.DisplayName });
         }
         rebuild(); if (!all) break;
       }
+      if (opts.dress) { flushOpens(); return { skill, dress: true, buys: ev.buys, xp, trained: { ...trained }, acts: actsOut(), left: leftNow(), hours: t.upgrades + t.detour }; }
 
       // 1b. actions that unlock by making enough of something first (e.g. 1,000 potions of the tier below):
       // worth it when the faster action saves more over the rest of the route than the slower making costs
@@ -999,30 +1090,46 @@ function routePlan(opts) {
       // 5b. purchases that make the tasks still open quicker (a better chance to cut a tree at once or to skip a step,
       // faster actions): the best saving first, with the earlier tiers it needs. A task that counts on a purchase
       // (needsBuy) can't start without it, so that one is bought whatever it saves
-      if (atTarget && mode === "full" && !passive && m.rerate) {
-        const hoursOf = (g) => g.hours * (1 - (progress.get(g.task) || 0)), lacks = (g) => (g.needsBuy || []).some((id) => !owned.has(id));
+      // a rank reached just now ends this round first, so what it opens (a second slot, better rewards) comes after it in the list
+      const ranked = atTarget && mode === "full" && !passive && ev.ranks.length > 0;
+      if (atTarget && mode === "full" && !passive && !ranked && m.rerate) {
+        // the time a task still takes, with what it uses up (keeping more herbs counts, not only brewing faster)
+        const byKey = (rs) => new Map(rs.map((r) => [keyOf(r), r]));
+        const hoursOf = (g, at) => { const h = g.hours * (1 - (progress.get(g.task) || 0)), r = g.row && at.get(g.row); if (!r?.inputs?.length || !(r.xpPerHr > 0) || !(h > 0)) return h; const e = evalRow(keyed.has(r.id) ? { ...r, inputs: noPick(r.inputs) } : r, r.xpPerHr * h, false); return e ? Math.max(e.hMain + e.hG, e.hP) : h; };
+        const lacks = (g) => (g.needsBuy || []).some((id) => !owned.has(id));
+        // What each one saved when last looked at: getting another only makes that less, so the best are looked at first, the rest
+        // can wait, and one turned down stays out for this round (a set's other pieces are looked at again: setChanged)
+        const no = new Map(), last = new Map();
         for (let k = 0; k < 12; k++) {
-          let pick = null; const was = new Map(open().map((g) => [g.task, g]));
-          for (const sp of shopFor) {
-            if (owned.has(sp.Id) || shopBlockers(sp, L).length || !givesOf(sp).length) continue;
+          let pick = null; const was = new Map(open().map((g) => [g.task, g])), at0 = byKey(rows), aside = new Set([...was.values()].filter((g) => otherWay(g)?.leave).map((g) => g.task)); // (left for later: nothing to save there)
+          const h0 = new Map([...was.values()].map((g) => [g.task, aside.has(g.task) ? 0 : hoursOf(g, at0)])), hoursOpen = [...h0.values()].reduce((a, h) => a + h, 0);
+          const lastOf = (sp) => last.get(sp.Id) ?? Infinity;
+          for (const sp of [...shopFor, ...gearNow(L)].sort((a, b) => (lastOf(b) === lastOf(a) ? 0 : lastOf(b) - lastOf(a)))) {
+            if (pick && (pick.needed ? last.has(sp.Id) : pick.net >= lastOf(sp))) continue;
+            if (no.has(sp.Id) || owned.has(sp.Id) || shopBlockers(sp, L).length || !givesOf(sp).length) continue;
             const chain = tiersOf(sp); let cost = 0;
-            for (const x of chain) { const c = shopCost(x, false); if (!c) { cost = null; break; } cost += c.h + markH(x); }
-            if (cost == null) continue;
+            for (const x of chain) { const c = shopCost(x, false); if (!c) { cost = null; break; } cost += x.gear ? c.net : c.h + markH(x); }
+            if (cost == null || (sp.gear && cost > hoursOpen)) continue; const luck = sp.gear ? Math.max(MIN_GAIN, LUCK * (shopCost(sp, false)?.h || 0)) : 0;
             const own2 = new Set([...owned, ...chain.map((x) => x.Id)]), n0 = extra.length;
             extra.push(...chain.flatMap((x) => givesOf(x)));
-            const b2 = buildAt(L), G2 = guildAt(L, { ...b2.m, rows: b2.rows }, c2, own2); extra.length = n0;
+            const b2 = buildAt(L);
+            // the most it could save: every open task as much quicker as the action it helps most
+            if (sp.gear) { let best = 1; for (const r of b2.rows) if (best < Infinity && at0.has(keyOf(r))) best = Math.max(best, mostChange(at0.get(keyOf(r)), r)); if (hoursOpen * (1 - 1 / best) <= cost + luck) { extra.length = n0; no.set(sp.Id, 1); continue; } }
+            const G2 = guildAt(L, { ...b2.m, rows: b2.rows }, c2, own2); extra.length = n0;
             // tasks on one action finish together (5, 10, 20 of the same thing): only the longest of them saves time
-            let needed = false; const by = {};
-            for (const g of G2.rows) { const b = was.get(g.task); if (!b || g.hours == null) continue; if (lacks(b) && !lacks({ needsBuy: (b.needsBuy || []).filter((id) => !own2.has(id)) })) needed = true; const key = b.row || b.what, s = hoursOf(b) - hoursOf(g); if (!(Math.abs(by[key] || 0) >= Math.abs(s))) by[key] = s; }
+            let needed = false; const by = {}, at2 = byKey(b2.rows);
+            for (const g of G2.rows) { const b = was.get(g.task); if (!b || g.hours == null) continue; if (lacks(b) && !lacks({ needsBuy: (b.needsBuy || []).filter((id) => !own2.has(id)) })) needed = true; const key = b.row || b.what, s = aside.has(g.task) ? 0 : h0.get(g.task) - hoursOf(g, at2); if (!(Math.abs(by[key] || 0) >= Math.abs(s))) by[key] = s; }
             const saved = Object.values(by).reduce((a, x) => a + x, 0), net = saved - cost;
-            if ((needed || net > 0) && (!pick || (needed && !pick.needed) || (needed === pick.needed && net > pick.net))) pick = { chain, net, needed, saved };
+            last.set(sp.Id, needed ? Infinity : net); if (!needed && net <= luck) no.set(sp.Id, 1);
+            if ((needed || net > luck) && (!pick || (needed && !pick.needed) || (needed === pick.needed && net > pick.net))) pick = { chain, net, needed, saved };
           }
           if (!pick) break;
           let ok = true;
           for (const x of pick.chain) {
             const c = shopCost(x, true); if (!c) { ok = false; break; }
-            extra.push(...givesOf(x)); owned.add(x.Id); pay(x, c); t.upgrades += c.h;
-            ev.buys.push({ id: x.Id, name: x.DisplayName, ...(x.missing && !x.missing.length ? { wear: true } : {}), gp: c.gp, goldShort: c.goldShort, mats: c.mats, hours: c.h, gain: 0, saved: Math.max(0, pick.saved), guild: true });
+            extra.push(...givesOf(x)); belt.takeOff(O, BON, x.Id, owned, pool); owned.add(x.Id); pay(x, c); t.upgrades += c.h;
+            if (x.gear) credit(null, 0); setChanged(x, no); setChanged(x, last);
+            ev.buys.push({ id: x.Id, name: x.DisplayName, ...((x.missing && !x.missing.length) || c.wear ? { wear: true } : {}), ...gearOut(x, c), gp: c.gp, goldShort: c.goldShort, mats: c.mats, hours: c.h, gain: 0, saved: Math.max(0, pick.saved), guild: true });
           }
           rebuild(); G = guildAt(L, { ...m, rows }, c2); lastGuild = G; lastRows = rows;
           if (!ok) break;
@@ -1033,7 +1140,11 @@ function routePlan(opts) {
           blocked.set(g.task, [g, "needs " + (sp?.DisplayName || "an upgrade") + " from the shop" + (bl.length || miss.length ? ", which needs " + [...bl, ...miss].join(", ") : "")]);
         }
       }
-      if (atTarget && mode === "full") {
+      // after 99: a task that brings the next guild rank ends this round. Its bonuses, and the second utility slot the Veteran
+      // rank opens, count for what's left, so the shop, the gear and the order of the tasks are looked at again
+      let again99 = ranked;
+      const rankUp = () => ranksOf(G.sum, points()).some((id) => !ranks.has(id));
+      if (atTarget && mode === "full" && !ranked) {
         if (passive) {
           for (const g of open()) { const h = (1 - (progress.get(g.task) || 0)) * g.hours; t.background += h; done(g, "background", h); }
         } else {
@@ -1042,17 +1153,19 @@ function routePlan(opts) {
           // the ones left for later get a second look: by then the other tasks may have done most of them
           for (const { g0, g: g1, again } of [...ways.filter((w) => !w.g.leave), ...ways.filter((w) => w.g.leave).map((w) => ({ ...w, again: true }))]) {
             const g = again || !g1.leave ? otherWay(g0) : g1;
-            if (routeDone.has(g.task) || (!g.leave && detour(g, "after"))) continue;
+            if (again99) break;
+            if (routeDone.has(g.task) || (!g.leave && detour(g, "after"))) { again99 = rankUp(); continue; }
             const miss = missing(rowOf(g));
             blocked.set(g.task, [g, g.leave || (miss.length ? "needs " + miss.join(", ") : "materials you can't get yet")]);
           }
           // nodes in total, journal animals: the smallest first, and what one gains counts for the next
-          for (const g of open().filter((x) => x.parts && !blocked.has(x.task)).sort((a, b) => a.hours - b.hours)) {
+          if (again99) blocked.clear();
+          for (const g of again99 ? [] : open().filter((x) => x.parts && !blocked.has(x.task)).sort((a, b) => a.hours - b.hours)) {
             const w = partsLeft(g.parts, known(g)); if (!w) continue;
             t.detour += w.hours; done(g, w.hours > 1e-9 ? "finish" : "along", w.hours);
             for (const x of w.rows) progress.set("+" + x.row, Math.max(progress.get("+" + x.row) || 0, x.amt));
           }
-          for (const g of open()) { if (blocked.has(g.task)) continue; const h = left(g); t.detour += h; done(g, "finish", h); }
+          for (const g of again99 ? [] : open()) { if (blocked.has(g.task)) continue; const h = left(g); t.detour += h; done(g, "finish", h); }
         }
       }
       flushOpens(); // skills the gathering needed open
@@ -1062,7 +1175,7 @@ function routePlan(opts) {
       if (!at99 && levelOf(xp) >= TARGET) at99 = { done: [...routeDone.entries()].filter(([, d]) => d.how !== "earlier").map(([k]) => k), progress: Object.fromEntries(progress), trained: { ...trained }, acts: actsOut(), left: leftNow() };
       levels.push({ ...ev, to: levelOf(xp), clock });
       // (a walk that only looked at shop prices so far goes on: whether it buys later decides which walk counts)
-      if (atTarget || ((mode === "fast" || (stop99 && (bought || !eyed))) && levelOf(xp) >= TARGET)) break;
+      if ((atTarget && !again99) || ((mode === "fast" || (stop99 && (bought || !eyed))) && levelOf(xp) >= TARGET)) break;
     }
 
     // merge levels into segments: a new segment when the action changes or something is bought / ranked up
@@ -1118,6 +1231,7 @@ function routePlan(opts) {
   // Buying a material skips the training that gathering it gives, which can keep better materials locked: a route that
   // shops is walked once more without, and the better one is kept
   const bestRoute = (skill, mode) => {
+    if (opts.dress) { buying = false; try { return route(skill, mode); } finally { buying = true; } }
     if (!shopOk) { buying = false; try { return route(skill, mode); } finally { buying = true; } }
     const walk = (shop) => { buying = shop; bought = eyed = false; try { return route(skill, mode); } finally { buying = true; } };
     if (opts.walk === "noshop") return walk(false);
@@ -1141,6 +1255,16 @@ function routePlan(opts) {
   };
 }
 
+// the biggest change (as a ratio) in any number of a row, the ones of its items and materials included
+function mostChange(a, b) {
+  let k = 1;
+  for (const x in b) {
+    const p = a?.[x], q = b[x]; if (p === q) continue;
+    if (typeof q === "number") k = Math.max(k, p > 0 && q > 0 ? Math.max(p / q, q / p) : Math.abs((p || 0) - q) < 1e-12 ? 1 : Infinity);
+    else if (q && typeof q === "object") k = Math.max(k, mostChange(p, q));
+  }
+  return k;
+}
 // the better of two walks of the same skill
 function better(a, b, to99First) {
   if (!b || b.error) return a; if (!a || a.error) return b;

@@ -806,7 +806,7 @@ test("Windows registry text keeps its accents", { skip: process.platform !== "wi
 
 test("page: a skill step's gather rows count your bank once, in Plan order", () => {
   const html = fs.readFileSync(path.join(ROOT, "dashboard.html"), "utf8");
-  assert.match(html, /gath: g, segUse/); assert.match(html, /\(it\.supply \|\| it\.gath \|\| it\.keyIds\) && it\.done/); assert.match(html, /\$\{fmt\(Math\.min\(m\.have, m\.need\)\)\}\/\$\{fmt\(m\.need\)\} \$\{esc\(marksOf\(m\.id, m\.name\)\)\}/); assert.match(html, /class="d bcost">\$\{upCost\(u\)\}/);
+  assert.match(html, /gath: g, segUse/); assert.match(html, /\(it\.supply \|\| it\.gath \|\| it\.keyIds \|\| it\.gearId\) && it\.done/); assert.match(html, /\$\{fmt\(Math\.min\(m\.have, m\.need\)\)\}\/\$\{fmt\(m\.need\)\} \$\{esc\(marksOf\(m\.id, m\.name\)\)\}/); assert.match(html, /class="d bcost">\$\{upCost\(u\)\}/);
 });
 
 // ---------- Settings (settings.js): every switch on the Settings page goes through merge, so bad input can't get in ----------
@@ -1527,7 +1527,7 @@ test("clothes for Agility Marks: every set the shop sells, bought as one, worth 
   const sum = (list, skill) => { const o = {}; for (const b of list) if (String(b.ctx?.Component?.Entity).endsWith(":" + skill)) { const k = b.name + JSON.stringify(b.ctx); o[k] = (o[k] || 0) + b.value; } return o; };
   const all = (E, skill) => sum(E.activeFor(skill).map((s) => ({ ...s.b, value: s.value })), skill);
   for (const s of L) {
-    const a = all(B, s.skill), b = all(M.bonusEngine(O, c, A, { extraShop: new Set([s.Id]) }), s.skill), g = sum(C.gives(O, B, s, new Set()), s.skill);
+    const a = all(B, s.skill), b = all(M.bonusEngine(O, c, A, { extraShop: new Set([s.Id]) }), s.skill), g = sum(require(path.join(ROOT, "belt")).gives(O, B, s, new Set()), s.skill);
     for (const k of new Set([...Object.keys(a), ...Object.keys(b), ...Object.keys(g)])) assert.ok(Math.abs((b[k] || 0) - (a[k] || 0) - (g[k] || 0)) < 1e-9, `${s.Id} ${k}: ${a[k] || 0} -> ${b[k] || 0}, says ${g[k] || 0}`);
   }
   // a better set takes the place of the one before: they never add up
@@ -1548,9 +1548,55 @@ test("clothes in the whole-game plan: bought once, with marks it has, and the pl
   const buys = m.steps.flatMap((s) => [...(s.early || []), ...(s.segments || []).flatMap((g) => g.buys || [])]).filter((b) => C.isSet(b.id));
   assert.ok(m.steps.some((s) => s.early?.length), "the gathering sets come before the skills they help");
   assert.equal(new Set(buys.map((b) => b.id)).size, buys.length, "never the same set twice");
-  assert.ok(m.steps.flatMap((s) => s.early || []).reduce((a, b) => a + (b.mats[0]?.qty || 0), 0) <= marks + earned, "only marks the plan has by then");
-  for (const b of m.steps.flatMap((s) => s.early || [])) assert.ok(b.gain > 0, b.name + " makes the skill faster");
-  const at = {}; m.steps.forEach((s, i) => { for (const b of s.early || []) { if (at[b.skill] != null) assert.ok(m.steps.slice(at[b.skill], i).some((x) => x.skill === b.skill || x.gained?.some((g) => g.skill === b.skill)), b.name + ": the set before it was never used"); at[b.skill] = i; } });
+  const early = (s) => (s.early || []).filter((b) => C.isSet(b.id));
+  assert.ok(m.steps.flatMap(early).reduce((a, b) => a + (b.mats[0]?.qty || 0), 0) <= marks + earned, "only marks the plan has by then");
+  for (const b of m.steps.flatMap(early)) assert.ok(b.gain > 0, b.name + " makes the skill faster");
+  const at = {}; m.steps.forEach((s, i) => { for (const b of early(s)) { if (at[b.skill] != null) assert.ok(m.steps.slice(at[b.skill], i).some((x) => x.skill === b.skill || x.gained?.some((g) => g.skill === b.skill)), b.name + ": the set before it was never used"); at[b.skill] = i; } });
+});
+
+test("toolbelt gear: what the plan says a piece gives is what wearing it gives", async () => {
+  const B = require(path.join(ROOT, "belt")), M = require(path.join(ROOT, "mechanics")), game = require(path.join(ROOT, "gamedata")).loadGameData(), O = game.Objects;
+  const c = (await require(path.join(ROOT, "melvor-save")).parseSave(FIX)).components, A = M.astrologyState(O, c), ranks = new Set(O.ToolbeltSlot.flatMap((s) => s.UnlockRequirements || []).filter((q) => q.Data.Rank).map((q) => q.Data.Rank.replace("MelvorBase:", "")));
+  const BON = M.bonusEngine(O, c, A, { guildRanks: ranks }), sum = (list, skill) => { const o = {}; for (const b of list) if (String(b.ctx?.Component?.Entity).endsWith(":" + skill)) { const k = b.name + JSON.stringify(b.ctx); o[k] = (o[k] || 0) + b.value; } return o; }, all = (E, skill) => sum(E.activeFor(skill).map((s) => ({ ...s.b, value: s.value })), skill);
+  let n = 0;
+  for (const skill of new Set(B.piecesOf(O).map((p) => p.skill))) if (skill !== "Combat") for (const o of B.offers(O, BON, skill)) {
+    const a = all(BON, skill), b = all(M.bonusEngine(O, c, A, { guildRanks: ranks, extraShop: new Set([o.Id]) }), skill), g = sum(B.gives(O, BON, o, new Set()), skill); n++;
+    for (const k of new Set([...Object.keys(a), ...Object.keys(b), ...Object.keys(g)])) assert.ok(Math.abs((b[k] || 0) - (a[k] || 0) - (g[k] || 0)) < 1e-9, o.Id + " " + k);
+  }
+  assert.ok(n > 100, "every piece that lasts: " + n);
+  assert.ok(!B.piecesOf(O).some((p) => /Potion|OPness/.test(p.item)), "nothing that gets used up, nor the game's test item");
+});
+
+test("toolbelt gear: only slots that are open, and the second utility slot from the Veteran rank", async () => {
+  const B = require(path.join(ROOT, "belt")), M = require(path.join(ROOT, "mechanics")), game = require(path.join(ROOT, "gamedata")).loadGameData(), O = game.Objects;
+  const c = (await require(path.join(ROOT, "melvor-save")).parseSave(FIX)).components, A = M.astrologyState(O, c), R = O.ToolbeltSlot.find((s) => s.Id === "WoodcuttingUtility2").UnlockRequirements[0].Data.Rank.replace("MelvorBase:", "");
+  assert.match(R, /^Veteran/); c["MelvorBase:Woodcutting"].Toolbelt = {};
+  const none = M.bonusEngine(O, c, A, { guildRanks: new Set() }), vet = M.bonusEngine(O, c, A, { guildRanks: new Set([R]) }), gold = "gear:AstralGoldTopazRing@0", at = (BON, own) => B.offers(O, BON, "Woodcutting", { own: new Set(own) }).filter((o) => o.gear === "AstralSilverTopazRing").map((o) => o.Id);
+  assert.deepEqual(at(none, []), ["gear:AstralSilverTopazRing@0"]);
+  assert.deepEqual(at(none, [gold]), ["gear:AstralSilverTopazRing<AstralGoldTopazRing"], "one slot: it takes the other one's place");
+  assert.deepEqual(at(vet, [gold]), ["gear:AstralSilverTopazRing@1"], "Veteran: both fit");
+  const on = B.wornBy(O, vet, new Set([gold, "gear:AstralSilverTopazRing@1"])); assert.ok(on.has("AstralGoldTopazRing") && on.has("AstralSilverTopazRing"));
+  // the combat slots are bought in the shop
+  assert.equal(B.slotsOpen(O, "CombatUtility", { ranks: new Set(), nodes: new Set(), ownedShop: new Set() }).length, 0);
+  assert.equal(B.slotsOpen(O, "CombatUtility", { ranks: new Set(), nodes: new Set(), ownedShop: new Set(["CombatToolbelt"]) }).length, 1);
+});
+
+test("toolbelt gear in the whole-game plan: from a real source, never more pieces than slots", { timeout: 120000 }, async () => {
+  const B = require(path.join(ROOT, "belt")), { routeEnv } = require(path.join(ROOT, "planenv")), { routePlan } = require(path.join(ROOT, "routes")), game = require(path.join(ROOT, "gamedata")).loadGameData(), O = game.Objects;
+  const c = (await require(path.join(ROOT, "melvor-save")).parseSave(FIX)).components, X = [0, 0]; for (let l = 2, a = 0; l <= 121; l++) { a += Math.floor(l - 1 + 300 * Math.pow(2, (l - 1) / 7)); X[l] = Math.floor(a / 4); }
+  const E = routeEnv(game, { components: c, guildRanks: [], bestGpHr: 5e4, xpTable: X, plan: {} }), routes = routePlan({ ...E.base, noFast: true }).routes; let gear = 0, second = 0;
+  for (const [skill, r] of Object.entries(routes)) {
+    const ranks = new Set(E.base.BON.ranks), own = new Set();
+    for (const g of r.segments || []) for (const kind of ["buys", "ranks"]) for (const b of g[kind] || []) {
+      if (kind === "ranks") { ranks.add(String(b.id).replace("MelvorBase:", "")); continue; }
+      own.add(b.id); if (!B.isGear(b.id)) continue;
+      gear++; if (/@1$/.test(b.id)) { second++; assert.equal(B.slotsOpen(O, B.typeOf(O, b.item.replace("MelvorBase:", "")), { ranks, nodes: E.base.BON.nodes, ownedShop: E.base.BON.ownedShop }).length, 2, b.name + " goes in a slot that isn't open yet"); }
+      assert.ok(b.wear || b.fight || /^[A-Z][a-z]+: ./.test(b.how), b.name + " says where it comes from: " + b.how); assert.ok(b.hours >= 0 && isFinite(b.hours) && b.slot, b.name);
+    }
+    const on = B.wornBy(O, E.base.BON, own), n = {}; for (const id of on) { const t = B.typeOf(O, id); if (t.startsWith(skill)) n[t] = (n[t] || 0) + 1; }
+    for (const [t, k] of Object.entries(n)) assert.ok(k <= B.slotsOpen(O, t, { ranks, nodes: E.base.BON.nodes, ownedShop: E.base.BON.ownedShop }).length, skill + " " + t + ": " + k + " pieces");
+  }
+  assert.ok(gear > 5, "it gets gear: " + gear); assert.ok(second > 0, "and fills second slots");
 });
 
 test("cheat sheets: named only where they win back more than their marks cost", async () => {

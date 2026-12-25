@@ -3104,16 +3104,28 @@ function openItem(o) {
 const isSet = (b) => /^set:/.test(b.id);
 const theSet = (b, name = b.name) => (isSet(b) && / set$/.test(name) ? "the " : "") + name;
 const marksOf = (id, name) => (/AgilityMark$/.test(id) ? "Agility Marks" : name); // always counted in hundreds
-const buyWords = (b) => (b.wear ? { title: `Put on the ${b.name}`, verb: "Put on", label: "Wear" } : { title: `Buy ${theSet(b)}` });
+const buyWords = (b) => {
+  if (b.wear) return { title: `Put on the ${b.name}`, verb: "Put on", label: "Wear" };
+  if (!isGear(b)) return { title: `Buy ${theSet(b)}` };
+  const src = matSrc({ how: b.how }).src;
+  return { title: b.fight ? `${b.how} for the ${b.name}` : `${src === "Shop" ? "Buy" : GET_VERB[src] || (src === "Beastcrafting" ? "Make" : "Get")} ${b.name}`, label: "Gear" };
+};
+// toolbelt gear (gloves, rings, tools...): where one comes from, the slot it goes in and what it gives
+const isGear = (b) => /^gear:/.test(b.id);
+const gearSub = (b) => { const { src, act } = matSrc({ how: b.how || "" });
+  return [b.wear || b.fight || !act ? "" : `${src}: ${act}`, b.fight?.first?.length ? "first kill " + andList(b.fight.first.map((x) => `${fmt(x.n)} ${x.name}`)) : "", b.over ? `put it on in place of ${b.over}` : /2$/.test(b.slot || "") ? "goes in your second utility slot" : "", b.gain > 1e-4 ? `+${(b.gain * 100).toFixed(1)}% ${b.skill || ""} XP/hr`.replace("  ", " ") : b.guild ? "for quicker guild tasks" : "", !b.wear && b.hours > 0.25 && !b.mats?.length ? "rare drop, average time" : ""].filter(Boolean).join(" · "); };
+const gearItem = (b, skill) => { const { src, act } = matSrc({ how: b.how || "" });
+  return { kind: "buy", skill, ...buyWords(b), sub: gearSub({ ...b, skill }), mbuy: buyMats(b), hours: b.hours || 0, icon: b.icon || ckSkIc(skill), warn: act && !b.fight ? riskStep(b.risk, src, act) : "", gearId: b.item, piece: { ...b, skill }, forGuild: b.guild ? skill : "",
+    match: b.wear ? null : b.fight ? (b.fight.enemy ? { combat: b.fight.enemy, stance: b.fight.stance } : null) : act ? { skill: src, action: act } : null }; };
 // ... the ones for gathering go before whatever step comes next, whichever skill that is
-const earlyItems = (st) => (st.early || []).map((b) => ({ kind: "buy", skill: b.skill, ...buyWords(b), sub: [`+${(b.gain * 100).toFixed(1)}% ${b.skill} XP/hr`, b.wear ? "" : "in the shop under Agility"].filter(Boolean).join(" · "), mbuy: buyMats(b), marksAlong: true, hours: 0, icon: b.icon || ckSkIc(b.skill) }));
+const earlyItems = (st) => (st.early || []).map((b) => (isGear(b) ? gearItem(b, b.skill) : { kind: "buy", skill: b.skill, ...buyWords(b), sub: [`+${(b.gain * 100).toFixed(1)}% ${b.skill} XP/hr`, b.wear ? "" : "in the shop under Agility"].filter(Boolean).join(" · "), mbuy: buyMats(b), marksAlong: true, hours: 0, icon: b.icon || ckSkIc(b.skill) }));
 // items of one skill route: per step, what opens the skill, shop buys, then materials, then guild tasks (one item per action), then the training
 function ckSkillItems(skill, segs) {
   const out = [];
   for (const sg of segs || []) {
     const first = out.length;
     for (const o of sg.opens || []) out.push(openItem(o));
-    for (const b of sg.buys || []) { const mb = buyMats(b); out.push({ kind: "buy", skill, ...buyWords(b), sub: [b.guild ? "for quicker guild tasks" : "", b.gp ? cpt(b.gp) + " GP" : "", ...(mb ? [] : (b.mats || []).map((m) => `${cpt(m.qty)} ${m.item}`))].filter(Boolean).join(" · "), mbuy: mb, marksAlong: isSet(b) && !b.hours, hours: b.hours || 0, icon: (isSet(b) && b.icon) || ckSkIc(skill), forGuild: b.guild ? skill : "" }); }
+    for (const b of sg.buys || []) { if (isGear(b)) { out.push(gearItem(b, skill)); continue; } const mb = buyMats(b); out.push({ kind: "buy", skill, ...buyWords(b), sub: [b.guild ? "for quicker guild tasks" : "", b.gp ? cpt(b.gp) + " GP" : "", ...(mb ? [] : (b.mats || []).map((m) => `${cpt(m.qty)} ${m.item}`))].filter(Boolean).join(" · "), mbuy: mb, marksAlong: isSet(b) && !b.hours, hours: b.hours || 0, icon: (isSet(b) && b.icon) || ckSkIc(skill), forGuild: b.guild ? skill : "" }); }
     const un = new Map(); // a lower potion to make so many of before the next one opens
     for (const u of sg.unlocks || []) {
       // a chest's key: got once, then the chest opens without lockpicks
@@ -3393,6 +3405,9 @@ function supplyLive(blocks0) {
       if (it.mgrow?.length) it.mrows = it.mgrow.map((g) => { const x = seen.get(it.segUse).get(g); return x ? matRow(g, x.need, x.have, wayTxt([g])) : null; }).filter((m) => m && m.need > 0);
       continue;
     }
+    // toolbelt gear: done once it's on, and only left to put on once it's in your bank
+    if (it.gearId && S.belt?.includes(sid(it.gearId))) { it.done = true; continue; }
+    if (it.gearId && it.label !== "Wear" && S.bank?.["MelvorBase:" + sid(it.gearId)] >= 1) { b.hours -= it.hours; Object.assign(it, { hours: 0, match: null, mbuy: null, warn: "", key: it.title, sub: gearSub({ ...it.piece, wear: true }) }, buyWords({ ...it.piece, wear: true })); continue; }
     // a shop upgrade: its materials, from the bank after the steps before it
     if (it.mbuy) { it.mrows = it.mbuy.map((o) => { const r = take(sid(o.id), o.need); return matRow(o, r.need, r.have, it.marksAlong ? "your Agility steps before this earn the rest" : o.how); }); continue; }
     // a chest's key: done once this half or the whole key is in your bank
@@ -3527,7 +3542,7 @@ function buildChecklist() {
         ranks: r.ranks, match: { combat: r.enemy, prayers: r.prayers, prayerNames: r.prayerNames } })) };
   };
   let early = [], at = 0;
-  const putEarly = () => { if (early.length && blocks.length > at) { const b = blocks[at]; b.items = [...early, ...b.items]; early = []; } at = blocks.length; };
+  const putEarly = () => { if (early.length && blocks.length > at) { const b = blocks[at]; b.items = [...early, ...b.items]; if (b.skill === "Agility") b.hours += early.reduce((a, x) => a + (x.hours || 0), 0); early = []; } at = blocks.length; };
   for (const st of MP.steps) {
     putEarly(); early.push(...earlyItems(st));
     // a skill the earlier steps' gathering takes to 99 keeps its place in the list (no time of its own); never left out
@@ -3619,7 +3634,7 @@ function buildChecklist() {
     for (const it of b.items) {
       it.tasks = (it.tasks || []).map(ckTask); it.along = (it.along || []).map(ckTask);
       const lvDone = it.to && (it.kind === "train" || it.kind === "along") && (skillOf(it.skill)?.level || 0) >= it.to;
-      it.done = ((it.supply || it.gath || it.keyIds) && it.done) || lvDone || (it.tasks.length > 0 && it.tasks.every((t) => t.done));
+      it.done = ((it.supply || it.gath || it.keyIds || it.gearId) && it.done) || lvDone || (it.tasks.length > 0 && it.tasks.every((t) => t.done));
       it.n = ++n; it.block = b;
       if (it.icon && it.match?.action && it.icon === ckSkIc(it.match.skill)) it.icon = actIcon(it.match.skill, it.match.action) || it.icon;
     }
@@ -4861,7 +4876,7 @@ function barRows(rows, max) {
 }
 const howBox = (k, text) => `<details class="fold" data-k="${k}" style="margin-top:24px"><summary>How this is worked out</summary><div class="fold-b sub">${esc(text)}</div></details>`;
 // a shop upgrade in a list: the same row on Upgrades, Farming and Ranching
-const upLi = (u) => `<div class="li"><div class="grow"><div class="t">${esc(upName(u))} ${upStatus(u)}</div><div class="d">${esc([u.effects.map(effLabel).join(", "), u.what].filter(Boolean).join(" · "))}</div>${u.gp || u.mats?.length || u.otherCur?.length ? `<div class="d bcost">${upCost(u)}</div>` : ""}</div><div class="r"><div class="big${u.valued ? (u.xpGain > 1e-4 ? " xp" : " gp") : ""}">${u.valued ? upBig(u) : "–"}</div><div class="tiny">${u.valued ? upUnit(u) : "not rated"}</div></div></div>`;
+const upLi = (u) => `<div class="li"><div class="grow"><div class="t">${u.icon ? img(u.icon, "ic s") + " " : ""}${esc(upName(u))} ${upStatus(u)}</div><div class="d">${esc([u.effects.map(effLabel).join(", "), u.what].filter(Boolean).join(" · "))}</div>${u.gp || u.mats?.length || u.otherCur?.length || u.way ? `<div class="d bcost">${upCost(u)}</div>` : ""}</div><div class="r"><div class="big${u.valued ? (u.xpGain > 1e-4 ? " xp" : " gp") : ""}">${u.valued ? upBig(u) : "–"}</div><div class="tiny">${u.valued ? upUnit(u) : u.kind === "gear" && u.skill !== "Combat" ? "no gain yet" : "not rated"}</div></div></div>`;
 const shopBox = (k, list, title) => (list || []).length ? `<details class="fold" data-k="${k}" style="margin-top:24px"><summary>${esc(title)}<span class="tiny">${list.length}</span></summary><div class="fold-b"><div class="list">${list.map(upLi).join("")}</div></div></details>` : "";
 
 // what to grow or collect for a thing cooked from it: "Honey" for Honey Bark Bait, else "crops". null = the crop or product itself
@@ -4957,7 +4972,7 @@ function viewFarming() {
       ${w ? `<div class="tiny" style="margin-top:6px">Watering: ${w.dry < 100 ? w.dry.toFixed(1) : fmt(w.dry)} → ${w.wet < 100 ? w.wet.toFixed(1) : fmt(w.wet)} (${upPct(w.gain)})${w.freeWater ? " · free with Sprinklers" : ""}</div>` : ""}</div>`;
   }).join("")}</div></div>` : "";
 
-  return head + sideBySide(actPanel(F.tips, "Farming"), plotsCard) + sideBySide(gaCard, buyCard) + crops + mill + comp + shopBox("farm-shop", F.upgrades, "Farming shop upgrades") + howBox("farm-how", F.note);
+  return head + sideBySide(actPanel(F.tips, "Farming"), plotsCard) + sideBySide(gaCard, buyCard) + crops + mill + comp + shopBox("farm-shop", F.upgrades, "Farming upgrades") + howBox("farm-how", F.note);
 }
 
 function viewRanching() {
@@ -5020,7 +5035,7 @@ function viewRanching() {
   const prod = `<div class="card pad"><div class="card-h"><h3>Makes per day</h3><span class="tiny">${cpt(T.gpHr * 24)} GP</span></div><div class="pgrid">${R.products.map((p) => `<div class="pitem" title="${esc(`${p.name}: ${perHrTxt(p.perHr)}/hr · ${fmt(p.perHr * p.gp)} GP/hr · have ${fmt(p.have)}`)}">${img(p.icon, "ic")}<b>${fmt(p.perDay)}</b><span class="tiny">${esc(p.name)}</span></div>`).join("")}</div></div>`;
   const side = `<div class="sec"><h2 class="sh">Treats and products</h2><div class="grid g2">${treats}${prod}</div></div>`;
 
-  return head + sideBySide(actPanel(R.tips, "Ranching"), landsCard) + sideBySide(nextCard, foodCard) + build + animals + side + shopBox("ranch-shop", R.upgrades, "Ranching shop upgrades") + howBox("ranch-how", R.note);
+  return head + sideBySide(actPanel(R.tips, "Ranching"), landsCard) + sideBySide(nextCard, foodCard) + build + animals + side + shopBox("ranch-shop", R.upgrades, "Ranching upgrades") + howBox("ranch-how", R.note);
 }
 
 // Overnight: the top 3 are "Do this now", the rest grow under them
@@ -5259,7 +5274,7 @@ function rtRows(R) {
     for (const o of sg.opens || []) { const q = openItem(o); steps.push({ seg: i, post, kind: "make", icon: q.icon, what: q.title, sub: q.sub, use: [], hours: q.hours, gain: o.why ? "Opens " + o.why : "", goals: [], along: [] }); }
     for (const b of sg.buys || []) { const mb = buyMats(b); steps.push({ seg: i, post, kind: "buy", icon: b.icon, what: buyWords(b).title, hours: b.hours || 0,
       gain: b.unlocks ? "Unlocks " + b.unlocks : b.guild ? "Quicker guild tasks" : b.gain > 1e-4 ? "+" + (b.gain * 100).toFixed(b.gain < 0.1 ? 1 : 0) + "% XP/hr" : "",
-      use: (mb || []).map((m, j) => ({ ...m, how: b.mats[j].gather?.how || null })), sub: [b.gp ? cpt(b.gp) + " GP" + (b.goldShort ? ` (earn ${cpt(b.goldShort)} more first)` : "") : "", ...(mb ? [] : b.mats || []).map((m) => `${fmt(m.qty)} ${m.item}${m.gather ? " (gather " + fmt(m.gather.qty) + ")" : ""}`)].filter(Boolean).join(" + "), goals: [], along: [] }); }
+      use: (mb || []).map((m, j) => ({ ...m, how: b.mats[j].gather?.how || null })), sub: isGear(b) ? gearSub({ ...b, gain: 0, guild: false }) : [b.gp ? cpt(b.gp) + " GP" + (b.goldShort ? ` (earn ${cpt(b.goldShort)} more first)` : "") : "", ...(mb ? [] : b.mats || []).map((m) => `${fmt(m.qty)} ${m.item}${m.gather ? " (gather " + fmt(m.gather.qty) + ")" : ""}`)].filter(Boolean).join(" + "), goals: [], along: [] }); }
     for (const u of sg.unlocks || []) if (u.key) { const [what, sub] = keyWords(u); steps.push({ seg: i, post, kind: "make", what, sub, use: u.use || [], hours: u.hours || 0, gain: "", goals: [], along: [] }); }
       else steps.push({ seg: i, post, kind: "make", what: `${["Herblore", "Cooking", "Smithing", "Fletching"].includes(sk) ? RT_VERB[sk] : "Make"} ${fmt(u.qty)} ${u.item}`, sub: u.by === u.item ? "" : "with " + u.by, use: u.use || [], hours: u.hours || 0, gain: "Unlocks " + u.name, goals: [], along: [] });
     const along = (sg.tasks || []).filter((x) => x.mode === "along" || x.mode === "now" || (x.mode === "background" && !R.passive)), side = (sg.tasks || []).filter((x) => !along.includes(x));
@@ -5557,7 +5572,12 @@ function nodeSteps(u) {
 }
 // a purchase that stays locked until you own the one before it is named in buying order
 const upName = (u) => (u.kind === "node" ? nodeTitle(u) : u.tiers?.length > 1 ? u.chain.join(", then ") : u.name);
+const upWay = (u) => { const { src, act } = matSrc({ how: u.way || "" }); return !u.way ? "Not in the game's data yet" : src === "Shop" ? "" : src === "Combat" ? act : src === "Quest" ? `Reward of the quest ${act}` : src === "Inside" ? `In a ${act}` : u.name === act ? `${getVerb(src)} it` : src === "Thieving" ? `Steal it from ${act}` : src === "Fishing" ? `Fish it at ${act}` : `${getVerb(src)} it: ${act}`; };
+// toolbelt gear your Plan already gets for you
+const inPlan = () => { if (inPlan.of !== S.master) { inPlan.of = S.master; inPlan.ids = new Set((S.master?.steps || []).flatMap((s) => [...(s.early || []), ...(s.segments || []).flatMap((g) => g.buys || [])]).filter(isGear).map((b) => "gear:" + sid(b.item))); } return inPlan.ids; };
+const planChip = (u) => (u.kind === "gear" && inPlan().has(u.id) ? ' <span class="chip">In your Plan</span>' : "");
 function upCost(u) {
+  if (u.kind === "gear" && upWay(u)) return `<span>${esc(upWay(u))}</span>${planChip(u)}`;
   const parts = ["<span>Cost:</span>"];
   if (u.gp) parts.push(`<span class="${u.gpShort ? "warn-ink" : ""}">${cpt(u.gp)} GP</span>`);
   for (const c of u.otherCur || []) parts.push(`<span>${fmt(c.need)} ${esc(c.name)}</span>`);
@@ -5577,11 +5597,12 @@ function upFarm(u) {
   return lines.length ? `<ol class="farm">${lines.join("")}</ol>` : `<div class="sub">You have everything: buy it in the shop.</div>`;
 }
 // what stops an upgrade: levels after "Needs", things to do after "First:"; items with no way yet and what you're short of
-const upNeeds = (L) => { const todo = L.filter((b) => /^(clear|finish|kill|trap) /.test(b)), lv = L.filter((b) => !todo.includes(b)); return [lv.length ? "Needs " + andList(lv) : "", todo.length ? "First: " + andList(todo) : ""].filter(Boolean).join(" · "); };
+const upNeeds = (L) => { const todo = L.filter((b) => /^(clear|finish|kill|trap|buy|reach|unlock) /.test(b)), lv = L.filter((b) => !todo.includes(b)); return [lv.length ? "Needs " + andList(lv) : "", todo.length ? "First: " + andList(todo) : ""].filter(Boolean).join(" · "); };
 const upCant = (L) => { const pay = L.filter((x) => / more | more$|^more /.test(x)), it = L.filter((x) => !pay.includes(x)); return cap([it.length ? `can't get ${andList(it)} yet` : "", pay.length ? "short of " + andList(pay.map((x) => x.replace(/(^| )more /, "$1"))) : ""].filter(Boolean).join(" · ")); };
 function upStatus(u) {
   if (u.kind === "node") return u.ready ? `<span class="chip good">Unlock now</span>` : `<span class="chip">${rtH(u.hours)} to go</span>`;
   if (u.blockers.length) return `<span class="chip">${esc(upNeeds(u.blockers))}</span>`;
+  if (u.kind === "gear" && !u.way) return "";
   if (u.ready) return `<span class="chip good">Buy now</span>`;
   if (u.firstReady) return `<span class="chip good">Buy ${esc(u.chain[0])} now</span>`;
   if (u.cantMake?.length) return `<span class="chip lock">${esc(upCant(u.cantMake))}</span>`;
@@ -5625,7 +5646,7 @@ function viewUpgrades() {
       <div class="nc-stats">${top.gains.map((g) => g.xpGain > 1e-4 ? st(g.skill + " XP/hr", upPct(g.xpGain), g.xpAfter ? `${cpt(g.xpBefore)} → ${cpt(g.xpAfter)}${onWhat(g)}` : "on your way to 99") : st(g.skill + " GP/hr", upPct(g.gpGain), `${cpt(g.gpBefore)} → ${cpt(g.gpAfter)}`)).join("")}</div>
       <div><div class="nc-h4">In this order</div>${nodeSteps(top)}</div></div>`)
     : top ? lead(`<div class="nc-body" style="padding:14px 0 6px">
-      <div class="nc-main">${img(top.skillIcon, "ic")}<div class="grow"><div class="nc-title">Buy ${esc(theSet(top, upName(top)))}</div><div class="sub">${esc([top.skill, top.effects.map(effLabel).join(", "), isSet(top) ? top.what : ""].filter(Boolean).join(" · "))}</div></div><div class="nc-time">${upStatus(top)}</div></div>
+      <div class="nc-main">${img(top.icon || top.skillIcon, "ic")}<div class="grow"><div class="nc-title">${top.kind === "gear" ? "Get the" : "Buy"} ${esc(theSet(top, upName(top)))}</div><div class="sub">${esc([top.skill, top.effects.map(effLabel).join(", "), isSet(top) || top.kind === "gear" ? top.what : ""].filter(Boolean).join(" · "))}</div></div><div class="nc-time">${upStatus(top)}</div></div>
       <div class="nc-stats">${st(top.skill + " XP/hr", upPct(top.xpGain), `${cpt(top.xpBefore)} → ${cpt(top.xpAfter)}${onWhat(top)}`)}${top.gpGain > 0.0005 && top.gpAfter > 0 ? st("Best GP/hr", upPct(top.gpGain), `${cpt(top.gpBefore)} → ${cpt(top.gpAfter)}`) : ""}</div>
       <div class="sub bcost">${upCost(top)}</div>
       ${top.ready && !top.tiers ? "" : `<div><div class="nc-h4">${top.tiers ? "In this order" : "How to get it"}</div>${upFarm(top)}</div>`}</div>`)
@@ -5667,7 +5688,7 @@ function viewUpgrades() {
     if (u.kind === "node") return `<details class="urd" data-k="up-${esc(u.id)}"><summary><div class="urow${i === 0 ? " first" : ""}">${img(u.skillIcon, "ic")}<div><div class="t">${esc(nodeTitle(u))}${i === 0 ? ' <span class="chip best">Best</span>' : ""} ${upStatus(u)}</div><div class="d">${esc(nodeGain(u))}</div></div>
       <div class="r"><b class="${u.xpGain > 1e-4 ? "" : "gp"}">${upBig(u)}</b><span class="tiny">${upUnit(u)}</span></div>${u.ready ? "" : `<div class="x d">${esc(nodeNeeds(u))}</div>`}</div></summary><div class="body">${nodeSteps(u)}</div></details>`;
     const [g, unit, cls] = gainOf(u), canFarm = !u.blockers.length && (u.tiers || (!u.ready && (u.gpShort || u.mats.some((m) => m.missing))));
-    const inner = `<div class="urow${i === 0 ? " first" : ""}">${img(u.skillIcon, "ic")}<div><div class="t">${esc(upName(u))}${i === 0 ? ' <span class="chip best">Best</span>' : ""} ${upStatus(u)}</div><div class="d">${esc(u.skill)} · ${esc([u.effects.map(effLabel).join(", "), u.what].filter(Boolean).join(" · "))}</div></div>
+    const inner = `<div class="urow${i === 0 ? " first" : ""}">${img(u.icon || u.skillIcon, "ic")}<div><div class="t">${esc(upName(u))}${i === 0 ? ' <span class="chip best">Best</span>' : ""} ${upStatus(u)}</div><div class="d">${esc(u.skill)} · ${esc([u.effects.map(effLabel).join(", "), u.what].filter(Boolean).join(" · "))}</div></div>
       <div class="r"><b class="${cls}">${g}</b><span class="tiny">${unit}</span></div><div class="x d bcost">${upCost(u)}</div></div>`;
     return canFarm ? `<details class="urd" data-k="up-${esc(u.id)}"><summary>${inner}</summary><div class="body">${upFarm(u)}</div></details>` : inner;
   };
@@ -5675,8 +5696,10 @@ function viewUpgrades() {
   // per skill: the order to buy in, including tiers still locked by level
   // every group, including the ones whose upgrades only unlock or automate things; rated ones first
   const skills = Object.entries(U.bySkill).sort((a, b) => (b[1][0]?.score || 0) - (a[1][0]?.score || 0) || (b[1].some((u) => u.valued) - a[1].some((u) => u.valued)) || a[0].localeCompare(b[0]));
-  const paths = `<div class="sec"><div class="sec-h"><div><h2>Every upgrade, by skill</h2><div class="sub">Shop upgrades you don't have yet, by skill: what to buy next, what opens up as you level and what unlocks or automates things.</div></div></div>
-    <div class="grid g2">${skills.map(([sk, l]) => `<div class="card pad"><div class="card-h"><h3 class="who">${img(l[0].skillIcon, "ic s")} ${esc(sk)} <span class="tiny">${l.length}</span></h3></div>
+  // toolbelt slots that are still shut, and what opens them
+  const slotsTxt = (sk) => { const L = (U.slotsShut || []).filter((s) => s.skill === sk); return L.length ? `<div class="tiny">${L.map((s) => `${esc(s.name.replace(new RegExp(`^${sk} `), "").replace(/^Utility 2$/, "Second utility").replace(/^Utility 1$/, "First utility"))} slot: ${esc(andList(s.need))}`).join(". ")}.</div>` : ""; };
+  const paths = `<div class="sec"><div class="sec-h"><div><h2>Every upgrade, by skill</h2><div class="sub">Shop upgrades and toolbelt gear you don't have yet: what to get next, where it comes from and what it needs first.</div></div></div>
+    <div class="grid g2">${skills.map(([sk, l]) => `<div class="card pad"><div class="card-h"><h3 class="who">${img(l[0].skillIcon, "ic s")} ${esc(sk)} <span class="tiny">${l.length}</span></h3></div>${slotsTxt(sk)}
       <div class="list">${l.map(upLi).join("")}</div>
 </div>`).join("")}</div></div>`;
   const how = `<details class="fold" data-k="up-how" style="margin-top:24px"><summary>How this is worked out</summary><div class="fold-b sub" style="display:grid;gap:8px">

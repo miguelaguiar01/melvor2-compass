@@ -4,6 +4,9 @@ const { short, price, miningStats } = require("./models");
 const M = require("./mechanics");
 const { nodePlans, starMap } = require("./starnodes");
 const clothes = require("./clothes");
+const belt = require("./belt");
+const { gearUps } = require("./gearups");
+const NAMES = new WeakMap(); // game data -> item id -> item
 
 const GP = "MelvorBase:GoldPieces";
 const asInt = (v) => {
@@ -69,11 +72,11 @@ function goldRate(board) {
   return best(list.filter((g) => !g.combat && (g.supplyHr == null || g.supplyHr >= 8))) ?? best(list.filter((g) => g.combat));
 }
 
-function upgradePlan({ O, components, BON, models, extras, levelOf, gpBoard, bestGpHr: rate, fights = null, hoursTo = () => null }) {
+function upgradePlan({ O, components, BON, models, extras, levelOf, gpBoard, bestGpHr: rate, fights = null, gear = null, hoursTo = () => null }) {
   const bank = require("./skills2").bankItems(components);
   const W = wallet(components);
   const gold = W[GP] || 0;
-  const itemName = (id) => { const it = O.Item.find((x) => "MelvorBase:" + x.Id === id || x.Id === id); return it?.DisplayName?.Singular || it?.DisplayName || short(id); };
+  const itemName = (id) => { let ix = NAMES.get(O); if (!ix) NAMES.set(O, ix = new Map(O.Item.map((x) => [x.Id, x]))); const it = ix.get(short(id)); return it?.DisplayName?.Singular || it?.DisplayName || short(id); };
   const curName = (id) => short(id).replace(/([a-z])([A-Z])/g, "$1 $2");
   const bySkill = {};
   for (const m of [...models, ...extras]) if (m.rows?.length) bySkill[m.skill] = m;
@@ -251,7 +254,7 @@ function upgradePlan({ O, components, BON, models, extras, levelOf, gpBoard, bes
   const out = [];
   // clothes and gloves for Agility Marks are sold as items: here each set is one purchase, worth what it changes against
   // what you wear now (clothes.js). A set you have, or one that's no better than what you wear, isn't listed
-  const sets = clothes.forSale(O, BON, bank).filter((s) => s.missing.length), bonOf = (x) => (clothes.isSet(x.Id) ? clothes.gives(O, BON, x) : BON.bonusesOf(x.Provides?.Bonuses));
+  const sets = clothes.forSale(O, BON, bank).filter((s) => s.missing.length), bonOf = (x) => (clothes.isSet(x.Id) ? belt.gives(O, BON, x) : BON.bonusesOf(x.Provides?.Bonuses));
   const canBuy = (s) => lvl(s.skill) >= s.level && (bank[clothes.MARK] || 0) >= s.Costs.Items[0].Quantity;
   for (const sp of [...O.ShopPurchase, ...sets]) {
     if (ownedShop.has(sp.Id)) continue;
@@ -340,7 +343,7 @@ function upgradePlan({ O, components, BON, models, extras, levelOf, gpBoard, bes
     const need = [];
     for (const r of s.UnlockRequirements || []) {
       const t = short(r.Type), D = r.Data || {};
-      if (t === "ShopPurchase") { if (!ownedShop.has(short(D.ShopPurchase))) need.push("buy " + curName(D.ShopPurchase)); }
+      if (t === "ShopPurchase") { if (!ownedShop.has(short(D.ShopPurchase))) need.push("buy " + ((O.ShopPurchase || []).find((x) => x.Id === short(D.ShopPurchase))?.DisplayName || curName(D.ShopPurchase))); }
       else if (t === "MasteryGuildRank") { if (!BON.ranks.has(short(D.Rank))) need.push("reach guild rank " + curName(D.Rank)); }
       else if (t === "AstrologyMajorNodeUnlocked") {
         if (!BON.nodes.has(short(D.MajorNode))) { const m = short(D.MajorNode).match(/^([A-Za-z]+?)Major(\d+)$/); need.push("unlock " + (m ? m[1] + " Major " + m[2] : curName(D.MajorNode)) + " in Astrology"); }
@@ -381,6 +384,9 @@ function upgradePlan({ O, components, BON, models, extras, levelOf, gpBoard, bes
     if (open.length && !itemNeed.length) equipFree.push(row);
     else equipLocked.push({ ...row, locked: true, unlock: [...itemNeed, ...(open.length ? [] : [[...new Set(slots.flatMap((x) => x.need))].join(" or ")])] });
   }
+  // toolbelt gear you'd still have to get
+  let slotsShut = [];
+  try { const g = gearUps({ O, BON, bank, models, extras, lvl, value, farm, costChain, slotLock, effectsOf, itemName, fights: gear }); out.push(...g.gear); slotsShut = g.locked; } catch (e) { out.gearError = String(e && e.stack || e); }
   const eqScore = (a) => a.xpGain + 0.5 * a.gpGain;
   equipFree.sort((a, b) => eqScore(b) - eqScore(a));
   equipLocked.sort((a, b) => eqScore(b) - eqScore(a));
@@ -566,7 +572,7 @@ function upgradePlan({ O, components, BON, models, extras, levelOf, gpBoard, bes
   for (const k of Object.keys(skills)) skills[k].sort((a, b) => (b.score - a.score) || ((a.hours ?? 1e9) - (b.hours ?? 1e9)));
   return {
     gold, wallet: Object.fromEntries(Object.entries(W).map(([k, v]) => [curName(k), v])), bestGpHr,
-    best: [...ranked.slice(0, 12), ...nodes].sort((a, b) => b.score - a.score), equipFree, equipLocked, bySkill: skills, gearSets, astroPicks, nodes, stars, brew, brewSkipped: brew.skipped,
+    best: [...ranked.slice(0, 12), ...nodes].sort((a, b) => b.score - a.score), equipFree, equipLocked, slotsShut, gearError: out.gearError, bySkill: skills, gearSets, astroPicks, nodes, stars, brew, brewSkipped: brew.skipped,
     note: "Gain is how much faster your best action in that skill gets. The time is the gold you're short of at your best overnight GP/hr, plus gathering the missing materials. For star nodes it's the time to the levels and the knowledge they need.",
   };
 }

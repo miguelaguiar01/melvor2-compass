@@ -35,37 +35,6 @@ function forSale(O, BON, have) {
     return { ...s, missing: miss.map((p) => p.id), Subcategory: "AgilityMarkGear", Costs: { Items: q ? [{ Item: MARK, Quantity: q }] : [], Currencies: [] }, Provides: {} };
   });
 }
-// what's worn in each slot these sets fit: today's gear, then the sets in `own`, best last
-function wornIn(O, equipped, slots, own) {
-  const out = new Map(), item = itemsOf(O);
-  for (const id of equipped) { const T = belt(item.get(id)); if (T && slots.has(T.FitsInSlot)) out.set(T.FitsInSlot, id); }
-  for (const s of setsOf(O)) if (own?.has(s.Id)) for (const p of s.pieces) if (slots.has(p.slot)) out.set(p.slot, p.id);
-  return out;
-}
-// what putting a set on changes: its bonuses, less the ones of what it replaces, and the set bonuses gained or lost
-function gives(O, BON, s, own) {
-  const item = (id) => itemsOf(O).get(id), slots = new Set(s.pieces.map((p) => p.slot)), worn = wornIn(O, BON.equipped, slots, own), out = [];
-  const of = (id, sign) => BON.bonusesOf(belt(item(id))?.Bonuses).map((b) => ({ ...b, value: sign * b.value }));
-  const after = new Set(BON.equipped), before = new Set(BON.equipped);
-  for (const id of BON.equipped) if (slots.has(belt(item(id))?.FitsInSlot)) { after.delete(id); before.delete(id); }
-  for (const id of worn.values()) before.add(id);
-  for (const p of s.pieces) { after.add(p.id); const w = worn.get(p.slot); if (w === p.id) continue; if (w) out.push(...of(w, -1)); out.push(...of(p.id, 1)); }
-  const n = (st, eq) => (st.Items || []).filter((i) => eq.has(short(i))).length;
-  for (const st of O.EquipmentSetBonus || []) {
-    const a = n(st, before), b = n(st, after); if (a === b) continue;
-    for (const t of st.Bonuses || []) if (a >= t.ItemCount !== b >= t.ItemCount) out.push(...BON.bonusesOf(t.Modifiers).map((x) => ({ ...x, value: (b >= t.ItemCount ? 1 : -1) * x.value })));
-  }
-  return out;
-}
-// put the sets a plan has bought on (mechanics.js bonusEngine): `equipped` is changed
-function putOn(O, equipped, own) {
-  for (const s of setsOf(O)) {
-    if (!own.has(s.Id)) continue;
-    const slots = new Set(s.pieces.map((p) => p.slot));
-    for (const id of [...equipped]) if (slots.has(belt(itemsOf(O).get(id))?.FitsInSlot)) equipped.delete(id);
-    for (const p of s.pieces) equipped.add(p.id);
-  }
-}
 // what the shop sells by the 1,000 for marks and gets used up: charms (fights) and cheat sheets (Agility)
 function usedUp(O) {
   const item = itemsOf(O), out = [];
@@ -77,4 +46,4 @@ function usedUp(O) {
   }
   return out;
 }
-module.exports = { MARK, setsOf, isSet, forSale, gives, putOn, usedUp };
+module.exports = { MARK, setsOf, isSet, forSale, usedUp };

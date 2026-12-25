@@ -196,6 +196,11 @@ function combatUse(cp, skip) {
   route("Prayer", PR?.route?.steps, PR?.afterFights || PR?.along?.gained > 0 ? styles.filter((s) => s.style !== "Slayer").map((s) => s.style) : []);
   if (skip?.size) { styles = styles.filter((s) => !skip.has(s.style)); for (const s of styles) if (s.after) s.after = s.after.filter((x) => !skip.has(x)); }
   const sig = styles.map((s) => [s.style, s.hours.toFixed(3), s.steps.length, Math.round(s.steps.reduce((a, q) => a + [...q.uses, ...q.stops.flat()].reduce((b, u) => b + u.qty, 0), 0))].join(":")).join("|");
-  return { sig, styles };
+  // toolbelt pieces enemies drop: the quickest style that isn't left out, at the Slayer level its place asks for
+  const slayTo = Math.max(cp?.levels?.Slayer || 1, ...styles.filter((s) => s.style === "Slayer").map((s) => s.to));
+  const permits = new Set((cp?.slayer?.route || []).flatMap((r) => r.buy?.permits || []));
+  const best = (m, lv) => Object.fromEntries(Object.entries(m || {}).map(([id, by]) => [id, Object.values(by).filter((x) => !skip?.has(x.style) && (x.levels || []).every((n) => n.skill !== "Slayer" || n.level <= lv) && (x.permits || []).every((p) => slayTo > (cp?.levels?.Slayer || 1) && permits.has(p))).sort((a, b) => a.h - b.h)[0]]).filter(([, x]) => x));
+  const gear = cp?.gear?.drops ? { now: best(cp.gear.drops.now, cp.levels?.Slayer || 1), later: best({ ...cp.gear.drops.now, ...cp.gear.drops.later }, slayTo) } : null;
+  return { sig, styles, gear };
 }
 module.exports = { supplyPlanner, combatUse, slayerFor, prayerFor, makingHours };

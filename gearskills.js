@@ -45,7 +45,7 @@ function rateOnce(BON, skill, rate) {
   return (r, extra) => {
     if (!cur || !sameList(cur.ex, extra)) {
       const at = sets.findIndex((x) => sameList(x.ex, extra));
-      cur = at >= 0 ? sets.splice(at, 1)[0] : { ex: extra.slice(), got: new Map() }; sets.unshift(cur); if (sets.length > 4) sets.pop();
+      cur = at >= 0 ? sets.splice(at, 1)[0] : { ex: extra.slice(), got: new Map() }; sets.unshift(cur); if (sets.length > 8) sets.pop();
     }
     let v = cur.got.get(r); if (!v) cur.got.set(r, v = rate(r, extra)); return v;
   };
@@ -57,7 +57,8 @@ function build(skill, O, recipes, rowOf, rate0, opts = {}) {
   const m = {
     skill, rows: [...rows].sort((a, b) => b.xpPerHr - a.xpPerHr), level: opts.level, needsMaterials: !!opts.needsMaterials,
     calibration: opts.calibration, note: opts.note, gearDriven: true,
-    rerate: (extra) => rows.map((s, i) => { const x = rate(recipes[i], extra); return { ...x, id: s.id, name: s.name, unlocked: s.unlocked, costHr: costHr(x), full: true }; }), // full: every number of the row, not just XP and GP
+    // want: only these rows (a Set of ids), when the others can't be done anyway
+    rerate: (extra, want) => rows.flatMap((s, i) => { if (want && !want.has(s.id)) return []; const x = rate(recipes[i], extra); return { ...x, id: s.id, name: s.name, unlocked: s.unlocked, costHr: costHr(x), full: true }; }), // full: every number of the row, not just XP and GP
   };
   // sanity check: lifetime time at today's speed vs the time the save says you spent
   if (opts.timeMs && opts.countOf) {
@@ -465,6 +466,7 @@ function thieving(O, comp, level, BON, components) {
   };
   // a place can want clothes on your toolbelt (the Mage Tower: a wizard hat and robes): what you have in those slots comes off
   const beltOf = new Map(); for (const it of O.Item || []) { const tb = it.Capabilities?.["MelvorBase:Toolbelt"]; if (tb && /Thieving/.test(tb.FitsInSlot || "")) beltOf.set(it.Id, tb); }
+  const ownClothes = (r, extra) => { const t = (r.Requirements || []).filter((q) => short(q.Type) === "ToolbeltItemEquipped").map((q) => short(beltOf.get(short(q.Data?.Item))?.FitsInSlot)); return t.length ? extra.filter((b) => !t.includes(b.slot)) : extra; }; // the gear a plan adds comes off there too
   const takenOff = (r) => {
     const worn = BON.toolbelt?.Thieving || new Set(), out = [];
     for (const q of r.Requirements || []) {
@@ -476,7 +478,7 @@ function thieving(O, comp, level, BON, components) {
   // a plan counts the food a target makes you eat and picks the one that leaves the most XP after catching and cooking it
   const foods = BON.live ? [] : thievingFoods(O, BON, components);
   const rate = (r, extra) => {
-    const g = statsFor(BON, "Thieving", { Category: r.Category, Recipe: r.Id, RecipeType: r.RecipeType }, [...localBonuses(r), ...takenOff(r), ...extra]);
+    const g = statsFor(BON, "Thieving", { Category: r.Category, Recipe: r.Id, RecipeType: r.RecipeType }, [...localBonuses(r), ...takenOff(r), ...ownClothes(r, extra)]);
     if (!foods.length) return rateWith(r, g, null);
     let best = null;
     for (const f of foods) {

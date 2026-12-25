@@ -17,6 +17,7 @@ const { extraModels, bankItems, stockItems, opensOf } = require("./skills2");
 const { autoEatShare, eatHeal, killRisk, rowRisk, safeHpLevel } = require("./danger");
 const { combatUse, slayerFor, prayerFor, makingHours } = require("./supply");
 const { isSet, setsOf } = require("./clothes");
+const belt = require("./belt");
 const { questModel } = require("./quests");
 const { saveSeen, track: trackSession, gained, watch, goldCheck, dropSpread, expectedRate } = require("./session");
 
@@ -288,15 +289,15 @@ function routesKey(c, BON) {
   const set = (x) => [...(x || [])].sort().join(","), bankNow = bankItems(c);
   // finished guild tasks too: what's left of a guild changes with each one
   let done = 0; for (const [cid, comp] of Object.entries(c)) if (comp?.MasteryGuild?._raw) try { for (const [id, r] of Object.entries(decodeGuild(comp.MasteryGuild._raw))) if (liveDone(game.Objects, id, r)) done++; } catch {}
-  return [lv, done, set(BON.ownedShop), set(BON.ranks), set(BON.equipped), setsOf(game.Objects).flatMap((s) => s.pieces).filter((p) => bankNow["MelvorBase:" + p.id] > 0).map((p) => p.id).join(","), set(BON.nodes), set(BON.pets), SET.planSig(settings), Math.floor(Date.now() / 1800e3)].join("|");
+  return [lv, done, set(BON.ownedShop), set(BON.ranks), set(BON.equipped), [...setsOf(game.Objects).flatMap((s) => s.pieces.map((p) => p.id)), ...belt.piecesOf(game.Objects).map((p) => p.item)].filter((id) => bankNow["MelvorBase:" + id] > 0).join(","), set(BON.nodes), set(BON.pets), SET.planSig(settings), Math.floor(Date.now() / 1800e3)].join("|");
 }
 // materials a step uses: their icons, and names for what each gathered item is made from
 function decoUse(list) {
   const ic = (id) => toUrl(ITEM_ICON.get(short(id)) || ICON_OF.get(short(id)));
   for (const u of list || []) { u.icon = ic(u.id); for (const x of u.from || []) { x.item = ITEM_NAME.get(x.id) || short(x.id); x.icon = ic(x.id); } }
 }
-// clothes and gloves for Agility Marks (clothes.js): the picture of the shirt, or the gloves
-const setIcon = (id) => (isSet(id) ? toUrl(ITEM_ICON.get(short(id).slice(4) + "Body") || ITEM_ICON.get(short(id).slice(4))) : null);
+// clothes and gloves for Agility Marks (clothes.js): the picture of the shirt, or the gloves. Toolbelt gear (belt.js): its own
+const setIcon = (id) => (belt.isGear(id) ? toUrl(ITEM_ICON.get(belt.itemOf(id))) : isSet(id) ? toUrl(ITEM_ICON.get(short(id).slice(4) + "Body") || ITEM_ICON.get(short(id).slice(4))) : null);
 // the things to get before a step (a skill's gathering, a fight's food, runes and ammo) show the item's own picture
 function decoGather(st) {
   const L = [...(st.segments || []).flatMap((sg) => sg.gather || []), ...(st.supply || []).flatMap((q) => [q?.main, ...(q?.stops || [])]).flatMap((q) => q?.rows || [])];
@@ -358,9 +359,9 @@ function upgradesNow() {
   const c = upArgs.components, fights = combatPlanS.status === "ok" ? combatPlanS : null;
   const hoursTo = hoursToLevel({ routes: routes.status === "ok" ? routes.routes : null, combatPlan: fights, xpOf: (s) => c["MelvorBase:" + s]?.Experience || 0, XP: XP_TABLE });
   try {
-    const upgrades = upgradePlan({ ...upArgs, fights: fights?.nodeGains, hoursTo });
+    const upgrades = upgradePlan({ ...upArgs, fights: fights?.nodeGains, gear: fights?.gear, hoursTo });
     const ic = (id) => toUrl(ITEM_ICON.get(short(id)) || ICON_OF.get(short(id)));
-    for (const u of Object.values(upgrades.bySkill).flat()) { u.skillIcon = u.skill === "Bank" ? toUrl("res://Assets/Icons/Bank_64.png") : u.skill === "General" ? toUrl("res://Assets/Icons/Shop.png") : skillIcon(u.skill); for (const m of [...u.mats, ...(u.tiers || []).flatMap((t) => t.mats)]) { m.icon = ic(m.id); for (const s2 of m.steps) s2.icon = ic(s2.item); } }
+    for (const u of Object.values(upgrades.bySkill).flat()) { u.skillIcon = u.skill === "Bank" ? toUrl("res://Assets/Icons/Bank_64.png") : u.skill === "General" ? toUrl("res://Assets/Icons/Shop.png") : skillIcon(u.skill === "Combat" ? "Attack" : u.skill); if (u.item) u.icon = ic(u.item); for (const m of [...u.mats, ...(u.tiers || []).flatMap((t) => t.mats)]) { m.icon = ic(m.id); for (const s2 of m.steps) s2.icon = ic(s2.item); } }
     for (const n of upgrades.nodes || []) { n.skillIcon = skillIcon(n.skill === "Melee" ? "Attack" : n.skill); n.starIcon = skillIcon("Astrology"); for (const t of n.train) t.icon = skillIcon(t.skill); }
     for (const e of [...upgrades.equipFree, ...(upgrades.equipLocked || [])]) { e.icon = ic(e.id); e.skillIcon = skillIcon(e.skill); }
     for (const b of upgrades.brew || []) { b.icon = ic(b.id); b.skillIcon = skillIcon(b.skill); }
@@ -914,6 +915,7 @@ async function refresh() {
     check, checks: Object.values(checks).sort((a, b) => b.at - a.at), gameDataAt: gameLoadedAt,
     health, // max HP and where auto-eat starts, for the "can kill you" warnings
     opens: Object.fromEntries([...opensOf(game.Objects)].map(([id, L]) => [id, L.map((x) => ({ ...x, name: game.Objects.Item.find((i) => "MelvorBase:" + i.Id === x.id)?.DisplayName?.Plural || short(x.id) }))])), // what you get by opening something (100 Seaweed in a Seaweed Clump)
+    belt: [...BON.equipped], // what's on your toolbelts
     bank: stockItems(c), // live counts (bank, plus lockpicks and sightings logs on your toolbelts), for the route materials tracker
     // [progress, done] for every task; a condition task has no progress of its own in the save, so it gets the guild page's: [have, done, target]
     guildLive: (() => { const o = {}; for (const [cid, comp] of Object.entries(c)) { if (!comp?.MasteryGuild?._raw) continue; try { for (const [id, r] of Object.entries(decodeGuild(comp.MasteryGuild._raw))) o[id] = [r.progress ?? null, liveDone(game.Objects, id, r)]; } catch {} }

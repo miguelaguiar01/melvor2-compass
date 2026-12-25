@@ -11,6 +11,7 @@ const { wallet } = require("./upgrades");
 const { combatState, quiver } = require("./combatstate");
 const { autoEatShare, eatHeal, safeHpLevel } = require("./danger");
 const clothes = require("./clothes");
+const belt = require("./belt");
 
 const SKILLS = ["Woodcutting", "Fishing", "Mining", "Astrology", "Smithing", "Crafting", "Fletching", "Runecrafting", "Beastcrafting", "Cooking", "Herblore", "Firemaking", "Thieving", "Agility", "Hunting", "Farming", "Ranching"];
 const PASSIVE = new Set(["Farming", "Ranching"]);
@@ -18,6 +19,8 @@ const PASSIVE = new Set(["Farming", "Ranching"]);
 const SHOPS = new Set(["1Hunting", "2Cooking", "2Herblore", "2Hunting"]);
 const SLOW = ["Crafting", "Mining", "Smithing", "Ranching", "Hunting", "Herblore"]; // the routes that take longest to plan, longest last
 
+// a toolbelt piece: the item, where it comes from, its slot and what it replaces
+const gearOf = (b) => (b.item ? { item: b.item, how: b.how, slot: b.slot, over: b.over, gain: b.gain, fight: b.fight, risk: b.risk || undefined } : {});
 // a route's steps, trimmed to what the checklist shows (in order: buy, gather, guild tasks, train)
 const segsOut = (segs) => (segs || []).map((sg) => ({
   from: sg.from, to: sg.to, action: sg.action, actionId: sg.actionId, xpPerHr: sg.xpPerHr, hours: sg.hours, risk: sg.risk || null, foods: sg.foods?.length ? sg.foods : undefined, icon: sg.icon || null,
@@ -25,7 +28,7 @@ const segsOut = (segs) => (segs || []).map((sg) => ({
   gather: (sg.gather || []).map((g) => ({ id: g.id, item: g.item, how: g.how, qty: g.qty, h: g.h, plots: !!g.plots, risk: g.risk || null, gp: g.gp || 0 })),
   // what the step uses up in all, so the page can count your bank against it
   use: (sg.use || []).map((u) => ({ id: u.id, need: Math.ceil(u.need) })),
-  buys: (sg.buys || []).map((b) => ({ id: b.id, name: b.name, wear: b.wear, gp: b.gp, hours: b.hours, guild: b.guild, mats: (b.mats || []).map((m) => ({ id: m.id, item: m.item, qty: m.qty })) })),
+  buys: (sg.buys || []).map((b) => ({ id: b.id, name: b.name, wear: b.wear, gp: b.gp, hours: b.hours, guild: b.guild, ...gearOf(b), mats: (b.mats || []).map((m) => ({ id: m.id, item: m.item, qty: m.qty })) })),
   ranks: (sg.ranks || []).map((r) => ({ id: r.id, name: r.name, gives: r.gives })),
   unlocks: (sg.unlocks || []).map((u) => ({ name: u.name, by: u.by, qty: u.qty, item: u.item, hours: u.hours, key: u.key,
     // what it uses up (a chest key's lockpicks), and for a key how to tell from your bank that you have it
@@ -43,11 +46,15 @@ function masterPlan({ game, components, guildRanks, xpTable, levelOf, bestGpHr, 
   // gathering done for another skill also moves the gathering skill's guild tasks: skill -> { action: how much of it }, until
   // that skill's own route counts it (routes.js preActs)
   const preActs = {}, addActs = (a) => { for (const [k, n] of Object.entries(a || {})) { const [sk, row] = k.split("|"), o = (preActs[sk] = preActs[sk] || {}); o[row] = (o[row] || 0) + n; } };
+  // toolbelt pieces enemies drop: hours for one at today's levels, or once the fights in the plan are done
+  let fought = false;
+  // toolbelt pieces from fights: at today's strength while there are fights left to do, and only the ones that won't be far quicker after them
+  const gearFights = () => { const G = combatUse?.gear; return (!G ? null : fought ? G.later : Object.fromEntries(Object.entries(G.now).filter(([id, x]) => x.h < 0.5 || !(G.later[id]?.h < x.h / 2)))) || null; };
   let env0 = null; const build = () => (env0 = masterEnv(game, comps, levelOf, ranksGot, shopGot, env0));
   // One skill's route. The walk without shopping is made by a helper thread meanwhile, for the skills that tend to need it.
   const routeOf = (sk, env, o) => {
     const key = (o.stop99 ? 1 : 2) + sk;
-    const opts = { XP_TABLE: xpTable, bestGpHr, combat, skills: skillsList(), noFast: true, doneTasks, preProgress, preActs, bag, plan, ...o };
+    const opts = { XP_TABLE: xpTable, bestGpHr, combat, skills: skillsList(), noFast: true, doneTasks, preProgress, preActs, bag, plan, fights: gearFights(), ...o };
     const aside = pool && SHOPS.has(key) ? pool.startPieces("masterRoute", { opts: { ...opts, components: comps, walk: "noshop" }, ranks: [...ranksGot], shop: [...shopGot], skills: [sk] }, 1, true) : null;
     let used = false;
     const noShop = () => { used = true; SHOPS.add(key); return aside?.helped ? aside(() => routePlan({ ...env, ...opts, only: sk, walk: "noshop" }).routes[sk] || null).results[0] : null; };
@@ -63,7 +70,7 @@ function masterPlan({ game, components, guildRanks, xpTable, levelOf, bestGpHr, 
   };
   // every guild on its own: they don't need each other, so the helper threads take some
   const guildsAlone = (env) => {
-    const opts = { XP_TABLE: xpTable, bestGpHr, combat, skills: skillsList(), noFast: true, doneTasks, preProgress, preActs, bag, plan };
+    const opts = { XP_TABLE: xpTable, bestGpHr, combat, skills: skillsList(), noFast: true, doneTasks, preProgress, preActs, bag, plan, fights: gearFights() };
     const order = routePlan({ ...env, ...opts, listSkills: true }); if (!pool) return routePlan({ ...env, ...opts }).routes;
     const list = order.slice().sort((a, b) => SLOW.indexOf(b) - SLOW.indexOf(a));
     const P = pool.runPieces("masterRoute", { opts: { ...opts, components: comps }, ranks: [...ranksGot], shop: [...shopGot], skills: list }, list.length, (i) => routePlan({ ...env, ...opts, only: list[i] }).routes[list[i]] || null);
@@ -163,23 +170,41 @@ function masterPlan({ game, components, guildRanks, xpTable, levelOf, bestGpHr, 
       for (const s of clothes.forSale(O, BON, stock0).reverse()) {
         const q = s.Costs.Items[0]?.Quantity || 0, back = unworn(s.skill)?.q || 0, m = [...models, ...extras].find((x) => x.skill === s.skill);
         if (!GATHER.includes(s.skill) || best.has(s.skill) || shopGot.has(s.Id) || q > marks + back || !m?.rerate || levelOf(xpOf(s.skill)) < s.level || s.pieces.every((p) => BON.equipped.has(p.id))) continue;
-        const top = (rs) => Math.max(0, ...rs.filter((r) => r.unlocked).map((r) => r.xpPerHr || 0)), a = top(m.rerate([])), b = top(m.rerate(clothes.gives(O, BON, s)));
+        const top = (rs) => Math.max(0, ...rs.filter((r) => r.unlocked).map((r) => r.xpPerHr || 0)), a = top(m.rerate([])), b = top(m.rerate(belt.gives(O, BON, s)));
         const saves = a > 0 && b > a * 1.0001 ? (routes0[s.skill]?.hours || 0) * (1 - a / b) : 0;
         if (saves > 0) best.set(s.skill, { s, q, gain: b / a - 1, worth: q ? saves / q : Infinity });
       }
       const top = [...best.values()].sort((x, y) => y.worth - x.worth)[0]; if (!top) return out;
       // the set before it never got used (not one XP in that skill since): skip it and go straight to this one
       const u = unworn(top.s.skill); if (u) { u.L.splice(u.L.indexOf(u.x), 1); shopGot.delete(u.x.id); top.gain = (1 + u.x.gain) * (1 + top.gain) - 1; }
-      shopGot.add(top.s.Id); bag.pool[MARK] = marks + (u?.q || 0) - top.q;
+      belt.takeOff(O, BON, top.s.Id, shopGot, bag.pool); shopGot.add(top.s.Id); bag.pool[MARK] = marks + (u?.q || 0) - top.q;
       const x = { id: top.s.Id, name: top.s.DisplayName, skill: top.s.skill, gp: 0, hours: 0, gain: top.gain, ...(top.s.missing.length ? {} : { wear: true }), mats: top.q ? [{ id: MARK, item: "Agility Mark", qty: top.q }] : [] };
       out.push(x); lastSet.set(top.s.skill, { L: out, x, q: top.q, xp: xpOf(top.s.skill) });
     }
   };
+  // The rest of the toolbelt (gloves, rings, tools...) for the same skills: stealing or making a piece takes time, so it has to
+  // save more than that. Looked at again when a level or a rank that could open one has changed
+  const asked = new Map();
+  const gearUp = () => {
+    const out = [], unused = [...lastSet].filter(([k, u]) => u.xp === xpOf(k)); // getting materials for a ring doesn't make a set worth its marks
+    for (const sk of GATHER) {
+      const c = comps["MelvorBase:" + sk], r0 = routes0[sk]; if (!c || !r0 || r0.error) continue;
+      const hoursLeft = levelOf(c.Experience) >= TARGET ? (r0.hours || 0) - (r0.hoursTo99 || 0) : r0.hours || 0; if (!(hoursLeft > 0)) continue;
+      const sig = [sk, "Thieving", "Crafting", "Beastcrafting", "Smithing", "Fishing"].map((s) => Math.floor(levelOf(xpOf(s)) / 5)).join() + "|" + ranksGot.size + "|" + fought; if (asked.get(sk) === sig) continue; asked.set(sk, sig);
+      const r = routeOf(sk, build(), { now, dress: hoursLeft }); if (!r?.dress || !r.buys.length) continue;
+      for (const [src, x] of Object.entries(r.trained)) { const o = comps["MelvorBase:" + src]; if (o && x > 0) o.Experience += x; }
+      c.Experience = Math.max(c.Experience, r.xp); addActs(r.acts); keepLeft(r.left); clock += r.hours;
+      for (const b of r.buys) { shopGot.add(b.id); out.push({ id: b.id, name: b.name, skill: sk, gp: 0, hours: b.hours, gain: b.gain, ...(b.wear ? { wear: true } : {}), ...gearOf(b), mats: (b.mats || []).map((m) => ({ id: m.id, item: m.item, qty: m.qty })) }); }
+      const rest = r.hours - r.buys.reduce((a, b) => a + b.hours, 0); if (rest > 1e-6) out[out.length - 1].hours += rest; // levels trained to make them
+    }
+    for (const [k, u] of unused) u.xp = xpOf(k);
+    return out;
+  };
   const stock0 = stockItems(components), early = []; // [which step comes next, what to buy before it]
   for (const sk of order) {
     growPassive(clock);
-    { const L = dress(); if (L.length) early.push([steps.length, L]); }
-    if (fights.has(sk)) { fightStep(sk); continue; }
+    { const L = dress(); L.push(...gearUp()); if (L.length) early.push([steps.length, L]); }
+    if (fights.has(sk)) { fightStep(sk); fought = ![...fights.keys()].some((k) => !steps.some((s) => s.combat && "c:" + s.skill === k)); continue; }
     // Agility on courses that are safe now: the course planner's levels and hours (its guild tasks come with the rest)
     if (sk === "Agility:safe") {
       const a = comps["MelvorBase:Agility"], from = levelOf(a.Experience);
@@ -222,7 +247,7 @@ function masterPlan({ game, components, guildRanks, xpTable, levelOf, bestGpHr, 
     steps.push({ segments: segsOut(r.segments.filter((x) => x.from < TARGET)), phase: 1, skill: sk, from: lv0, to: TARGET, hours: h, clock, alone: sk === "Agility" && agilityHours > 0 ? h : routes0[sk].hoursTo99, gained, firstAction: r.segments.find((x) => x.action)?.action || null,
       ...(hpAt ? { hp: hpAt } : {}), ...(hpAt && agiHp && hpAt >= agiHp ? { waitHp: agiHp } : {}) });
   }
-  { const L = dress(); if (L.length) early.push([steps.length, L]); }
+  { const L = dress(); L.push(...gearUp()); if (L.length) early.push([steps.length, L]); }
   // phase 2: quickest guild first. Each is planned twice: on its own for the order, then in that order with what the
   // guilds before it left in the bank
   growPassive(clock);
@@ -297,7 +322,7 @@ function masterPlan({ game, components, guildRanks, xpTable, levelOf, bestGpHr, 
     p2At += p.hours;
   }
   for (const p of p2) { clock += p.hours; steps.push({ phase: 2, ...p, clock, segments: segsOut(all[p.skill].segments) }); }
-  for (const [i, L] of early) if (L.length) { const s = steps.slice(i).find((x) => !x.already && !x.error); if (s) s.early = [...(s.early || []), ...L]; }
+  for (const [i, L] of early) if (L.length) { const s = steps.slice(i).find((x) => !x.already && !x.error); if (s) { s.early = [...(s.early || []), ...L]; const h = L.reduce((a, x) => a + (x.hours || 0), 0); s.hours += h; if (h > 0) s.earlyHours = (s.earlyHours || 0) + h; } }
   const passive = SKILLS.filter((s) => PASSIVE.has(s) && comps["MelvorBase:" + s] && routes0[s]).map((s) => { const r = routes0[s]?.error ? all[s] : routes0[s]; return r && !r.error ? { skill: s, hours: r.hours, to99: r.hoursTo99 } : { skill: s, error: (r || routes0[s])?.error || "no route" }; });
   const sumAlone99 = skillOrder.reduce((a, s) => a + (s === "Agility" && agilityHours > 0 ? agilityHours : routes0[s]?.hoursTo99 || 0), 0);
   const sumAloneAll = skillOrder.reduce((a, s) => a + (routes0[s]?.hours || 0) - (s === "Agility" && agilityHours > 0 ? (routes0[s]?.hoursTo99 || 0) - agilityHours : 0), 0);

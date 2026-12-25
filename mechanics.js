@@ -1,7 +1,7 @@
 // Extra game mechanics the guild planner needs: astrology node unlocks, agility technique and hunting
 // journal XP tables (read from the game's own code), and the chance bonuses you currently have active.
 const { stats } = require("./models");
-const { isSet, putOn } = require("./clothes");
+const belt = require("./belt");
 const SHORT = new Map(); // remembered: called millions of times by the planners
 const short = (id) => { if (typeof id !== "string") return String(id || "").replace(/^MelvorBase:/, ""); let v = SHORT.get(id); if (v === undefined) { v = id.replace(/^MelvorBase:/, ""); if (SHORT.size < 50000) SHORT.set(id, v); } return v; };
 
@@ -186,7 +186,12 @@ function bonusEngine(O, components, astro, opts = {}) {
   const nodes = new Set();
   for (const a of Object.values(astro || {})) for (const id of [...a.minors, ...a.majors]) nodes.add(short(id));
   for (const id of opts.extraShop || []) ownedShop.add(id); // purchases a plan has made (not in the save yet)
-  if ((opts.extraShop ? [...opts.extraShop] : []).some(isSet)) putOn(O, equipped, ownedShop); // ... and the clothes it bought, on the toolbelt
+  // ... and the clothes and gear it got, on the toolbelt
+  const gear = [...(opts.extraShop || [])].filter(belt.isWorn);
+  if (gear.length) {
+    const was = new Set(equipped); belt.putOn(O, equipped, gear);
+    for (const [sk, set] of Object.entries(toolbelt)) { for (const id of was) if (!equipped.has(id)) set.delete(id); for (const id of equipped) if (!was.has(id) && belt.typeOf(O, id).startsWith(sk)) set.add(id); }
+  }
   // the food a skill has selected gives its bonuses while one is left (FoodComponent.LoadBonuses), only to that skill. Today's rates
   // only, like bait: a plan picks its own food (gearskills.js thievingFoods)
   if (opts.bait) try {

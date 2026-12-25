@@ -480,4 +480,4 @@ function quiver(st) {
   if (x?.item && x.ammoType && x.qty > 0) out[full(x.item)] = x.qty;
   return out;
 }
-module.exports = { currentTask, quiver, combatState, gearSources, combatAreas, enemyInfo, slayerXpPerKill, slayerCoinsPerKill, prayerXpPerHit, rawOf };
+module.exports = { reqs, currentTask, quiver, combatState, gearSources, combatAreas, enemyInfo, slayerXpPerKill, slayerCoinsPerKill, prayerXpPerHit, rawOf };

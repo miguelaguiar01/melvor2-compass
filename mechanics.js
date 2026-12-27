@@ -16,11 +16,12 @@ const levelFrom = (table, xp, cap = 120) => { let l = 1; while (l < cap && table
 const STAT_REQ = {
   DungeonStatistic: ["Dungeon", "Dungeon", (n, v) => `clear ${n} ${v === 1 ? "once" : v === 2 ? "twice" : v + " times"}`],
   SlayerMasterStatistic: ["Master", "SlayerMaster", (n, v) => `finish ${v} Slayer task${v > 1 ? "s" : ""} from ${n}`],
-  EnemyStatistic: ["Enemy", "Enemy", (n, v, stat) => (/TasksCompleted$/.test(stat) ? `finish ${v === 1 ? "a" : v} ${n} Slayer task${v > 1 ? "s" : ""}` : `kill ${v} ${n}`)],
+  EnemyStatistic: ["Enemy", "Enemy", (n, v, stat) => (/TasksCompleted$/.test(stat) ? `finish ${v === 1 ? "a" : v} ${n} Slayer task${v > 1 ? "s" : ""}` : `kill ${N.foes(v, n)}`)],
   HuntingAnimalSpecies: ["Species", "HuntingAnimalSpecies", (n, v) => `trap ${v === 1 ? "a" : v} ${n}`],
 };
 // a pet's save record starts with its IsUnlocked byte (ActivePet.WriteTo)
 const petFound = (v) => typeof v?._raw === "string" && v._raw.length >= 2 && v._raw.slice(0, 2) !== "00";
+const N = require("./names");
 function statReq(O, q, statOf, components) {
   const t = short(q.Type), D = q.Data || {}, nameOf = (list, id) => { const x = (O[list] || []).find((y) => y.Id === short(id)); return x?.DisplayName?.Singular || x?.DisplayName || short(id).replace(/([a-z])([A-Z])/g, "$1 $2"); };
   if (t === "QuestComplete") {
@@ -29,7 +30,7 @@ function statReq(O, q, statOf, components) {
   }
   const k = STAT_REQ[t]; if (!k) return null;
   const have = statOf(D.Statistic, D[k[0]]), need = D.Value || 1;
-  return { ok: have >= need, have, need, text: k[2](nameOf(k[1], D[k[0]]), need, D.Statistic) + (have > 0 || need > 1 ? ` (you have ${Math.floor(have)})` : "") };
+  return { ok: have >= need, have, need, text: k[2](nameOf(k[1], D[k[0]]), need, D.Statistic) + (have > 0 ? ` (you have ${Math.floor(have)})` : "") };
 }
 
 function reqStatus(reqs, components, levelOf, S, O) {
@@ -47,9 +48,13 @@ function reqStatus(reqs, components, levelOf, S, O) {
       if (!q.ok) missing.push({ text: "you to " + q.text });
     } else if (t === "EnemyStatistic") {
       const have = (S[D.Statistic] || {})[D.Enemy] || 0;
-      if (have < D.Value) missing.push({ text: D.Value + " " + short(D.Enemy).replace(/([a-z])([A-Z])/g, "$1 $2") + " kills" });
-    } else if (t === "ShopPurchase") missing.push({ text: "shop: " + short(D.ShopPurchase).replace(/([a-z])([A-Z])/g, "$1 $2"), shop: D.ShopPurchase });
-    else missing.push({ text: t.replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase(), unknown: true });
+      if (have < D.Value) missing.push({ text: D.Value + " " + N.nameOf("Enemy", D.Enemy) + (D.Value === 1 ? " kill" : " kills") });
+    } else if (t === "ShopPurchase") missing.push({ text: N.nameOf("ShopPurchase", D.ShopPurchase) + " from the shop", shop: D.ShopPurchase });
+    else if (t === "AgilityTechniqueLevel") {
+      const xp = components["MelvorBase:Agility"]?.Techniques?.[D.Technique];
+      if (levelFrom(techniqueXp, typeof xp === "number" ? xp : 0, 40) < D.Level) missing.push({ text: N.needText(r) });
+    }
+    else { const w = N.needText(r); missing.push({ text: / /.test(w) ? w : w.replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase(), unknown: true }); }
   }
   // "IsOr" requirements: one satisfied OR-group member is enough
   const ors = (reqs || []).filter((r) => r.Data?.IsOr);
@@ -135,7 +140,7 @@ const idsIn = (hex) => { const s = Buffer.from(hex || "", "hex").toString("latin
 // skill XP curve (from the game code): XP(L) = floor(0.25 * sum_{l<L} floor(l + 300 * 2^(l/7)))
 const SKILL_XP = [0, 0];
 { let p = 0; for (let l = 1; l < 120; l++) { p += Math.floor(l + 300 * Math.pow(2, l / 7)); SKILL_XP[l + 1] = Math.floor(p / 4); } }
-const skillLevel = (xp) => { let l = 1; while (l < 120 && SKILL_XP[l + 1] <= xp) l++; return l; };
+const skillLevel = (xp) => { let l = 1; while (l < 99 && SKILL_XP[l + 1] <= xp) l++; return l; };
 
 // Rare events (RareEventsComponent.WriteTo): each skill's record is its one-minute timer (bool, int32 state, int32 ticks, int32
 // ticks left), bool has an event, its id, then in a region (int32 size) bool IsActivated and int32 charges left, one per
@@ -209,13 +214,16 @@ function bonusEngine(O, components, astro, opts = {}) {
   for (const sp of O.ShopPurchase || []) add("shop", sp, sp.DisplayName, sp.Provides?.Bonuses, ownedShop.has(sp.Id));
   for (const it of O.Item || []) add("item", it, it.DisplayName?.Singular || it.DisplayName, it.Capabilities, equipped.has(it.Id));
   for (const n of O.AstrologyNode || []) add("node", n, n.Id.replace(/([a-z])([A-Z0-9])/, "$1 $2"), n.Bonuses, nodes.has(n.Id));
+  const growing = []; // your flowers: the share of the time they're only growing
   // flowers: each plot adds its flower's farm-wide bonus for as long as it blooms. Today's rates (opts.bait) count the ones in
-  // bloom now; a plan of many hours counts a planted flower for the share of its cycle it blooms, or its hours would jump every two days
+  // bloom now (and, with the star node that lets flowers work while they grow, the growing ones at its share); a plan of many hours counts a planted flower for the share of its cycle it blooms, or its hours would jump every two days
   try {
-    const plots = require("./farmplan").parsePlots(components["MelvorBase:Farming"]?.Passive?._raw).plots.filter((x) => x.owned && x.planted && (!opts.bait || x.state === 5));
+    const plots = require("./farmplan").parsePlots(components["MelvorBase:Farming"]?.Passive?._raw).plots.filter((x) => x.owned && x.planted);
+    const early = (O.AstrologyNode || []).filter((n) => nodes.has(n.Id)).flatMap((n) => collectBonuses(n.Bonuses)).reduce((a, b) => a + (b.name === "PercentBonusesWhileGrowing" ? b.value : 0), 0);
     for (const x of plots) {
       const f = (O.FarmingRecipe || []).find((r) => r.Id === x.planted); if (!f?.BonusesWhenGrown) continue;
-      const share = opts.bait ? 1 : (f.GrownInterval || 0) / ((f.BaseInterval || 0) + (f.GrownInterval || 0) || 1);
+      const all = (f.BaseInterval || 0) + (f.GrownInterval || 0) || 1, grow = (f.BaseInterval || 0) / all, share = opts.bait ? (x.state === 5 ? 1 : x.state === 2 ? early : 0) : 1 - grow + grow * early;
+      growing.push({ grow: opts.bait ? (x.state === 2 ? 1 : 0) : grow, bonuses: collectBonuses(f.BonusesWhenGrown) });
       for (const b of collectBonuses(f.BonusesWhenGrown)) SOURCES.push({ kind: "flower", id: f.Id, name: f.DisplayName + " in bloom", b: share === 1 ? b : { ...b, value: b.value * share }, active: share > 0, obj: f });
     }
   } catch {}
@@ -255,7 +263,10 @@ function bonusEngine(O, components, astro, opts = {}) {
   for (const s of SOURCES) if (s.active) { const k = s.b.type + "|" + s.b.name; if (!INDEX.has(k)) INDEX.set(k, []); INDEX.get(k).push(s); s.n = needsOf(s.b); }
   const NONE = [], TOT = new Map();
   const active = (type, name, ctx) => (INDEX.get(type + "|" + name) || NONE).filter((s) => applies(s.b, type, name, ctx));
+  let BANK = null; const inBank = (id) => ((BANK ??= require("./skills2").bankItems(components))["MelvorBase:" + short(id)] || 0) >= 1;
   return {
+    // gear a place asks for: worn, or in your bank, so all it takes is putting it on
+    owns: (skill, id) => !!toolbelt[short(skill)]?.has(short(id)) || inBank(id),
     toolbelt, events, live: !!opts.bait, astro: astro || {}, levelOf: (skill) => skillLevel(components["MelvorBase:" + short(skill)]?.Experience || 0),
     chance(type, name, ctx = {}) { let v = 0; for (const s of INDEX.get(type + "|" + name) || NONE) if (fits(s.n, ctx)) v += s.b.scaling ? valueOf(s.b) : s.b.value; return v; },
     // the totals worked out so far for one action (models.js statsFor): the same actions are looked at again at every level
@@ -287,7 +298,8 @@ function bonusEngine(O, components, astro, opts = {}) {
       return opts.sort((a, b) => rank[a.kind] - rank[b.kind] || gp(a) - gp(b) || b.b.value - a.b.value).map((s) => ({ kind: s.kind, id: s.id, name: s.name, value: valueOf(s.b), gp: gp(s), obj: s.obj }));
     },
     // every bonus a given source would give (for valuing upgrades you don't own yet)
-    bonusesOf(obj) { return collectBonuses(obj).map((b) => ({ ...b, value: valueOf(b) })); },
+    // (a star node that lets flowers work while they grow gives that share of the flowers you have planted)
+    bonusesOf(obj) { return collectBonuses(obj).flatMap((b) => (b.name === "PercentBonusesWhileGrowing" ? growing.flatMap((g) => g.bonuses.map((x) => ({ ...x, value: x.value * b.value * g.grow }))).filter((x) => x.value) : [{ ...b, value: valueOf(b) }])); },
     applies, valueOf, skillLevel, components, statOf,
     ownedShop, equipped, nodes, pets, ranks, bait,
   };

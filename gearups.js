@@ -21,7 +21,7 @@ const sorted = (x) => [...(x || [])].sort().join(",");
 
 // env: from upgradePlan (value: a skill's best rates before and after a list of bonuses; farm: hours to get an item; costChain:
 // what a purchase asks for; slotLock: what opens a slot). fights: combatplan's { drops: { now, from }, belt }
-function gearUps({ O, BON, bank, models, extras, lvl, value, farm, costChain, slotLock, effectsOf, itemName, fights }) {
+function gearUps({ O, BON, bank, models, extras, lvl, value, farm, costChain, slotLock, effectsOf, itemName, fights, planned }) {
   const D = belt.dataOf(O), all = belt.piecesOf(O), has = (id) => BON.equipped.has(id) || (bank["MelvorBase:" + id] || 0) > 0, src = sourcesOf(O);
   const key = [[...models, ...extras].map((m) => m.skill + lvl(m.skill)).join(","), sorted(BON.equipped), sorted(BON.ownedShop), sorted(BON.ranks), sorted(BON.nodes), sorted(BON.pets)].join("|");
   if (kept.key !== key || kept.O !== O) kept = { key, O, v: new Map() };
@@ -77,11 +77,14 @@ function gearUps({ O, BON, bank, models, extras, lvl, value, farm, costChain, sl
     } else if (S.inside) { way = "Inside: " + S.inside; cantMake = [S.inside]; }
     else if (S.chest) { way = "Dungeon: " + S.chest; blockers.push(S.chest + " cleared"); }
     else cantMake = [p.name];
+    // the Plan gets this one early: its time counts the food you eat there and what your bank covers
+    const pl = planned?.get(id); if (pl && hours != null && pl.how === way) { hours = pl.hours; if (mats?.[0]?.id === id) { mats[0].hours = hours; mats[0].steps = [{ ...mats[0].steps[mats[0].steps.length - 1], hours }]; } }
     if (blockers.length || cantMake.length) hours = null;
     const second = best.sp && /2$/.test(best.sp.slot || "");
     out.push({
       kind: "gear", id: "gear:" + p.item, name: p.name, item: id, skill: p.skill, category: "Toolbelt", chain: [p.name], effects: effectsOf([BON.bonusesOf(D.item.get(p.item).Capabilities["MelvorBase:Toolbelt"].Bonuses)]).filter((e) => Math.abs(e.value) > 1e-9),
       what: best.sp?.over ? "in place of " + best.sp.overName : second ? "in your second utility slot" : "", way, gp, gpShort: 0, otherCur: [], mats: mats || [], blockers: [...new Set(blockers)], ready: false, hours, cantMake, gpHours: 0, matHours: hours,
+      place: best.sp ? [p.skill, best.sp.over ? "over " + best.sp.over : p.type].join("|") : null, free: best.sp && !best.sp.over ? belt.slotsOpen(O, p.type, { ranks: BON.ranks, ownedShop: BON.ownedShop, nodes: BON.nodes }).length - [...belt.wornBy(O, BON)].filter((w) => belt.typeOf(O, w) === p.type).length : 1,
       xpBefore: v.xpBefore, xpAfter: v.xpAfter, xpGain, gpGain, gpSaved, gpBefore: v.gpBefore, gpAfter: v.gpAfter, bestBefore: v.bestBefore, bestAfter: v.bestAfter,
       valued: xpGain > 1e-4 || gpGain > 1e-4 || gpSaved > 0.5, approx: v.approx, unvalued: v.unvalued,
     });

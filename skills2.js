@@ -1,7 +1,7 @@
 // Rate models for the remaining skills, used by the guild planner (and shown as compact rankings).
 // Each one calibrates a speed and XP factor from the skill's lifetime stats where you have history,
 // and falls back to the game's base values (flagged `base: true`) where you don't.
-const { stats, levelReq, short, price, questPick, otherReqs } = require("./models");
+const { stats, levelReq, short, price, questPick, otherReqs, markWear } = require("./models");
 
 const req = levelReq;
 const others = (r) => (r.Requirements || []).filter((q) => q.Type !== "MelvorBase:Level").map((q) => short(q.Type));
@@ -314,7 +314,7 @@ function extraModels(game, components, levelOf, BON) {
   // exact model from the save's animals when the bonus engine is available; the lifetime fit otherwise
   run("Ranching", (c, l) => (BON ? require("./ranchplan").ranchModel(O, c, l, BON, components, levelOf, bankItems(components)) : ranching(O, c, l)));
   run("Farming", (c, l) => (GS ? GS.farming(O, c, l, BON, plotsInOf(O, c)) : farming(O, c, l)));
-  return out;
+  return markWear(O, BON, out);
 }
 
 // ---- Bank: what you own right now ----
@@ -355,14 +355,14 @@ function bankItems(components) {
   return out;
 }
 
-// The bank plus what your toolbelts hold and use up one at a time (lockpicks, sightings logs): what an action can still draw on.
+// The bank plus what your toolbelts hold and use up one at a time (lockpicks, sightings logs, potions): what an action can still draw on.
 function stockItems(components) {
   const out = bankItems(components);
   for (const c of Object.values(components)) for (const [slot, v] of Object.entries(c?.Toolbelt || {})) {
-    if (!/(Tool|SightingsLog)$/.test(slot) || !v?._raw) continue;
+    if (!/(Tool|SightingsLog|Potion)$/.test(slot) || !v?._raw) continue;
     const b = Buffer.from(v._raw, "hex"); if (b.length < 7 || b[4] !== 1) continue;
     const qty = b.readInt32LE(0), id = b.toString("utf8", 6, 6 + b[5]);
-    if (qty > 1 || id === "MelvorBase:Lockpick" || /SightingsLog$/.test(id)) out[id] = (out[id] || 0) + Math.max(0, qty);
+    if (qty > 1 || id === "MelvorBase:Lockpick" || /(SightingsLog|Potion[PS][0-9][A-Z])$/.test(id)) out[id] = (out[id] || 0) + Math.max(0, qty);
   }
   return out;
 }

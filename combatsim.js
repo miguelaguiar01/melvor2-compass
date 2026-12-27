@@ -100,7 +100,8 @@ function simulate(O, opts) {
   const roll = (p) => (p <= 0 ? false : p >= 1 ? true : R() <= p); // IRandom.RollChance
   const rint = (lo, hi) => (hi <= lo ? lo : lo + Math.floor(R() * (hi - lo + 1)));
   const eTrig = passiveTriggers(O, opts.enemy);
-  const trig = { Player: triggerEntries([...(opts.playerTrig || []), ...eTrig.Player]), Enemy: triggerEntries(eTrig.Enemy) };
+  const aTrig = opts.areaTrig || { Player: [], Enemy: [] }; // what the area does in every fight there
+  const trig = { Player: triggerEntries([...(opts.playerTrig || []), ...eTrig.Player, ...aTrig.Player]), Enemy: triggerEntries([...eTrig.Enemy, ...aTrig.Enemy]) };
   const trigOn = { Player: {}, Enemy: {} }; for (const side of ["Player", "Enemy"]) for (const t of trig[side]) (trigOn[side][t.ev] = trigOn[side][t.ev] || []).push(t);
   const pBonus = passiveStatBonuses(O, opts.enemy);
   const tables = { Player: attackTable(L, opts.playerAttacks || []), Enemy: attackTable(L, opts.enemy.Attacks || []) };
@@ -484,4 +485,31 @@ function describeEnemy(O, enemy) {
   return out;
 }
 
-module.exports = { simulate, describeEnemy, hasSpecials, collectTriggers, passiveStatBonuses, attackTable, TICK };
+// what a place does in every fight there, in words. a: the area or dungeon, off: its effect is switched off (bought away)
+function describeArea(O, a, off) {
+  const L = look(O), words = [], mods = [a.Effect && !off ? a.Effect.Modifiers : null, ...(a.Passives || []).map((p) => L.passive.get(short(p))?.Modifiers)].filter(Boolean), immune = [];
+  const pct = (v) => Math.round(Math.abs(v) * 100) + "%", sp = (id) => String(id || "").replace(/([a-z])([A-Z])/g, "$1 $2");
+  for (const m of mods) {
+    for (const b of CM.flattenBonuses({ c: m.Component }, "")) {
+      const foe = b.ctx?.Component?.Component === "Enemy", who = foe ? "enemies have" : "you have", more = (w) => `${who} ${pct(b.value)} ${b.value < 0 ? "less" : "more"} ${w}`;
+      const W = { PercentAccuracyRating: "accuracy", PercentEvasionRating: "evasion", PercentProtectionRating: "protection" };
+      if (W[b.name]) words.push(more(W[b.name]));
+      else if (b.name === "PercentHealing") words.push(`food heals ${pct(b.value)} ${b.value < 0 ? "less" : "more"}`);
+      else if (b.name === "EffectLifesteal") words.push(`enemies heal from ${sp(short(b.ctx?.Effect))} (${pct(b.value)} of its damage)`);
+      else if (b.name === "ImmunityFrom") immune.push(short(b.ctx?.CombatStyle));
+    }
+    const T = collectTriggers([m.CombatEffect].filter(Boolean)), by = new Map();
+    for (const e of ["Player", "Enemy"].flatMap((who) => triggerEntries(T[who]).map((x) => ({ ...x, who })))) {
+      const { id, def } = fxDef(L, e.ref), nm = def?.DisplayName || sp(id), onYou = (e.who === "Player") === (e.to === "Self"), p = e.chance != null && e.chance < 1 ? ` (${pct(e.chance)})` : "";
+      const when = e.sub === "AtStartOfFight" || e.sub === "OnFirstAttack" ? "every fight starts with" : (e.who === "Player" ? { OnAttack: "each of your attacks", OnHit: "each of your hits", WhenHit: "each hit you take", WhenAttacked: "each attack on you" } : { OnAttack: "each enemy attack", OnHit: "each hit you take", WhenHit: "each of your hits", WhenAttacked: "each of your attacks" })[e.sub];
+      if (!when) continue;
+      if (when.startsWith("every")) { words.push(`${when} ${nm} on ${onYou ? "you" : "the enemy"}`); continue; }
+      const k = `${when} ${p ? "can give" : "gives"} ${onYou ? "you" : "the enemy"} |${p}`; if (!by.has(k)) by.set(k, []); by.get(k).push(nm);
+    }
+    for (const [k, L1] of by) { const [a1, p] = k.split("|"); words.push(a1 + (L1.length > 1 ? L1.slice(0, -1).join(", ") + (p ? " or " : " and ") : "") + L1[L1.length - 1] + (p && L1.length > 1 ? p.replace(")", " each)") : p)); }
+  }
+  if (immune.length) words.push("enemies can't be hurt by " + [...new Set(immune)].join(" or "));
+  return [...new Set(words)].join(", ");
+}
+
+module.exports = { simulate, describeEnemy, describeArea, hasSpecials, collectTriggers, passiveStatBonuses, attackTable, TICK };

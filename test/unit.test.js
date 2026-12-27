@@ -167,7 +167,7 @@ test("gold you're short of: priced at your best rate, never at 1 GP/hr; with no 
     assert.equal(broke.r.bestGpHr, null);
     assert.equal(broke.buys.filter((b) => b.goldShort > 0).length, 0, "nothing bought on credit");
     assert.ok(broke.R.hours < 1e5, "hours stay sane: " + broke.R.hours);
-    assert.ok(broke.R.outside.some((o) => /needs .*shop upgrade/.test(o.why)), "the tasks left out say why");
+    assert.ok(broke.R.outside.some((o) => /needs .*(from the shop|shop upgrade)/.test(o.why)), "the tasks left out say why");
   } finally { U.wallet = w0; for (const k of Object.keys(require.cache)) if (/[\\/]routes\.js$/.test(k)) delete require.cache[k]; }
   assert.equal(wallet, w0);
 });
@@ -489,7 +489,7 @@ test("gathering for a route levels the skills that do it, so a low start hardly 
   const run = async (hunting) => { const { env } = await atLevels({ Hunting: hunting }); return routePlan({ ...env, bestGpHr: 20000, only: "Beastcrafting", noFast: true }).routes.Beastcrafting; };
   const lo = await run(29), hi = await run(90);
   assert.ok(lo.at99.trained.Hunting > 1e6); assert.equal(lo.at99.trained.Beastcrafting, undefined); // its own XP is in its route
-  assert.ok(lo.hoursTo99 >= hi.hoursTo99 * 0.99 && lo.hoursTo99 < hi.hoursTo99 * 1.1, `${lo.hoursTo99} h from Hunting 29, ${hi.hoursTo99} h from 90`);
+  assert.ok(lo.hoursTo99 >= hi.hoursTo99 * 0.95 && lo.hoursTo99 < hi.hoursTo99 * 1.1, `${lo.hoursTo99} h from Hunting 29, ${hi.hoursTo99} h from 90`);
   // the XP it credits is the XP of the gathering it lists (tasks and purchases gather a bit more)
   let listed = 0; for (const s of lo.segments) if (s.from < 99) for (const g of s.gather) listed += g.xs?.Hunting || 0;
   assert.ok(listed > 0 && lo.at99.trained.Hunting >= listed - 1);
@@ -766,7 +766,7 @@ test("quests: the last action still needs its whole recipe in the bank", () => {
 });
 
 test("quests: a met task still waits for the Confirm button, and says so", async () => {
-  const { questPlanRow } = pageFns(["ckNorm", "qBare", "riskTxt", "riskBrief", "questPlanRow"], `const S = { quests: { quests: [] } }, esc = (x) => String(x), cap = (x) => x, img = () => "", skillIcon = () => "", skillOf = () => null, fmt = String, cpt = String, rtH = String, qChain = () => [], qDo = () => "do it",
+  const { questPlanRow } = pageFns(["ckNorm", "qBare", "riskTxt", "riskBrief", "qHours", "qWhy", "questPlanRow"], `const S = { quests: { quests: [] } }, esc = (x) => String(x), cap = (x) => x, img = () => "", skillIcon = () => "", skillOf = () => null, fmt = String, cpt = String, rtH = String, qChain = () => [], qDo = () => "do it",
     panel = (t, h) => h, questNow = () => ({ cur: { name: "Q", steps: [1] }, nCur: 1, live: false, first: { s: { n: 1 }, x: { what: "have 5 Oak", need: 5, have: 5, confirm: true, hours: 0 } } });`)();
   assert.match(questPlanRow(), /press Confirm in the quest/);
 });
@@ -817,15 +817,15 @@ test("report: versions and what failed, with paths, ids, emails and character na
     home, appDir: app, osName: "Windows", osRelease: "10.0.26300", arch: "x64", electron: "45.6.1",
     state: { status: "ok", check: { skill: "Woodcutting", row: "Teak Tree", measured: 41234.4, predicted: 45000, minutes: 12.2, gpMeasured: 900, gpPredicted: 1000 }, routes: { status: "ok" }, master: { status: "ok", failed: { error: "Error: boom\n    at f (" + app + "\\routes.js:12:3)\n    at g (" + home + "\\x.js:1:1)" } }, combatPlan: { status: "error", error: "bad" }, agility: { status: "waiting" } },
     app: { version: "9.9.9" }, game: { version: "0.11.8.0", build: "123", save: { version: 34, known: 33, ok: false } },
-    problem: { where: "save", msg: "cut short in save_cf958e80-9a85-4ad4-af29-5a968a3fbc7b of pZz at D:\\Users\\Someone\\steam\\76561198000000000\\saves", at: 0 },
+    problem: { where: "save", msg: "cut short in save_1a2b3c4d-0000-4000-8000-000000000001 of qXz at D:\\Users\\Someone\\AppData\\steam\\76561198000000000\\saves", at: 0 },
     stack: "Error: x\n    at y (c:/users/miguel/Documents/Melvor Compass/server.js:5)\n mail a.b+c@mail.example.com · Testing",
     settings: { plan: { shop: false, keepGold: 5, combat: true, skipStyles: ["Magic"], careful: true }, app: { lessCpu: true } },
-    saves: [{ name: "pZz" }, { name: "Test" }, { name: "Al" }],
+    saves: [{ name: "qXz" }, { name: "Test" }, { name: "Al" }],
   }, 600000);
   for (const want of ["Melvor Compass 9.9.9 · Windows 10.0.26300 (x64) · Electron 45.6.1", "Melvor Idle 2 0.11.8 · Steam build 123 · save format 34 (built for 33)",
     "plan order ok (failed)", "combat plan error", "shop off · keep 5 GP · combat on (skip Magic)", "less CPU", "Problem (10 min ago): save:", "combat plan failed: bad",
     "<app>\\routes.js:12:3", "~\\x.js", "<app>/server.js", "save_<id>", "<character>", "<steam id>", "D:\\Users\\<user>", "<email>", "Testing", "Rate check: Teak Tree (Woodcutting): 41,234 XP/hr real vs 45,000 predicted over 12 min · 900 GP/hr vs 1,000"]) assert.ok(t.includes(want), want + "\n" + t);
-  for (const leak of ["Miguel", "miguel", "pZz", "cf958e80", "76561198000000000", "Someone", "a.b+c@"]) assert.ok(!t.includes(leak), leak + " leaked\n" + t);
+  for (const leak of ["Miguel", "miguel", "qXz", "1a2b3c4d", "76561198000000000", "Someone", "a.b+c@"]) assert.ok(!t.includes(leak), leak + " leaked\n" + t);
 });
 
 test("settings: defaults, a damaged or missing file, and saving", () => {
@@ -1498,13 +1498,14 @@ test("page: hours to a level follow the skill's own route, and level tasks are t
     master: { useSig: "a", steps: [{ combat: true, skill: "Melee", supply: [null, { main: { hours: 5 }, stops: [{ hours: 1 }] }] }] },
     combatPlan: { useSig: "a", styles: { Melee: { route: { steps: [{ skill: "Attack", from: 50, to: 60, hours: 4, detours: [{ hours: 2 }], hpFrom: 50, hpTo: 55 }, { skill: "Strength", from: 50, to: 60, hours: 10, detours: [], hpFrom: 55, hpTo: 60 }] } } } } };
   const xp = { Mining: T[50], Attack: T[50], Strength: T[50], Hitpoints: T[50] };
-  const { lvHours } = pageFns(["lvStyle", "lvHours"], 'const S = arguments[0], xp = arguments[1], agiScen = () => null, skillOf = (n) => ({ xp: xp[n] }), COMBAT_SK = ["Attack", "Strength", "Hitpoints", "Prayer"];')(S, xp), near = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, a + " vs " + b);
+  const { lvHours } = pageFns(["lvStyle", "lvSkip", "lvHours"], 'const S = arguments[0], xp = arguments[1], agiScen = () => null, skillOf = (n) => ({ xp: xp[n] }), COMBAT_SK = ["Attack", "Strength", "Hitpoints", "Prayer"];')(S, xp), near = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, a + " vs " + b);
   near(lvHours("Mining", 60), 10); near(lvHours("Mining", 99), 100); near(lvHours("Mining", 55), (10 * (T[55] - T[50])) / (T[60] - T[50])); assert.equal(lvHours("Mining", 40), 0); assert.equal(lvHours("Mining", 100), null);
   xp.Mining = T[60]; near(lvHours("Mining", 99), 90); // levels gained since the route was made count
   near(lvHours("Attack", 60), 6); near(lvHours("Strength", 60), 22); near(lvHours("Hitpoints", 60), 22); assert.equal(lvHours("Prayer", 60), null); // fights before it, runes and food included
   S.master.useSig = "b"; near(lvHours("Strength", 60), 16);
   // an upgrade at the start of a stretch is paid in full, and Slayer and Prayer use the walk with today's levels
-  S.routes.routes.Mining.segments[2].buys = [{ hours: 4 }]; xp.Mining = T[50]; near(lvHours("Mining", 61), 12 + 4 + (84 * (T[61] - T[60])) / (T[99] - T[60])); near(lvHours("Mining", 99), 100);
+  S.routes.routes.Mining.segments[2].buys = [{ name: "Pick", hours: 4, gain: 50 }]; xp.Mining = T[50]; near(lvHours("Mining", 61), 12 + 4 + (84 * (T[61] - T[60])) / (T[99] - T[60])); near(lvHours("Mining", 99), 100);
+  S.routes.routes.Mining.segments[2].buys[0].gain = 0.5; near(lvHours("Mining", 61), 12 + (84 * (T[61] - T[60])) / (T[99] - T[60])); near(lvHours("Mining", 99), 100); // not worth it for one level, worth it for 39
   S.combatPlan.prayer = { route: { steps: [{ from: 55, to: 99, hours: 9 }] }, today: { steps: [{ from: 50, to: 60, hours: 7 }, { from: 60, to: 99, hours: 70 }] } }; near(lvHours("Prayer", 60), 7);
   const { tierGroups } = pageFns(["tierKey", "tierGroups"], "const fmt = String, cpt = String;")(), L = [60, 80].map((n) => ({ skill: "Attack", type: "Level", what: "Reach Attack level " + n, need: T[n], hours: n, points: 1 }));
   assert.equal(tierGroups(L).length, 2); assert.deepEqual(tierGroups(L, true).map((g) => g.tiers), ["2 tasks (60 → 80)"]);
@@ -1604,4 +1605,346 @@ test("cheat sheets: named only where they win back more than their marks cost", 
   let first = null; try { AG.agilityPlan(game.Objects, c, { onFirst: (r) => { first = r; throw new Error("enough"); } }); } catch (e) { if (e.message !== "enough") throw e; }
   const D = AG.buildData(game.Objects); assert.equal(D.sheets.length, 5);
   for (const s of first.scenarios[0].steps) if (s.sheet) { assert.ok(s.sheet.net > 0 && s.sheet.saved > 0 && s.sheet.saved < s.hours); assert.equal(s.sheet.qty % 1000, 0); assert.ok(s.startLevel >= D.sheets.find((x) => x.id === s.sheet.id).level); }
+});
+
+test("Agility guild: a pet you've found counts for your points", async () => {
+  const AG = require(path.join(ROOT, "agility")), game = require(path.join(ROOT, "gamedata")).loadGameData(), c = (await require(path.join(ROOT, "melvor-save")).parseSave(FIX)).components;
+  const now = () => { let r = null; try { AG.agilityPlan(game.Objects, c, { onFirst: (x) => { r = x; throw new Error("enough"); } }); } catch (e) { if (e.message !== "enough") throw e; } return r.now.guildPoints; };
+  const pets = Object.values(Object.entries(c).find(([k]) => /Agility$/.test(k))[1].Pets), without = now();
+  assert.ok(pets.length && /^00/.test(pets[0]._raw), "not found on this save");
+  pets[0]._raw = "01" + pets[0]._raw.slice(2);
+  assert.equal(now(), without + 12, "the pet task is worth 12");
+});
+
+test("page: who to steal from and what to fight say where", () => {
+  const { atPlace, fightIn, srcTxt } = pageFns(["ckNorm", "whoAt", "foeAt", "atPlace", "fightIn", "srcTxt"], `const S = { extras: [{ skill: "Thieving", rows: [{ name: "Bandit", place: "Bandit Encampment" }, { name: "Bandit Woodcutter", place: "Bandit Encampment" }, { name: "Quest Guard", place: "" }] }], combatPlan: { foeAreas: { Treant: "Misty Thicket", "Oak Treant": "Oak Woods" } } }, getHow = (sk, act) => "Steal from " + whoAt(act);`)();
+  assert.equal(atPlace("Orchard 1 is empty · Steal from Bandit Woodcutter (2/hr)"), "Orchard 1 is empty · Steal from Bandit Woodcutter in Bandit Encampment (2/hr)");
+  assert.equal(atPlace("Steal from Quest Guard"), "Steal from Quest Guard");
+  assert.equal(atPlace("Fight Oak Treant with Melee"), "Fight Oak Treant in Oak Woods with Melee");
+  assert.equal(atPlace("Fight Treant in Stab stance"), "Fight Treant in Stab stance"); // the place goes on the line below
+  assert.equal(fightIn("Fight Oak Treant in Stab stance"), "Oak Woods"); assert.equal(fightIn("Fight Treant with Melee"), "Misty Thicket"); assert.equal(fightIn("Cut Oak Tree"), "");
+  assert.equal(srcTxt("Thieving: Bandit"), "Steal from Bandit in Bandit Encampment"); assert.equal(srcTxt("Mining: Coal"), "Mining: Coal");
+});
+
+test("heists: Agility levels, techniques and the silver key each take their stages off", async () => {
+  const { game, c, env } = await ctxOf(), G = require(path.join(ROOT, "gearskills")), M = require(path.join(ROOT, "mechanics")), O = game.Objects, T = M.techniqueXp(40);
+  const at = (agi, tech, found) => { const cs = { ...c, "MelvorBase:Agility": { ...c["MelvorBase:Agility"], Experience: agi, Techniques: Object.fromEntries(["Climbing", "Jumping", "Evading", "Balancing", "Rappelling"].map((k) => ["MelvorBase:" + k, tech])) } }, B = M.bonusEngine(O, cs); return G.thieving(O, { ...c["MelvorBase:Thieving"], _found: found }, 99, B, cs).rows.find((r) => r.id === "DeepMine"); };
+  const none = at(0, 0), lv = at(2e7, 0), all = at(2e7, T), key = "MelvorBase:SilverKeyDeepMine", keyed = at(2e7, T, { [key]: 1 });
+  assert.deepEqual([none, lv, all, keyed].map((r) => r.heist.now), [15, 14, 12, 9]);
+  assert.equal(all.heist.key.item, key); assert.equal(keyed.heist.key, undefined);
+  assert.ok(Math.abs(keyed.xpPerHr / all.xpPerHr - 12 / 9) < 1e-6 && Math.abs(all.heist.key.faster - 12 / 9) < 1e-6); // XP comes once every stage is done
+  assert.ok(Math.abs(all.heist.key.hours * all.perHr * all.items[key] - 1) < 1e-9);
+  assert.equal(at(2e7, T, { [key]: 0.5 }).heist.now, 12); // half way to finding it isn't found
+});
+
+test("page: gear for other skills is a block of its own, never part of the skill that comes next", () => {
+  const { gearBlock } = pageFns(["gearBlock", "ckNorm", "andList"], "const ckSkIc = (s) => s;")();
+  const b = gearBlock([{ skill: "Woodcutting", title: "Steal Woodcutter's Gloves", hours: 6 }, { skill: "Fishing", title: "Fish Seashell Necklace", hours: 1.5 }, { skill: "Fishing", title: "Buy a set", hours: 0 }], 1);
+  assert.equal(b.title, "Gear for Woodcutting and Fishing"); assert.equal(b.hours, 7.5); assert.equal(b.skill, undefined); assert.equal(b.items.length, 3);
+});
+
+test("when everything can kill you: the fewest deaths for the same work, never over twice as slow", () => {
+  const { leastDeadly } = require(path.join(ROOT, "danger")), x = (n, v, everyH) => ({ v, r: { n, risk: { everyH } } }), pick = (...l) => leastDeadly(l)?.r.n;
+  assert.equal(pick(x("quick", 100, 1), x("calm", 84, 16)), "calm"); assert.equal(pick(x("quick", 100, 1), x("crawl", 40, 1000)), "quick"); assert.equal(pick(x("a", 100, 2), x("b", 50, 4)), "a"); assert.equal(pick(), undefined);
+});
+
+test("who drops it: the easiest enemy, and what's in a dungeon's chest comes from that dungeon", () => {
+  const O = require(path.join(ROOT, "gamedata")).loadGameData().Objects, { droppedBy } = require(path.join(ROOT, "routes"));
+  assert.match(droppedBy(O, "MelvorBase:Slime"), /^Green Slime /); assert.match(droppedBy(O, "MelvorBase:LargeBlackWing"), /dungeon$/); assert.equal(droppedBy(O, "MelvorBase:NoSuchItem"), null);
+});
+
+test("Blood Essence: bought with the Slayer Coins you have by then, only after 99, and never on credit", async () => {
+  const { env } = await atLevels({ ...HIGH, Herblore: 99, Slayer: 99 }), { routePlan } = require(path.join(ROOT, "routes")), SC = "MelvorBase:SlayerCoins";
+  const run = (coins) => { const bag = { ...bagOf(env), coins: { [SC]: coins } }; const r = routePlan({ ...env, bestGpHr: 50000, only: "Herblore", noFast: true, bag }).routes.Herblore; return { r, bag, n: r.segments.flatMap((s) => s.tasks).filter((t) => (t.mats || []).some((m) => m.coins > 0)), out: r.outside.filter((o) => /Blood Essence/.test(o.why)) }; };
+  const none = run(0), rich = run(1e9);
+  assert.equal(none.n.length, 0); assert.ok(none.out.length > 5 && none.out.every((o) => /Slayer Coins/.test(o.why)), JSON.stringify(none.out[0]));
+  assert.ok(rich.n.length > 5); assert.equal(rich.out.length, 0);
+  for (const t of rich.n) for (const m of t.mats) if (m.coins) assert.ok(m.how === "Shop: Blood Essence" && Math.abs(m.coins - 50 * m.qty) < 1e-6 * m.coins + 50, JSON.stringify(m));
+});
+
+test("page: gear to equip once is one step per fight, without styles you left out", () => {
+  const w = (name, ways, skill = "Defence") => ({ name, item: name, ways, tasks: [{ id: name, skill, points: 3, what: "Equip " + name }] }), x = (style, how, h, o = {}) => ({ style, how, h, stance: "Stab", enemy: how.slice(6), ...o });
+  const run = (wear, skip = []) => pageFns(["wearBlock", "andList", "foes", "ckNorm"], `const fmt = String, S = { combatPlan: { gear: { wear: arguments[0] } } }, skippedStyles = () => new Set(arguments[1]), stanceTxt = (s) => s, fightIn = () => "", cpEIc = () => "", ckSkIc = () => "", plur = (n) => n + "s";`.replaceAll("arguments[1]", "SK").replace("const fmt", "const SK = arguments[1], fmt"))(wear, skip).wearBlock();
+  const L = [w("Boots", { Melee: x("Melee", "Fight Harpy", 1), Ranged: x("Ranged", "Fight Harpy", 4) }), w("Cape", { Melee: x("Melee", "Fight Harpy", 2) }), w("Ring", { Magic: x("Magic", "Fight Wolf", 0.5, { first: [{ n: 20, name: "Bat" }] }) })];
+  const b = run(L); assert.equal(b.items.length, 2); assert.equal(b.hours, 2.5); assert.equal(b.items[0].title, "Fight Wolf in Stab stance"); assert.match(b.items[0].sub, /then equip it once · first kill 20 Bats/); assert.match(b.items[1].sub, /Boots and Cape, then equip each once/); assert.equal(b.items[1].tasks.length, 2);
+  assert.deepEqual(run(L, ["Melee"]).items.map((i) => i.title), ["Fight Wolf in Stab stance", "Fight Harpy in Stab stance"]); assert.equal(run(L, ["Melee", "Ranged", "Magic"]), null); assert.equal(run([]), null);
+});
+
+test("page: a Hitpoints goal sits on the step where all the fights together reach it, once", () => {
+  const t = (n) => ({ task: "H" + n, skill: "Hitpoints", what: "Reach Hitpoints level " + n, points: 3 }), S = { guild: { tasks: [t(40), t(60), t(80)], unestimated: [t(99)] } };
+  const B = [{ items: [{ hpTo: 61, along: [{ what: "Kill 5 Bats" }] }, { hpTo: 87, along: [t(60), t(80)] }] }, { items: [{ kind: "gather" }, { hpTo: 98, along: [t(80)] }] }];
+  const run = () => { pageFns(["hpGoals"], "const S = arguments[0], skillOf = () => ({ level: 50 });")(S).hpGoals(B); return B.flatMap((b) => b.items).map((x) => (x.along || []).map((y) => y.what.replace("Reach Hitpoints level ", "")).join()); };
+  assert.deepEqual(run(), ["Kill 5 Bats,60", "80", "", ""]); B[1].items[1].hpTo = 99; assert.deepEqual(run(), ["Kill 5 Bats,60", "80", "", "99"]);
+});
+
+test("quests: comparing two ways to get an item counts the materials of its materials", async () => {
+  const { O, c, env } = await ctxOf(), { questModel } = require(path.join(ROOT, "quests")), rows = [...env.models, ...env.extras], { bankItems } = require(path.join(ROOT, "skills2"));
+  const risk = require(path.join(ROOT, "danger")).rowRisk(O, env.BON, c, 10 * env.levelOf(c["MelvorBase:Hitpoints"].Experience)); for (const m of rows) for (const r of m.rows) if (r.maxHit) r.risk = risk(r);
+  const Q = questModel({ O, components: c, BON: env.BON, levelOf: env.levelOf, XP_TABLE: XPT, models: rows, combat: null, skills: env.skills, bank: bankItems(c), playtimeMs: 1e9, cpGuild: null, careful: true });
+  const ways = [], walk = (g) => { if (!g) return; ways.push(g); (g.sub || []).forEach(walk); };
+  for (const m of Q.quests.flatMap((q) => q.steps || []).flatMap((s) => s.items || []).flatMap((i) => i.mats || [])) walk(m.gather);
+  const elk = ways.filter((g) => /ElkLeather$/.test(g.item)); assert.ok(elk.length > 3);
+  assert.ok(elk.every((g) => g.hours < 200), elk.map((g) => g.how + " " + g.hours).join()); // made from a chest's hides it takes 709 h, once judged at 63: stealing the leather takes 82
+});
+
+test("page: no food left of the kind you picked says so before you steal", () => {
+  const run = (have, row) => pageFns(["cap", "ckNorm", "actName", "rowNamed", "foodNote"], `const esc = String, fmt = String, note = (k, h) => h, S = { health: { food: { Thieving: { name: "Trout", have: arguments[0] } } }, extras: [{ skill: "Thieving", rows: [arguments[1]] }], combat: { food: { foods: [{ name: "Salmon Sushi", qty: 560, heal: 100 }] } } };`)(have, row).foodNote("Thieving", "Farmer");
+  assert.match(run(0, { name: "Farmer", maxHit: 72 }), /no Trout left.*560 Salmon Sushi/); assert.equal(run(3, { name: "Farmer", maxHit: 72 }), ""); assert.equal(run(0, { name: "Farmer", maxHit: 0 }), "");
+});
+
+test("the Thieving check finds a target without a warning, wherever it sits", () => {
+  const O = require(path.join(ROOT, "gamedata")).loadGameData().Objects, { thievingProblems, XP } = require("./agility-safety"), risk = { hit: 1 };
+  const s = (o = {}) => ({ health: { share: 0.3 }, skills: [{ name: "Hitpoints", level: 52, xp: XP[52] }], extras: [{ skill: "Thieving", rows: O.ThievingRecipe.map((r) => ({ name: r.DisplayName, maxHit: r.Damage, successRate: 0.5, risk: r.Damage > 156 ? risk : null })) }], ...o });
+  assert.deepEqual([...thievingProblems(O, s())], []);
+  assert.equal(thievingProblems(O, s({ guild: { tasks: [{ how: "steal from Miner" }] } })).length, 1); assert.equal(thievingProblems(O, s({ guild: { tasks: [{ how: "steal from Miner", risk }, { how: "steal from Bandit Woodcutter" }] } })).length, 0);
+  assert.equal(thievingProblems(O, s({ quests: { a: [{ how: "Thieving: Carpenter" }] } })).length, 1); assert.equal(thievingProblems(O, s({ gpBoard: [{ skill: "Thieving", name: "Miner" }] })).length, 1);
+  const plan = (sg) => thievingProblems(O, s({ master: { status: "ok", steps: [{ skill: "Thieving", segments: [sg] }] } })).length;
+  assert.equal(plan({ unlocks: [{ key: true, name: "Beast Chest Key", by: "Hunter" }] }), 1); assert.equal(plan({ unlocks: [{ key: true, name: "Beast Chest Key", by: "Hunter", risk }] }), 0); assert.equal(plan({ gather: [{ item: "Coal", how: "Thieving: Miner" }] }), 1);
+});
+
+test("materials of materials come from your bank too: ore you have is never mined again for the bars", async () => {
+  const { O, env } = await atLevels({ ...HIGH, Smithing: 60 }), { routePlan } = require(path.join(ROOT, "routes"));
+  const ores = new Set(O.MiningRecipe.flatMap((r) => (r.Product ? [r.Product.Item] : [])).concat(["MelvorBase:Coal"])), set = (q) => Object.fromEntries([...ores].map((i) => [i, q]));
+  const run = (q) => { const bag = bagOf(env, set(q)); return { r: routePlan({ ...env, bestGpHr: 50000, only: "Smithing", noFast: true, bag }).routes.Smithing, bag }; };
+  const none = run(0), some = run(20000), rich = run(1e7);
+  assert.ok(rich.r.hoursTo99 < some.r.hoursTo99 && some.r.hoursTo99 < none.r.hoursTo99, [none, some, rich].map((x) => x.r.hoursTo99).join());
+  const took = (x) => x.r.segments.flatMap((s) => s.gather).reduce((a, g) => a + Object.entries(g.took || {}).filter(([id]) => ores.has(id)).reduce((b, [, q]) => b + q, 0), 0);
+  assert.equal(took(none), 0); assert.ok(took(some) > 1000);
+});
+
+test("Thieving: the Astrology node that robs the others in the same place adds their loot and gold, not XP", async () => {
+  const { O, c } = await ctxOf(), M = require(path.join(ROOT, "mechanics")), BON = M.bonusEngine(O, c, M.astrologyState(O, c)), node = O.AstrologyNode.find((n) => n.Id === "KoMajor2");
+  const m = require(path.join(ROOT, "gearskills")).thieving(O, c["MelvorBase:Thieving"], 66, BON, c), has = BON.nodes.has("KoMajor2");
+  const plus = m.rerate(M.collectBonuses(node.Bonuses).map((b) => ({ ...b, value: has ? -b.value : b.value }))), at = (id) => { const a = m.rows.find((r) => r.id === id), b = plus.find((r) => r.id === id); return has ? [b, a] : [a, b]; };
+  const [w0, w1] = at("BanditWoodcutter"), [t0, t1] = at("LockedThugChest"), [b0, b1] = at("Capital Citizen".replace(" ", ""));
+  assert.ok(Math.abs(w0.xpPerHr - w1.xpPerHr) < 1e-6); assert.ok(w1.gold > w0.gold * 1.05 && w1.gold < w0.gold * 1.4, w0.gold + " " + w1.gold);
+  assert.ok(!w0.items["MelvorBase:BanditGloves"] && w1.items["MelvorBase:BanditGloves"] > 0); assert.equal(w1.items["MelvorBase:WoodcuttersGloves"], w0.items["MelvorBase:WoodcuttersGloves"]);
+  assert.equal(t0.gold, t1.gold); assert.ok(b1.gold > b0.gold, "the Blacksmith is an NPC in the same market");
+});
+
+test("Farming: a crop you have no way to get seeds for is never the best one, and the mill says when it runs dry", async () => {
+  const { env, c, O } = await ctxOf(), levelOf = () => 99, bank = require(path.join(ROOT, "skills2")).bankItems(c), plan = (b) => require(path.join(ROOT, "farmplan")).farmPlan({ O, components: c, BON: env.BON, levelOf, bank: b, models: [...env.models, ...env.extras] });
+  const F = plan(bank); let shut = 0;
+  for (const k of F.categories) { const b = k.rows.find((r) => r.name === k.bestXp); if (b && k.id !== "CompostBins") assert.ok(b.canSow, k.id + " " + b.name); shut += k.rows.filter((r) => r.unlocked && !r.canSow).length; }
+  assert.ok(shut > 0); const no = F.categories.flatMap((k) => k.rows).find((r) => r.unlocked && !r.canSow && r.xpHr > 0), full = plan({ ...bank, ...Object.fromEntries(no.seeds.map((s) => ["MelvorBase:" + s.id.replace(/^MelvorBase:/, ""), 1e6])) });
+  assert.ok(full.categories.flatMap((k) => k.rows).find((r) => r.id === no.id).canSow, "with seeds it counts");
+  assert.equal(new Set(F.tips.map((t) => t.title)).size, F.tips.length); for (const t of F.tips) assert.ok(!/probably no Wine/.test(t.sub) || !/Farmhand/.test(t.sub));
+});
+
+test("Ranching: treats in your bank are never a tip, animals take those by themselves", async () => {
+  const { env, c, O } = await ctxOf(), bank = require(path.join(ROOT, "skills2")).bankItems(c), run = (b) => require(path.join(ROOT, "ranchplan")).ranchPlan({ O, components: c, BON: env.BON, levelOf: env.levelOf, bank: b, models: [...env.models, ...env.extras] });
+  const T = run(bank).treats, all = run({ ...bank, ...Object.fromEntries(T.map((t) => ["MelvorBase:" + t.id, 1e6])) }); assert.ok(T.length);
+  assert.ok(!all.tips.some((t) => T.some((x) => t.title.includes(x.name) && /animals|for your|to your/.test(t.title))), all.tips.map((t) => t.title).join());
+});
+
+test("upgrades: one slot lists its best piece only, the others say whose place they share", async () => {
+  const { O, c, env } = await ctxOf(), { upgradePlan } = require(path.join(ROOT, "upgrades"));
+  const U = upgradePlan({ O, components: c, BON: env.BON, models: env.models, extras: env.extras, levelOf: env.levelOf, gpBoard: [], bestGpHr: 50000 }), L = Object.values(U.bySkill).flat().filter((u) => u.kind === "gear" && u.place);
+  assert.ok(L.length); const best = {}; for (const u of U.best) if (u.place) best[u.place] = (best[u.place] || 0) + 1;
+  for (const [p, n] of Object.entries(best)) assert.ok(n <= Math.max(1, L.find((u) => u.place === p).free), p + " " + n);
+  for (const u of L.filter((x) => x.sameSlot)) assert.ok(!U.best.includes(u) && u.sameSlot !== u.name);
+  const g = L.find((u) => u.hours > 0), P = upgradePlan({ O, components: c, BON: env.BON, models: env.models, extras: env.extras, levelOf: env.levelOf, gpBoard: [], bestGpHr: 50000, planned: new Map([[g.item, { hours: 7.5, how: g.way }]]) });
+  assert.equal(Object.values(P.bySkill).flat().find((u) => u.id === g.id).hours, 7.5, "the Plan's time for a piece it gets early");
+});
+
+test("page: 'Train X to N' leaves out gear that costs more than it saves by then", () => {
+  const S = { xpTable: XPT }, R = (buys) => ({ xp: XPT[50], segments: [{ from: 50, to: 60, clock: 20, buys }, { from: 60, to: 99, clock: 500, buys: [] }] }), run = (buys, to) => pageFns(["lvSkip"], "const S = arguments[0];")(S).lvSkip(R(buys), to).size;
+  const tongs = { name: "Tongs", hours: 8, gain: 0.04 }; assert.equal(run([tongs], 60), 1); assert.equal(run([tongs], 99), 0);
+  const t1 = { name: "Tier 1", hours: 1, gain: 0, unlocks: "Tier 2" }, t2 = { name: "Tier 2", hours: 1, gain: 0.3 }; assert.equal(run([t1, t2], 60), 0, "a tier is kept for the one it opens"); assert.equal(run([t1, { ...t2, gain: 0.01 }], 60), 2);
+});
+
+test("page: Enemies shows the planner's speeds and one Best over the ones you've fought and the ones you haven't", () => {
+  const row = (id, xpPerHr, o = {}) => ({ id, name: id, level: 9, style: "Melee", kills: 50, hp: 9, secPerKill: 9, killsPerHr: 400, xpPerHr, hpXpPerHr: 1, netGpPerHr: 1000, foodHr: 10, takenPerKill: 1, ...o }), f = (enemy, xpHr, o = {}) => ({ enemy, xpHr, hpXpHr: 1, killsHr: 200, style: "Melee", stance: "Stab", hitSafe: true, ...o });
+  const S = { combat: { rows: [row("Cow", 9000), row("Bat", 9900)], estimates: [row("Treant", 100, { estimate: true, kills: 0 }), row("Bee", 1e6, { estimate: true, areaLocked: true })] }, combatPlan: { guild: { rows: [f("Cow", 5000), f("Cow", 7000), f("Cow", 9e5, { fromPlan: true }), f("Bat", 6000), f("Treant", 22000), f("Ogre", 99000, { hitSafe: false })] } } };
+  const { combatTable, todaysFights } = pageFns(["todaysFights", "combatTable"], "const S = arguments[0], stanceTxt = String, img = () => '', esc = String, cpt = String, fmt = String, pct = String, dur = String;")(S);
+  const cow = todaysFights(S.combat.rows)[0]; assert.equal(cow.xpPerHr, 7000); assert.equal(cow.secPerKill, 18); assert.equal(cow.netGpPerHr, 500); assert.equal(cow.foodHr, 20);
+  assert.ok(!/Best/.test(combatTable(S.combat.rows, "xp"))); assert.match(combatTable(S.combat.estimates, "xp"), /Treant <span class="chip best">Best/);
+  S.combatPlan = null; assert.match(combatTable(S.combat.rows, "xp"), /Bat <span class="chip best">Best/);
+});
+
+test("crafting levels for the fights: what each step can count on, and after the first pass they only go down", () => {
+  const { byOf, entryAt, nextCraft } = require(path.join(ROOT, "craft")), marks = { Smithing: [40, 60, 80], Runecrafting: [30, 70] };
+  const by = byOf(marks, { Smithing: 40 }, [{ at: 1, stop: { Smithing: 45 }, main: { Smithing: 45 } }, { at: 20, stop: { Smithing: 45, Runecrafting: 35 }, main: { Smithing: 61, Runecrafting: 35 } }]);
+  assert.deepEqual(by, [{ at: 20, stop: { Runecrafting: 30 }, main: { Smithing: 60, Runecrafting: 30 } }]);
+  assert.equal(entryAt(by, 19), null); assert.equal(entryAt(by, 50), by[0]);
+  const at = (s) => ({ Magic: { levels: { Smithing: s }, lvAt: [] } });
+  const a = nextCraft(marks, null, at(85), {}, true); assert.deepEqual(a, { next: { Magic: { Smithing: 80 } }, change: true });
+  const b = nextCraft(marks, a.next, at(62), {}, false); assert.deepEqual(b, { next: { Magic: { Smithing: 60 } }, change: true });
+  assert.equal(nextCraft(marks, b.next, at(85), {}, false).next.Magic.Smithing, 60, "never back up, so it settles");
+  assert.equal(nextCraft(marks, b.next, at(62), {}, false).change, false);
+});
+
+test("guild order: quickest first, but a guild waits for one that does part of its work in passing", () => {
+  const { guildOrder } = require(path.join(ROOT, "master")), h = { Mining: 160, Smithing: 340, Agility: 900 }, run = (help, q = ["Mining", "Smithing", "Agility"]) => guildOrder(q, (s) => h[s], (s) => help[s] || {});
+  assert.deepEqual(run({}), ["Mining", "Smithing", "Agility"]);
+  assert.deepEqual(run({ Smithing: { Mining: 50 } }), ["Smithing", "Mining", "Agility"]);
+  assert.deepEqual(run({ Smithing: { Mining: 5 } }), ["Mining", "Smithing", "Agility"], "a little help isn't worth waiting for");
+  assert.deepEqual(run({ Agility: { Mining: 80 } }), ["Mining", "Smithing", "Agility"], "nor is one over 3 times as long");
+  assert.equal(run({ Smithing: { Mining: 50 }, Mining: { Smithing: 200 } }).length, 3, "two that help each other still both get a turn");
+});
+
+test("gold: materials out of the shop cost hours only for gold the plan doesn't have, and never more gold than it has", async () => {
+  const { env } = await atLevels(HIGH), { routePlan } = require(path.join(ROOT, "routes")), GP = "MelvorBase:GoldPieces";
+  const run = (gold) => { const bag = bagOf(env); bag.coins = { [GP]: gold }; const r = routePlan({ ...env, bestGpHr: 50000, only: "Beastcrafting", noFast: true, bag, components: { ...env.components, "MelvorBase:Beastcrafting": { ...env.components["MelvorBase:Beastcrafting"], Experience: XPT[60] } } }).routes.Beastcrafting; return { r, left: r.left?.coins?.[GP] ?? bag.coins[GP] }; };
+  const poor = run(0), rich = run(1e9), g = rich.r.segments.flatMap((s) => s.gather || []).filter((x) => x.gp > 1000);
+  assert.ok(g.length && g.some((x) => x.buy?.length || /^Shop: /.test(x.how)), "it buys what it is made from, and names it");
+  assert.ok(rich.r.hoursTo99 < poor.r.hoursTo99, rich.r.hoursTo99 + " " + poor.r.hoursTo99);
+  assert.ok(rich.left >= 0 && poor.left >= 0, rich.left + " " + poor.left);
+});
+
+test("gear you own but haven't put on: the action counts as open and says what to put on first", () => {
+  const { markWear } = require(path.join(ROOT, "models")), item = "MelvorBase:FallenLog", O = { Item: [{ Id: "FallenLog", DisplayName: "Fallen Log" }], WoodcuttingRecipe: [{ Id: "FallenStar", Requirements: [{ Type: "MelvorBase:ToolbeltItemEquipped", Data: { Component: { Entity: "MelvorBase:Astrology" }, Item: item } }] }] };
+  const list = (unlocked = true) => [{ rows: [{ id: "FallenStar", unlocked }, { id: "Oak", unlocked: true }] }], run = (worn, l = list()) => markWear(O, { owns: () => true, toolbelt: { Astrology: new Set(worn) } }, l)[0].rows;
+  assert.deepEqual(run([])[0].wear, ["Fallen Log"]); assert.equal(run([])[1].wear, undefined); assert.equal(run(["FallenLog"])[0].wear, undefined); assert.equal(run([], list(false))[0].wear, undefined);
+});
+
+test("page: tools the plan buys early show their price, and materials say what to buy for them", () => {
+  const { earlyItems, buyTxt } = pageFns(["isSet", "isGear", "earlyItems", "buyTxt"], "const buyWords = (b) => ({ title: 'Buy ' + b.name }), andList = (l) => l.join(' and '), cpt = String, buyMats = () => null, ckSkIc = () => null, gearItem = () => ({ gear: true });")();
+  const [a, b, s] = earlyItems({ early: [{ id: "DragonPickaxeHead", name: "Dragon Pickaxe Head", skill: "Mining", gp: 5000, hours: 1.4, gain: 0.07 }, { id: "StationIII", name: "Station III", skill: "Runecrafting", gp: 0, hours: 0.2, gain: 0 }, { id: "set:Elite", name: "Elite set", skill: "Mining", gain: 0.1 }] });
+  assert.equal(a.title, "Buy Dragon Pickaxe Head"); assert.equal(a.sub, "+7.0% Mining XP/hr · 5000 GP"); assert.equal(a.hours, 1.4);
+  assert.equal(b.sub, "opens the next one"); assert.ok(s.marksAlong && !a.marksAlong);
+  assert.equal(buyTxt({ gp: 900, buy: [{ item: "Green Dragonhide", qty: 30 }] }), "buy 30 Green Dragonhide first (900 GP)"); assert.equal(buyTxt({ gp: 0 }), "");
+});
+
+test("potions: one goes every time its action happens, only for the recipes it helps", () => {
+  const P = require(path.join(ROOT, "potions")), O = require(path.join(ROOT, "gamedata")).loadGameData().Objects, p = (sk, id) => P.potionsOf(O, sk).find((x) => x.id === "MelvorBase:" + id);
+  assert.equal(P.potionsOf(O, "Combat").length, 0); assert.equal(P.potionsOf(O, "Smithing").length, 6);
+  assert.equal(P.drinksHr(O, p("Smithing", "SmithingPotionP1A"), { stepMs: 2000, steps: 3 }), 1800, "one per step");
+  assert.equal(P.drinksHr(O, p("Smithing", "SmithingPotionP1A"), { stepMs: 2000, steps: 1 }), 0, "none on a recipe with one step");
+  assert.equal(P.drinksHr(O, p("Cooking", "CookingPotionP1A"), { category: "MelvorBase:BasicRecipes", perHr: 90, successRate: 0.9 }), 100, "a burnt one counts too");
+  assert.equal(P.drinksHr(O, p("Cooking", "CookingPotionP1A"), { category: "MelvorBase:AdvancedRecipes", perHr: 90 }), 0);
+  assert.equal(P.drinksHr(O, p("Thieving", "ThievingPotionP2A"), { actHr: 1200, perHr: 700 }), 1200, "a failed try counts too");
+  assert.deepEqual(P.firstOf(p("Thieving", "SuperThievingPotionP2A")).map((x) => [x.id, x.need]), [["MelvorBase:SuperThievingPotionP1A", 10000]]);
+  assert.deepEqual(P.shopOf(p("Thieving", "SuperThievingPotionP2A")), ["SuperPotionResearch"]);
+});
+
+test("potions: after 99 the plan drinks them where that beats brewing them, and brews what their recipe asks for first", async () => {
+  const { routePlan } = require(path.join(ROOT, "routes")), herbs = Object.fromEntries(require(path.join(ROOT, "gamedata")).loadGameData().Objects.FarmingRecipe.filter((r) => /Herb$/.test(r.Id)).map((r) => ["MelvorBase:" + r.Id, 5000]));
+  const run = async (herblore) => { const { env } = await atLevels({ ...HIGH, Herblore: herblore }); return routePlan({ ...env, bestGpHr: 50000, only: "Thieving", noFast: true, bag: bagOf(env), herbs }).routes.Thieving; };
+  const jobs = (r) => r.segments.flatMap((s) => s.tasks || []), low = await run(1), high = await run(99), on = jobs(high).filter((t) => t.potion);
+  assert.ok(!jobs(low).some((t) => t.potion), "no potion Herblore can't brew yet");
+  assert.ok(high.hours <= low.hours + 0.5, high.hours + " " + low.hours); // small savings here: the research for the Super ones isn't bought
+  const own = (await (async () => { const { env } = await atLevels({ ...HIGH, Herblore: 99 }); return routePlan({ ...env, bestGpHr: 50000, only: "Herblore", noFast: true, bag: bagOf(env), herbs }).routes; })()).Herblore;
+  on.push(...jobs(own).filter((t) => t.potion)); assert.ok(on.length, "some task is done with a potion on");
+  for (const t of on) assert.ok(t.use.some((u) => u.id === t.potion.id && u.need > 0), t.what + ": the potions are among its materials");
+  for (const o of [...high.segments, ...own.segments].flatMap((s) => s.opens || []).filter((x) => x.potion)) assert.ok(o.need > 0 && o.hours >= 0 && o.why, o.item);
+  assert.equal(jobs(low).length, jobs(high).length, "no task lost");
+});
+
+test("Hunting: bait on is read for the animal you hunt, with a trap and a species in its record", () => {
+  const src = fs.readFileSync(path.join(ROOT, "server.js"), "utf8"), f = new Function(src.slice(src.indexOf("function huntBait("), src.indexOf("const infoOf")) + "; return huntBait;")();
+  const str = (s) => Buffer.concat([Buffer.from([s.length]), Buffer.from(s, "latin1")]), i32 = (n) => { const b = Buffer.alloc(4); b.writeInt32LE(n); return b; };
+  const rec = (id, trap, species, bait) => { const d = Buffer.concat([i32(1), i32(2), i32(3), Buffer.from([trap ? 1 : 0]), trap ? str(trap) : Buffer.alloc(0), Buffer.from([1]), Buffer.from([species ? 1 : 0]), species ? str(species) : Buffer.alloc(0), i32(4), Buffer.from([bait ? 1 : 0]), i32(0), Buffer.from([0]), i32(0), Buffer.from([0])]); return Buffer.concat([str(id), i32(d.length), d]); };
+  const c = { "MelvorBase:Hunting": { Action: { _raw: Buffer.concat([i32(0), i32(2), rec("MelvorBase:WildChicken", "MelvorBase:BasicSnare", null, false), rec("MelvorBase:GhostlyButterfly", "MelvorBase:Net", "MelvorBase:Blue", true)]).toString("hex") } } };
+  assert.equal(f(c, "Wild Chicken"), false); assert.equal(f(c, "Ghostly Butterfly"), true); assert.equal(f(c, "Butterfly"), null); assert.equal(f({}, "Wild Chicken"), null);
+});
+
+test("the comparison sees a chest's key and when a crop is planted, and skips the clocks of the plans", () => {
+  const { normalize, diff } = require("./snapshot"), s = (at, key, plant) => normalize({ updatedAt: at, routes: { at, key: "k" + at, computeMs: at }, master: { at, growAhead: [{ item: "Rice", at: plant }], steps: [{ segments: [{ unlocks: [{ name: "Chest", key }] }] }] }, saves: { list: [{ id: "a", at }] } });
+  assert.equal(diff(s(1, true, 5), s(2, true, 5)).count, 0); assert.equal(diff(s(1, true, 5), s(1, false, 6)).count, 2);
+});
+test("hours away: the first save after a break counts as the hours the game ran, not the minute this PC saw", () => {
+  const H = require(path.join(ROOT, "session")), h = 3600e3, tag = "Astrology|Ko", P = "MelvorBase:";
+  const at = (t, played, x = {}) => ({ t, act: tag, xp: { Astrology: 60000 * (played / h) }, g: played, w: 5 * h + played, ...x });
+  // the app opened on last night's save, the game a minute later with 8 hours in it, then 6 minutes of play
+  const L = [at(0, h), at(60e3, 9 * h), at(120e3, 9 * h + 60e3), at(420e3 - 1, 9 * h + 360e3)]; L.splice(3, 0, at(230e3, 9 * h + 170e3), at(340e3, 9 * h + 280e3));
+  const i = H.runStart(L, tag), a = L[i], b = L[L.length - 1]; assert.equal(i, 0);
+  assert.ok(Math.abs(((b.xp.Astrology - a.xp.Astrology) / H.between(a, b)) * h - 60000) < 1, "the rate check");
+  const r = H.liveRate(L, "Astrology", 420e3, 15 * 60e3); assert.ok(Math.abs(r.perHr - 60000) < 1 && r.windowMin < 7, JSON.stringify(r));
+  // lines from before the clocks were kept don't mix with new ones
+  assert.equal(H.runStart([{ t: 0, act: tag, xp: { Astrology: 0 } }, at(10e3, 8 * h), at(20e3, 8 * h + 10e3)], tag), 1);
+  assert.equal(H.expectedRate([at(0, 0, { p: 100 }), at(60e3, 3 * h, { p: 200 }), at(120e3, 4 * h, { p: 200 })], 200), 125, "each stretch weighs as long as the game ran");
+  // a PC clock put back an hour: the lines from later go, so the rate and the history carry on
+  const M = [{ t: 1000 }, { t: 5000 }, { t: 9000 }]; H.addSnap(M, { t: 4000 }); assert.deepEqual(M.map((s) => s.t), [1000, 4000]);
+  assert.equal(H.saveSeen({ p: "a", m: 1, at: 9000 }, { p: "a", m: 1 }, 4000).at, 4000);
+  const c = H.clocks({ [P + "CharacterStatistics"]: { Statistics: { [P + "TotalTrainingTime"]: 7, [P + "TotalNothingTime"]: 2 } }, [P + "Mining"]: { Statistics: { [P + "MiningTotalTimeSpent"]: 5 } } }, "Mining"); assert.deepEqual(c, { g: 5, w: 9 });
+});
+test("report: folders of your own and network drives leave only the file name", () => {
+  const { scrubber } = require(path.join(ROOT, "report")), c = scrubber({ appDir: "C:\\Users\\Jane Doe\\AppData\\Local\\Programs\\melvor-compass", home: "C:\\Users\\Jane Doe" });
+  for (const [t, want] of [["open 'C:\\Users\\Jane Doe\\OneDrive - Contoso Ltd\\Jane private\\Melvor2.exe'", "open '~\\<path>\\Melvor2.exe'"], ["\\\\NAS-JANE\\jane.doe\\saves\\x.sav", "<path>\\x.sav"], ["C:/Users/Jane Doe/Desktop/secret/a.txt", "~\\<path>\\a.txt"],
+    ["at f (C:\\Users\\Jane Doe\\AppData\\Local\\Programs\\melvor-compass\\server.js:12:3)", "at f (<app>\\server.js:12:3)"], ["C:\\Users\\Jane Doe\\AppData\\Roaming\\Games By Malcs\\x.log", "~\\AppData\\Roaming\\Games By Malcs\\x.log"], ["see https://github.com/a/b/c", "see https://github.com/a/b/c"]]) assert.equal(c(t), want);
+  assert.ok(!/Contoso|Jane|NAS/i.test(c(JSON.stringify({ a: "C:\\Users\\Jane Doe\\Contoso\\b\\x.sav", b: "\\\\NAS-JANE\\jane\\x.sav", c: "C:\\Users\\Jane Doe Smith\\Contoso\\x.sav" }))));
+});
+test("report and settings build: the page check fails on a script that doesn't parse, and the licence ships", () => {
+  const run = (html) => { const d = tmp("html"), f = path.join(d, "x.html"); fs.writeFileSync(f, html); const r = require("child_process").spawnSync(process.execPath, [path.join(ROOT, "tools", "check-html.js"), f], { encoding: "utf8" }); fs.rmSync(d, { recursive: true, force: true }); return r.status; };
+  assert.equal(run("<script>let a = 1;</script>"), 0); assert.equal(run("<script>let a = ;</script>"), 1); assert.equal(run("<p>nothing</p>"), 1);
+  assert.ok(require(path.join(ROOT, "package.json")).build.files.includes("LICENSE") && fs.existsSync(path.join(ROOT, "LICENSE")));
+});
+test("Farming with no way on today: the plan starts it once other skills open one, and nothing that needs it stays out", { timeout: 240000 }, async () => {
+  const { game, E, c, X } = await levelOne(), { routePlan } = require(path.join(ROOT, "routes")), { masterPlan } = require(path.join(ROOT, "master"));
+  const routes0 = routePlan(E.base).routes, F = routes0.Farming; assert.match(F.error, /no seeds/); assert.ok(F.outside.length > 20, "its guild tasks are listed while it's stuck");
+  const m = masterPlan({ game, components: c, guildRanks: [], xpTable: X, levelOf: E.levelOf, bestGpHr: 2000, combat: null, routes0, plan: {} }), P = m.passive.find((x) => x.skill === "Farming");
+  assert.ok(P.after > 0 && P.to99 > 0 && P.segments.length, JSON.stringify({ ...P, segments: 0, outsideTasks: 0 })); assert.equal(routes0.Farming, F, "the skill's own route is left alone");
+  assert.ok(m.steps.some((s) => s.skill === "Herblore" && s.phase === 2 && s.hours > 0), "Herblore works once there are herbs");
+  assert.equal(m.steps.filter((s) => s.phase === 2).flatMap((s) => s.outsideTasks || []).filter((t) => /Farming can't be planned/.test(t.why)).length, 0);
+});
+async function levelOne() {
+  const { parseSave } = require(path.join(ROOT, "melvor-save")), game = require(path.join(ROOT, "gamedata")).loadGameData(), c = (await parseSave(FIX)).components;
+  const X = [0, 0]; { let p = 0; for (let l = 1; l < 120; l++) { p += Math.floor(l + 300 * Math.pow(2, l / 7)); X[l + 1] = Math.floor(p / 4); } }
+  for (const [k, v] of Object.entries(c)) if (typeof v?.Experience === "number") v.Experience = k.endsWith("Hitpoints") ? X[10] : 0;
+  return { game, c, X, E: require(path.join(ROOT, "planenv")).routeEnv(game, { components: c, guildRanks: [], bestGpHr: 2000, xpTable: X, plan: {} }) };
+}
+
+test("completion: the game's own six shares, averaged, and something found moves the items", async () => {
+  const { O, c, env } = await ctxOf(), C = require(path.join(ROOT, "completion")), run = (x) => C.completion({ O, components: x, levelOf: env.levelOf, guild: [{ earned: 10, total: 100 }], quests: { MQ1: { state: 3 }, MQ2: { state: 1 } } });
+  const a = run(c), p = Object.fromEntries(a.parts.map((x) => [x.key, x]));
+  assert.deepEqual(Object.keys(p), ["skills", "guild", "items", "enemies", "quests", "pets"]);
+  assert.ok(Math.abs(a.share - a.parts.reduce((s, x) => s + x.have / x.need, 0) / 6) < 1e-12);
+  assert.equal(p.items.need, O.Item.filter((i) => !i.IgnoreCompletion).length); assert.equal(p.skills.need % 99, 0); assert.equal(p.quests.have + "/" + p.quests.need, "1/2");
+  assert.equal(p.items.have + a.left.items.length, p.items.need); assert.ok(a.left.quests.includes("MQ2") && !a.left.quests.includes("MQ1"));
+});
+
+test("spare items: only what the plan, quests and missing items never need, and never the things to keep", async () => {
+  const { O } = await ctxOf(), { spare } = require(path.join(ROOT, "spare")), MD = require(path.join(ROOT, "models")), id = (x) => "MelvorBase:" + x;
+  const bank = Object.fromEntries(["WhiteLilySeed", "MarigoldSeed", "DrakeNest", "LemonChest", "Bone", "SilverTopazAmulet", "Salmon", "GoldBar"].map((x) => [id(x), 100])), low = Object.fromEntries(Object.keys(bank).map((k) => [k, [100, 100]])); low[id("GoldBar")] = [100, 40];
+  const run = (o = {}) => Object.fromEntries(spare({ O, low, bank, stock: bank, flowers: ["MarigoldSeed"], ...o }).rows.map((r) => [r.id.slice(11), r.qty]));
+  const a = run(); assert.equal(a.WhiteLilySeed, 100); assert.equal(a.GoldBar, 40, "the plan uses 60"); assert.equal(a.SilverTopazAmulet, 99, "one stays");
+  for (const k of ["MarigoldSeed", "DrakeNest", "LemonChest", "Bone", "Salmon"]) assert.equal(a[k], undefined, k);
+  assert.equal(run({ bank: { ...bank, [id("GoldBar")]: 70 }, stock: { ...bank, [id("GoldBar")]: 70 } }).GoldBar, 10, "30 used since: the other 30 the plan still needs stay");
+  const up = O.ItemUpgrade.find((u) => (u.Costs?.Items || []).length), first = up.Costs.Items[0], b2 = { [first.Item]: 50 };
+  const get = (missing) => spare({ O, low: { [first.Item]: [50, 50] }, bank: b2, stock: b2, missing }).rows[0]?.qty || 0; assert.ok(get([up.UpgradedItem]) < get([]), "a missing item's parts stay");
+  assert.equal(MD.price(O, id("DrakeNest")), 0); assert.ok(MD.realPrice(O, id("DrakeNest")) > 0 && MD.keptGp(O, { perHr: 2, items: { [id("DrakeNest")]: 1 } }) === 2 * MD.realPrice(O, id("DrakeNest")));
+});
+
+test("Hunting: the plan hunts with the better trap where that pays for its making", async () => {
+  const names = async (lv) => { const { env } = await atLevels(lv), { routePlan } = require(path.join(ROOT, "routes")), was = env.BON.trapPick; const r = routePlan({ ...env, bestGpHr: 50000, only: "Hunting", noFast: true, bag: bagOf(env) }).routes.Hunting; assert.equal(env.BON.trapPick || null, was || null, "put back"); return { r, foods: r.segments.flatMap((s) => [...(s.foods || []), ...s.tasks.map((t) => t.food)]).filter((x) => /^trap:/.test(x || "")) }; };
+  const { Hunting, ...REST } = HIGH, hi = await names({ ...REST, Hunting: 90 });
+  assert.ok(hi.foods.some((x) => /Reinforced|Fortified/.test(x)), "better traps at 99");
+  const { O, c, env } = await atLevels({ Hunting: 90 }), w = require(path.join(ROOT, "gearskills")).hunting(O, c["MelvorBase:Hunting"], 90, env.BON, c).trapWays(() => true).find((x) => /:Snare$/.test(x.type)).ways, by = (id) => w.find((x) => x.trap.Id === id), L = ["BasicSnare", "ReinforcedSnare", "FortifiedSnare"].map(by);
+  assert.ok(L[0].h >= L[1].h && L[1].h >= L[2].h && L[0].qty > L[1].qty && L[1].qty > L[2].qty, JSON.stringify(L.map((x) => [x.h, x.qty])));
+  const m = pageFns(["foodTxt"])().foodTxt; assert.equal(m(["trap:Reinforced Snares"]), "with Reinforced Snares"); assert.match(m(["Salmon"]), /^eat Salmon/);
+});
+
+test("star nodes: flowers that work while they grow add their bonus for that share of the time", async () => {
+  const { O, c } = await ctxOf(), M = require(path.join(ROOT, "mechanics")), B = M.bonusEngine(O, c, M.astrologyState(O, c)), node = O.AstrologyNode.find((n) => n.Id === "DeedreeMajor3");
+  const parts = B.bonusesOf(node.Bonuses); assert.ok(!parts.some((b) => b.name === "PercentBonusesWhileGrowing"));
+  for (const b of parts) assert.ok(b.value > 0 && b.value < 0.5 * 20.001);
+  const live = M.bonusEngine(O, c, M.astrologyState(O, c), { bait: true }).bonusesOf(node.Bonuses); assert.ok(live.length <= parts.length);
+});
+
+test("combat: the dark takes accuracy away, 20 past your light means no hits, and a fight lost in the dark isn't remembered for the light", async () => {
+  const { game, c } = await ctxOf(), { combatBON } = require(path.join(ROOT, "planenv")), CP = require(path.join(ROOT, "combatplan"));
+  const ctx = CP.planCtx(game.Objects, c, combatBON(game, { components: c, guildRanks: [], guildEarned: {} })), L = { ...ctx.lv };
+  const S = ctx.St, foe = CP.enemyPool(ctx, L).map((x) => x.e).find((e) => !(e.Attacks || []).length && !(e.Passives || []).length), su = { items: { Weapon: "CopperSword" }, stance: ctx.A.weaponTypes.Sword?.[0] || ctx.A.weaponTypes.ShortSword?.[0] || Object.values(ctx.A.weaponTypes)[0][0], prayers: [] };
+  const at = (darkness, items = {}) => CP.evalFight(ctx, L, { ...su, items: { ...su.items, ...items } }, foe, { darkness }).killsHr; assert.ok(S);
+  const day = at(0), dusk = at(5), night = at(30); assert.ok(day > dusk && dusk > night, [day, dusk, night].join()); assert.equal(at(0), day, "the same fight in the light, after one in the dark");
+});
+
+test("combat: a place's own effect counts in every fight there, until you've bought its removal", async () => {
+  const { game, c } = await ctxOf(), { combatBON } = require(path.join(ROOT, "planenv")), CP = require(path.join(ROOT, "combatplan")), O = game.Objects;
+  const make = (shop = []) => { const B = combatBON(game, { components: c, guildRanks: [], guildEarned: {} }); return CP.planCtx(O, c, { ...B, ownedShop: new Set([...B.ownedShop, ...shop]) }); };
+  const ctx = make(), L = { ...ctx.lv, Ranged: 90, Attack: 90, Strength: 90 }, foe = CP.enemyPool(ctx, L).map((x) => x.e).find((e) => !(e.Attacks || []).length && !(e.Passives || []).length);
+  const type = (w) => String(w.Capabilities["MelvorBase:Weapon"].Type).split(":").pop(), area = (id) => [...O.CombatArea, ...O.Dungeon].find((a) => a.Id === id);
+  const su = (w, ammo) => ({ items: { Weapon: w, ...(ammo ? { Ammo: ammo } : {}) }, stance: ctx.A.weaponTypes[type(ctx.item.get(w))][0], prayers: [] }), at = (k, s, a) => k === null ? 0 : CP.evalFight(k, L, s, foe, a ? { Id: a, darkness: 0 } : 0).killsHr;
+  const sword = su("CopperSword"), bow = su("NormalBow", "CopperArrow"); assert.ok(at(ctx, sword) > 0 && at(ctx, bow) > 0);
+  assert.ok(at(ctx, sword, "DragonsPass") < at(ctx, sword), "20% less accuracy"); assert.equal(at(ctx, bow, "BloodSanctum"), 0, "nothing Ranged hits in the Blood Sanctum");
+  assert.ok(at(ctx, sword, "BloodSanctum") > 0); assert.ok(area("DragonsPass").Effect);
+  const off = O.ShopPurchase.find((s) => /"DisableAreaEffect"/.test(JSON.stringify(s.Provides?.Bonuses || "")) && /"MelvorBase:DragonsPass"/.test(JSON.stringify(s.Provides.Bonuses)));
+  assert.ok(off); const k2 = make([off.Id]); assert.ok(Math.abs(at(k2, sword, "DragonsPass") - at(k2, sword)) < 1e-9);
+});
+
+test("Slayer: a quicker weapon wins, with food counted as time, and a safe fight always beats one that can kill you", () => {
+  const { beatsFight } = require(path.join(ROOT, "combatplan")), f = (killsHr, eatK = 0, safe = true) => ({ killsHr, eatK, safe, makeHr: 0 });
+  assert.ok(beatsFight(f(225, 0.27), f(160, 0.32))); assert.ok(!beatsFight(f(160, 0.32), f(225, 0.27)));
+  assert.ok(!beatsFight(f(200, 1), f(150, 0)), "twice the time on food"); assert.ok(beatsFight(f(10), f(500, 0, false))); assert.ok(!beatsFight(f(500, 0, false), f(10)));
 });

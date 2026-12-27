@@ -255,8 +255,10 @@ function ranchPlan({ O, components, BON, levelOf, bank = {}, models = [], extra 
   const buyRow = (o) => out.buy.push({ ...o, perMil: o.xpHr > 0 && o.costGp > 0 ? o.xpHr / (o.costGp / 1e6) : null });
   for (const l of out.lands.filter((x) => x.enclosure && x.next)) {
     const fam = families.find((f) => f.id === l.family), b = bestFor(fam, l.next.limit);
-    const add = l.next.limit - l.enclosure.limit;
-    buyRow({ kind: "upgrade", what: `${l.name}: ${l.enclosure.name} → ${l.next.name}`, detail: `+${add} slot${add > 1 ? "s" : ""}${b ? ` (${aPlural(b.an)}, ${b.s.xpHr.toFixed(0)} XP/hr each over a life)` : ""}`, xpHr: b ? add * b.s.xpHr : 0, gpHr: b ? add * (b.s.gpHr - b.s.foodGp - b.s.rebuyHr) : 0, cost: l.next.cost, costGp: l.next.cost.gpTotal, ok: l.next.ok, reqs: l.next.reqs, add, animalCost: b ? add * buyPrice(b.an) : 0 });
+    const add = l.next.limit - l.enclosure.limit, b0 = bestFor(fam, l.enclosure.limit);
+    // a bigger herd is a happier one: the animals already there gain too
+    const more = b && b0?.an === b.an ? l.enclosure.limit * Math.max(0, b.s.xpHr - b0.s.xpHr) : 0;
+    buyRow({ kind: "upgrade", what: `${l.name}: ${l.enclosure.name} → ${l.next.name}`, detail: `+${add} slot${add > 1 ? "s" : ""}${b ? ` (${aPlural(b.an)}, ${b.s.xpHr.toFixed(0)} XP/hr each over a life)` : ""}`, xpHr: b ? add * b.s.xpHr + more : 0, gpHr: b ? add * (b.s.gpHr - b.s.foodGp - b.s.rebuyHr) : 0, cost: l.next.cost, costGp: l.next.cost.gpTotal, ok: l.next.ok, reqs: l.next.reqs, add, animalCost: b ? add * buyPrice(b.an) : 0 });
   }
   const sumCosts = (list) => { const items = {}; let gp = 0, gpTotal = 0; for (const c of list) { gp += c.gp; gpTotal += c.gpTotal; for (const i of c.items) { const x = (items[i.id] = items[i.id] || { ...i, qty: 0, gp: 0 }); x.qty += i.qty; x.gp += i.gp; } }
     const it = Object.values(items); return { items: it, gp, gpTotal, canAfford: it.every((i) => i.have >= i.qty) && gold >= gp }; };
@@ -300,7 +302,7 @@ function ranchPlan({ O, components, BON, levelOf, bank = {}, models = [], extra 
     for (const t of treatsOf(an)) {
       const tid = short(t.Item), on = recs.filter((r) => r.treats[tid]).length;
       const gain = recs.reduce((a, r) => a + r.xpEach * 0.4 * t.Satisfaction, 0); // each point of satisfaction is 0.4 happiness
-      out.treats.push({ animal: aPlural(an), id: tid, name: nm(tid), sat: t.Satisfaction, count: recs.length, active: on, have: have(tid), perDay: t.Quantity * recs.length, gpDay: t.Quantity * recs.length * P(tid), xpHr: gain, daysLeft: have(tid) / (t.Quantity * recs.length), sources: sources(tid) });
+      out.treats.push({ animal: aPlural(an), id: tid, name: nm(tid), sat: t.Satisfaction, count: recs.length, active: on, missXp: recs.reduce((a, r) => a + (r.treats[tid] ? 0 : r.xpEach * 0.4 * t.Satisfaction), 0), have: have(tid), perDay: t.Quantity * recs.length, gpDay: t.Quantity * recs.length * P(tid), xpHr: gain, daysLeft: have(tid) / (t.Quantity * recs.length), sources: sources(tid) });
     }
   }
   out.treats.sort((a, b) => b.xpHr - a.xpHr);
@@ -365,11 +367,11 @@ function ranchPlan({ O, components, BON, levelOf, bank = {}, models = [], extra 
       sub: tot.size ? "Takes " + andList([...tot].map(([n, x]) => x.qty + " " + n + (x.have < x.qty ? ` (have ${K(x.have)})` : ""))) : "" });
   }
   for (const f of out.food) if (f.hours != null && f.hours < 24) tips.push({ kind: f.hours < 6 ? "bad" : "warn", icon: icI(f.id), title: `Get more ${f.name}`, sub: `runs out in ${H(f.hours)} · ${f.perHr.toFixed(0)}/hr · ${f.eaters.join(", ")}${f.sources[0] ? " · " + (/^Grain Mill/.test(f.sources[0].how) ? "Grain Mill" : f.sources[0].how.replace(/^[^:]+: /, "")) : ""}` });
-  // treats worth keeping in the bank, as one tip: only the ones you have or can get now
-  const tr = out.treats.filter((t) => t.active < t.count && t.xpHr >= 1 && (t.have >= t.perDay || t.sources.length)).slice(0, 3);
-  if (tr.length > 1) tips.push({ kind: "info", icon: icI(tr[0].id), title: `${tr.every((t) => t.have >= t.perDay) ? "Give" : "Get"} ${andList(tr.map((t) => t.name))} for your animals`, sub: tr.map((t) => `${t.name} ${t.perDay}/day for ${t.animal}`).join(" · "), gain: "+" + tr.reduce((a, t) => a + t.xpHr, 0).toFixed(0) + " XP/hr", xp: tr.reduce((a, t) => a + t.xpHr, 0) });
+  // treats worth getting, as one tip. Animals take the ones in your bank by themselves, once a day, so those are left out
+  const tr = out.treats.filter((t) => t.missXp >= 1 && t.have < t.perDay && t.sources.length).map((t) => ({ ...t, xpHr: t.missXp })).sort((a, b) => b.xpHr - a.xpHr).slice(0, 3);
+  if (tr.length > 1) tips.push({ kind: "info", icon: icI(tr[0].id), title: `Get ${andList([...new Set(tr.map((t) => t.name))])} for your animals`, sub: tr.map((t) => `${t.name} ${t.perDay}/day for ${t.animal}`).join(" · "), gain: "+" + tr.reduce((a, t) => a + t.xpHr, 0).toFixed(0) + " XP/hr", xp: tr.reduce((a, t) => a + t.xpHr, 0) });
   else for (const t of tr)
-    tips.push({ kind: "info", icon: icI(t.id), title: t.have >= t.perDay ? `Give ${t.name} to your ${t.animal}` : `Get ${t.name} for your ${t.animal}`, sub: `${t.perDay}/day · you have ${K(t.have)}`, gain: "+" + t.xpHr.toFixed(0) + " XP/hr", xp: t.xpHr });
+    tips.push({ kind: "info", icon: icI(t.id), title: `Get ${t.name} for your ${t.animal}`, sub: `${t.perDay}/day · you have ${K(t.have)}`, gain: "+" + t.xpHr.toFixed(0) + " XP/hr", xp: t.xpHr });
   // a bigger pen you have everything for
   const go = out.buy.find((b) => b.kind === "upgrade" && b.ready);
   if (go) {

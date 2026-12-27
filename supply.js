@@ -4,11 +4,12 @@
 const { short } = require("./models");
 const { autoEatShare, eatHeal, killRisk } = require("./danger");
 const GP = "MelvorBase:GoldPieces";
+const { andList } = require("./names");
 const nice = (s) => short(s).replace(/([a-z])([A-Z0-9])/g, "$1 $2");
 
 // build(): { BON, models, extras } at the plan's levels right now (master.js). comps: the plan's components (XP is
 // credited there). pool: what's left of your bank, shared by every combat step.
-function supplyPlanner({ O, comps, levelOf, XP_TABLE, bestGpHr, build, pool, did = () => {} }) {
+function supplyPlanner({ O, comps, levelOf, XP_TABLE, bestGpHr, build, pool, wallet = null, did = () => {} }) {
   // did: told how much of each action the making took ({"Mining|Coal": rocks}), for that skill's guild tasks
   const lv = (sk) => levelOf(comps["MelvorBase:" + sk]?.Experience || 0);
   const itemName = (id) => { const it = O.Item.find((x) => "MelvorBase:" + x.Id === id); return it?.DisplayName?.Singular || it?.DisplayName || nice(id); };
@@ -73,7 +74,7 @@ function supplyPlanner({ O, comps, levelOf, XP_TABLE, bestGpHr, build, pool, did
     let why = null;
     for (const { r, skill } of all) {
       if (r.level > lv(skill)) return { skill, level: r.level };
-      if (!r.unlocked) { why = why || `${itemName(item)} is locked` + (r.otherReqs?.length ? ` (needs ${r.otherReqs.map(nice).join(", ")})` : ""); continue; }
+      if (!r.unlocked) { why = why || `${itemName(item)} is locked` + (r.otherReqs?.length ? ` (needs ${andList(r.otherReqs)})` : ""); continue; }
       for (const i of r.inputs || []) if (!unit(i.Item)) return blocker(i.Item, depth + 1);
     }
     return { why: why || "no way to make " + itemName(item) };
@@ -90,7 +91,9 @@ function supplyPlanner({ O, comps, levelOf, XP_TABLE, bestGpHr, build, pool, did
     const k = item + "|" + plan.skill + "|" + plan.action, last = out.find((x) => x.key === k);
     // from: what one of it takes, so the page can work out what's still missing from your live bank
     const row = last || { key: k, kind: plan.skill === "Shop" ? "buy" : "make", id: short(item), item: itemName(item), qty: 0, hours: 0, xp: 0, skill: plan.skill, action: plan.action, from: plan.from.map((i) => ({ id: short(i.id), per: i.per })) };
-    row.qty += miss; row.hours += miss * plan.own; row.xp += miss * plan.xp; if (plan.gp) row.gp = (row.gp || 0) + miss * plan.gp;
+    row.qty += miss; row.hours += miss * plan.own; row.xp += miss * plan.xp;
+    // bought: the gold the plan has by then takes no time, only what's missing has to be earned
+    if (plan.gp) { const gp = miss * plan.gp, pay = Math.min(gp, wallet?.coins[GP] || 0); row.gp = (row.gp || 0) + gp; if (pay > 0) { wallet.coins[GP] -= pay; row.hours -= pay / bestGpHr; } }
     if (!last) out.push(row);
     credit(plan.skill, miss * plan.xp); if (plan.key) did({ [plan.key]: miss * plan.n });
     return have;
@@ -165,6 +168,8 @@ function makingHours(O, models, extras) {
   };
   const ids = new Set((O.MagicSpell || []).flatMap((s) => (s.RuneCosts || []).map((r) => r.Item)));
   for (const i of O.Item || []) if (i.Capabilities?.["MelvorBase:Equipment"]?.AmmoType) ids.add("MelvorBase:" + i.Id);
+  for (const i of O.Item || []) if (i.Capabilities?.["MelvorBase:Food"]?.BaseHealing) ids.add("MelvorBase:" + i.Id); // and each food
+  for (const i of O.Item || []) if (i.Capabilities?.["MelvorBase:Equipment"]?.ConsumesOn?.some((x) => /CharacterDefended$/.test(x.Type || ""))) ids.add("MelvorBase:" + i.Id); // lit lanterns: one per hit you take
   const out = {};
   for (const id of ids) { const h = unit(id, []); if (isFinite(h)) out[id] = h; }
   return out;
@@ -186,10 +191,10 @@ function combatUse(cp, skip) {
   for (const [style, st] of Object.entries(cp?.styles || {})) {
     const R = st?.route; if (!R || R.error || !R.steps?.length) continue;
     styles.push({ style, skills: st.skills || [], to: 99, hours: R.totalHours, hpXp: R.steps.reduce((a, s) => a + (s.hpXpHr || 0) * (s.hours || 0) + (s.stopXp?.Hitpoints || 0), 0),
-      steps: R.steps.map((s) => ({ uses: s.uses || [], stops: (s.detours || []).map((d) => d.uses || []) })) });
+      gearFrom: R.gearFrom || {}, steps: R.steps.map((s) => ({ at: s.startFrom ?? s.from, uses: s.uses || [], stops: (s.detours || []).map((d) => d.uses || []) })) });
   }
   // Slayer (its tasks, with the gear the plan has by then) and Prayer, which counts on the prayers the other fights keep on
-  const route = (style, steps, after) => { if (steps?.length) styles.push({ style, skills: [style], to: Math.max(...steps.map((s) => s.to)), hours: steps.reduce((a, s) => a + s.hours + (s.buy?.hours || 0) + (s.burnHours || 0), 0), burns: steps.some((s) => s.burn?.length) || undefined, hpXp: 0, after, steps: steps.map((s) => ({ uses: s.uses || [], stops: [] })) }); };
+  const route = (style, steps, after) => { if (steps?.length) styles.push({ style, skills: [style], to: Math.max(...steps.map((s) => s.to)), hours: steps.reduce((a, s) => a + s.hours + (s.buy?.hours || 0) + (s.burnHours || 0), 0), burns: steps.some((s) => s.burn?.length) || undefined, hpXp: 0, after, coins: steps.reduce((a, s) => a + (s.coins || 0), 0) || undefined, steps: steps.map((s) => ({ uses: s.uses || [], stops: [] })) }); };
   const SL = slayerFor(cp?.slayer, skip); // planned with the levels and gear the Melee route ends on, so it comes after it
   route("Slayer", SL?.route, SL?.afterMelee ? styles.filter((s) => s.style === "Melee").map((s) => s.style) : []);
   const PR = prayerFor(cp?.prayer, skip);
@@ -201,6 +206,19 @@ function combatUse(cp, skip) {
   const permits = new Set((cp?.slayer?.route || []).flatMap((r) => r.buy?.permits || []));
   const best = (m, lv) => Object.fromEntries(Object.entries(m || {}).map(([id, by]) => [id, Object.values(by).filter((x) => !skip?.has(x.style) && (x.levels || []).every((n) => n.skill !== "Slayer" || n.level <= lv) && (x.permits || []).every((p) => slayTo > (cp?.levels?.Slayer || 1) && permits.has(p))).sort((a, b) => a.h - b.h)[0]]).filter(([, x]) => x));
   const gear = cp?.gear?.drops ? { now: best(cp.gear.drops.now, cp.levels?.Slayer || 1), later: best({ ...cp.gear.drops.now, ...cp.gear.drops.later }, slayTo) } : null;
-  return { sig, styles, gear };
+  // every enemy and dungeon with something you miss (combatplan huntTable), at the quickest style that isn't left out; the
+  // Slayer tasks' kills count too, and its best master says how fast Slayer Coins come in
+  const whyT = {}, H = cp?.hunt, hunt = !H ? null : { why: { ...H.why }, dropP: H.dropP, dropAll: H.dropAll, kills: { ...H.kills }, rows: H.rows.map((r) => { const b = Object.entries(r.by).filter(([s]) => !skip?.has(s)).sort((a, b) => a[1].h - b[1].h)[0]; const { by, ...x } = r; return b ? { ...x, style: b[0], ...b[1] } : null; }).filter(Boolean).filter((r) => { const t = (r.tasks || []).find((t) => skip?.has("Slayer") || !(SL?.route || []).some((s) => short(s.master) === t.master)); if (t) for (const e of r.foes) whyT[e] = whyT[e] || `needs ${t.n} Slayer tasks from ${t.name}, which the plan doesn't do`; return !t; }) };
+  if (hunt) hunt.why = { ...whyT, ...hunt.why };
+  if (hunt && !skip?.has("Slayer")) for (const s of SL?.route || []) for (const e of s.foes || []) hunt.kills[e] = (hunt.kills[e] || 0) + (s.hours || 0) * (s.foeHr || 0);
+  const coinHr = skip?.has("Slayer") ? 0 : Math.max(0, ...(SL?.route || []).map((s) => (s.hours > 0 && s.coins > 0 ? s.coins / s.hours : 0)));
+  // the best XP an hour each fighting skill gets on the way (for its pet), and the gear the fights ask for: made or found by then
+  const xpHr = {}, best1 = (sk, v) => { if (v > (xpHr[sk] || 0)) xpHr[sk] = v; }, worn = new Set();
+  for (const [style, st] of Object.entries(cp?.styles || {})) if (!skip?.has(style)) for (const s of st.route?.steps || []) { for (const [sk, v] of Object.entries(s.fight?.xpHr || {})) best1(sk, v); for (const x of [s, ...(s.detours || [])]) for (const c of x.changes || []) if (c.id) worn.add(c.id); }
+  if (!skip?.has("Slayer")) for (const s of SL?.route || []) best1("Slayer", s.xpHr);
+  if (!skip?.has("Prayer")) for (const s of PR?.route?.steps || []) best1("Prayer", s.xpHr);
+  for (const w of cp?.gear?.wear || []) for (const t of w.items || w.tasks || []) if (t.id || t.item) worn.add(t.id || t.item);
+  if (hunt) { hunt.worn = [...worn]; hunt.permits = skip?.has("Slayer") ? [] : [...new Set((SL?.route || []).flatMap((s) => s.buy?.permits || []))]; }
+  return { sig, styles, gear, hunt, coinHr, xpHr };
 }
 module.exports = { supplyPlanner, combatUse, slayerFor, prayerFor, makingHours };

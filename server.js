@@ -14,12 +14,15 @@ const M = require("./mechanics");
 const { combatModel } = require("./combat");
 const { guildModel, decodeGuild, liveDone } = require("./guild");
 const { extraModels, bankItems, stockItems, opensOf } = require("./skills2");
-const { autoEatShare, eatHeal, killRisk, rowRisk, safeHpLevel } = require("./danger");
+const { autoEatShare, eatHeal, foodOf, killRisk, rowRisk, safeHpLevel } = require("./danger");
 const { combatUse, slayerFor, prayerFor, makingHours } = require("./supply");
 const { isSet, setsOf } = require("./clothes");
+const { craftOf, nextCraft } = require("./craft");
 const belt = require("./belt");
-const { questModel } = require("./quests");
-const { saveSeen, track: trackSession, gained, watch, goldCheck, dropSpread, expectedRate } = require("./session");
+const { questModel, decodeQuests } = require("./quests");
+const { completion } = require("./completion");
+const { spare } = require("./spare");
+const { saveSeen, track: trackSession, gained, watch, goldCheck, dropSpread, expectedRate, between, clocks, addSnap, runStart, liveRate } = require("./session");
 
 let PORT = Number(process.env.PORT) || 8765; // moves up by one while another program holds it (see the end of this file)
 const { saveRoot, dataDir, steamBuild } = require("./locate");
@@ -64,7 +67,7 @@ for (const k of Object.values(checks)) if (k && k.gpV !== 2) { k.gpMeasured = nu
 // ---- XP curve (confirmed from game code: 0.25 * sum floor(L + 300 * 2^(L/7))) ----
 const XP_TABLE = [0, 0]; // XP_TABLE[L] = XP needed to reach level L
 { let pts = 0; for (let l = 1; l < 120; l++) { pts += Math.floor(l + 300 * Math.pow(2, l / 7)); XP_TABLE[l + 1] = Math.floor(pts / 4); } }
-const levelOf = (xp) => { let l = 1; while (l < 120 && XP_TABLE[l + 1] <= xp) l++; return l; };
+const levelOf = (xp) => { let l = 1; while (l < 99 && XP_TABLE[l + 1] <= xp) l++; return l; };
 
 // every save in the saves folders, newest first: { p, m, id, folder } (it only looks; it never touches them)
 function scanSaves() {
@@ -82,11 +85,20 @@ function scanSaves() {
   return out.sort((a, b) => b.m - a.m);
 }
 let lastScan = [], pinMissing = false;
+// The game writes a save by moving the old one away first, so for a few milliseconds there is none. A look in that moment
+// must not switch to another character: a save counts as gone only after 8 seconds
+const lastSeen = new Map(); // id -> { s: what scanSaves said of it, at }
+function lookForSaves() {
+  const now = Date.now(), all = scanSaves(), have = new Set(all.map((s) => s.id));
+  for (const s of all) lastSeen.set(s.id, { s, at: now });
+  for (const [id, x] of lastSeen) if (!have.has(id)) { if (now - x.at >= 0 && now - x.at < 8000) all.push(x.s); else lastSeen.delete(id); }
+  return all.sort((a, b) => b.m - a.m);
+}
 // the save to plan: the one picked in Settings (while it exists), else the one written last (the character you play)
 function findSave() {
   // no save yet: say so instead of "starting" forever
   const none = () => { if (state.status !== "ok") state = { status: "nosave", message: "No Melvor Idle 2 save yet. Start the game and load your character: the app picks it up within a few seconds.", where: SAVE_ROOT }; return null; };
-  const all = lastScan = scanSaves();
+  const all = lastScan = lookForSaves();
   const pin = settings.char ? all.find((s) => s.id === settings.char) : null;
   pinMissing = !!settings.char && !pin;
   return pin || all[0] || none();
@@ -106,6 +118,26 @@ function agilityPath(c, action) {
   }
   const m = ids.map((s) => s.match(/^MelvorBase:(\w+?)(Simple|Advanced)Path$/)).find((x) => x && x[1].toLowerCase() === course.toLowerCase());
   return m ? m[2] : null;
+}
+// is bait on for the animal you're hunting? Hunting.Action holds a record per animal (ActiveHuntingAnimal.WriteTo): tracks,
+// step and steps (int32 each), the trap (a flag, then its id), a flag, the species the same way, the state (int32), then
+// "use bait". null when it can't be read
+function huntBait(c, action) {
+  const raw = c?.["MelvorBase:Hunting"]?.Action?._raw, want = String(action || "").replace(/[^A-Za-z0-9]/g, "").toLowerCase();
+  if (!raw || !want) return null;
+  const b = Buffer.from(raw, "hex");
+  for (let p = 0; p < b.length; p++) {
+    const l = b[p]; if (l < 12 || p + 5 + l > b.length) continue;
+    const m = /^MelvorBase:(\w+)$/.exec(b.toString("latin1", p + 1, p + 1 + l)); if (!m || m[1].toLowerCase() !== want) continue;
+    const at = p + 5 + l, end = at + b.readInt32LE(p + 1 + l); if (end > b.length || end < at + 29) return null;
+    let q = at + 12;
+    if (b[q++]) q += 1 + b[q]; // the trap
+    q++;
+    if (b[q++]) q += 1 + b[q]; // the species
+    q += 4;
+    return q < end && b[q] < 2 && end - q === 11 ? !!b[q] : null;
+  }
+  return null;
 }
 const infoOf = (r) => { let level = 0; for (const v of Object.values(r.components || {})) if (v && typeof v.Experience === "number") level += levelOf(v.Experience); return { name: r.who?.name || null, slot: r.who?.slot || null, level, skill: r.header?.skill || null, action: r.header?.action || null }; };
 async function readSaveInfo(force) {
@@ -177,7 +209,8 @@ function rowIcon(r) {
 }
 
 // ---- state ----
-let snapshots = [], histChar = null; // {t, c: save id, xp:{skill:xp}}
+let snapshots = [], histChar = null; // {t, c: save id, xp:{skill:xp}, g and w: the game's own clocks (session.js)}
+let otherSnaps = []; const otherSessions = {}; // the other characters' last day, for when you switch back
 let state = { status: "starting" };
 // the last problem, kept outside `state` (which is rebuilt on every refresh) and served with it; a refresh that reads the
 // save clears it again, so it only shows while something is still wrong
@@ -304,7 +337,8 @@ function decoGather(st) {
   for (const g of L) if (g.id && g.item) g.icon = toUrl(ITEM_ICON.get(short(g.id)) || ICON_OF.get(short(g.id)));
 }
 // the Guild page's task materials get the same icons
-function decoGuild(g) { for (const t of g?.tasks || []) decoUse(t.matUse); return g; }
+// (every fight that would do is only for guild.js itself: a megabyte the page never reads)
+function decoGuild(g) { for (const t of g?.tasks || []) { decoUse(t.matUse); delete t.cands; } for (const t of g?.combatGuild?.tasks || []) delete t.cands; return g; }
 function decorateRoutes(r) {
   const iconOf = new Map();
   for (const m of [...(state.models || []), ...(state.extras || [])]) for (const row of m.rows || []) iconOf.set(m.skill + "|" + (row.pathId || row.id), row.icon);
@@ -332,7 +366,8 @@ function kickRoutes(c, BON, bestGpHr) {
         if (mDue) master.computing = true;
         // the Plan page lists each step's materials with their icons, like the skill routes
         if (master.steps) for (const st of master.steps) { decoGather(st); for (const b of st.early || []) { b.icon = setIcon(b.id); decoUse(b.mats); } if (!st.combat) st.icon = skillIcon(st.skill); for (const sg of st.segments || []) { decoUse(sg.use); for (const b of sg.buys || []) { b.icon = setIcon(b.id); decoUse(b.mats); } for (const u of sg.unlocks || []) decoUse(u.use); for (const x of sg.tasks || []) decoUse(x.use); } }
-        state.master = master; markAgility();
+        decoRest(master.rest);
+        state.master = master; markAgility(); state.spare = spareNow();
         try { recraft(); } catch (e) { noteErr("combat gear", e); }
         return;
       }
@@ -359,7 +394,9 @@ function upgradesNow() {
   const c = upArgs.components, fights = combatPlanS.status === "ok" ? combatPlanS : null;
   const hoursTo = hoursToLevel({ routes: routes.status === "ok" ? routes.routes : null, combatPlan: fights, xpOf: (s) => c["MelvorBase:" + s]?.Experience || 0, XP: XP_TABLE });
   try {
-    const upgrades = upgradePlan({ ...upArgs, fights: fights?.nodeGains, gear: fights?.gear, hoursTo });
+    // toolbelt gear the Plan gets early: the Upgrades page gives the same time for it
+    const planned = new Map(); for (const s of (master?.status === "ok" && master.steps) || []) for (const b of s.early || []) if (b.item && !b.wear) planned.set(b.item, { hours: b.hours, how: b.how });
+    const upgrades = upgradePlan({ ...upArgs, fights: fights?.nodeGains, gear: fights?.gear, planned, hoursTo });
     const ic = (id) => toUrl(ITEM_ICON.get(short(id)) || ICON_OF.get(short(id)));
     for (const u of Object.values(upgrades.bySkill).flat()) { u.skillIcon = u.skill === "Bank" ? toUrl("res://Assets/Icons/Bank_64.png") : u.skill === "General" ? toUrl("res://Assets/Icons/Shop.png") : skillIcon(u.skill === "Combat" ? "Attack" : u.skill); if (u.item) u.icon = ic(u.item); for (const m of [...u.mats, ...(u.tiers || []).flatMap((t) => t.mats)]) { m.icon = ic(m.id); for (const s2 of m.steps) s2.icon = ic(s2.item); } }
     for (const n of upgrades.nodes || []) { n.skillIcon = skillIcon(n.skill === "Melee" ? "Attack" : n.skill); n.starIcon = skillIcon("Astrology"); for (const t of n.train) t.icon = skillIcon(t.skill); }
@@ -383,6 +420,30 @@ function markAgility() {
   for (const c of agility?.courses || []) mark(c, c.hpHr || 0);
 }
 // quests: each quest's steps with live progress, and the time to do or gather the rest (quests.js); icons added here
+// the game's own 100% (completion.js), from every save
+function completionNow(c, guild) {
+  try { return completion({ O: game.Objects, components: c, levelOf, guild: guild?.summary, quests: decodeQuests(c["MelvorBase:Quests"]?.Quests?._raw) }); } catch (e) { noteErr("completion", e); return null; }
+}
+// what in the bank nothing needs (spare.js), at the bank as it is now. Again when a whole-game plan lands: the game may be closed
+let spareArgs = null;
+function spareNow(upgrades = state.upgrades) {
+  if (!master?.low || !spareArgs) return null;
+  const [c, complete, farm, bestGpHr] = spareArgs;
+  try {
+    const best = (farm?.categories || []).filter((x) => x.id === "Flowers").flatMap((x) => (x.rows || []).filter((r) => r.bestXp || r.bestGp || r.growing).map((r) => r.id));
+    const x = spare({ O: game.Objects, low: master.low, bank: bankItems(c), stock: stockItems(c), quests: decodeQuests(c["MelvorBase:Quests"]?.Quests?._raw) || {}, missing: complete?.left?.items || [], upgrades: upgrades?.best || [],
+      flowers: (game.Objects.FarmingRecipe || []).filter((r) => best.includes(r.Id)).flatMap((r) => (r.Ingredients?.Items || []).map((i) => short(i.Item))) });
+    for (const i of x.rows) i.icon = toUrl(ITEM_ICON.get(short(i.id)) || ICON_OF.get(short(i.id))) || undefined;
+    return { ...x, hours: bestGpHr > 0 ? x.total / bestGpHr : null };
+  } catch (e) { noteErr("spare items", e); return null; }
+}
+// what the plan does after the guilds (master.js `rest`): pictures for its items, enemies and pets
+function decoRest(R) {
+  if (!R || R.error) return;
+  const ic = (id) => toUrl(ITEM_ICON.get(short(id)) || ICON_OF.get(short(id))) || undefined, L = (x) => { for (const i of x || []) i.icon = ic(i.id); };
+  for (const s of R.steps || []) { L(s.items); L(s.gets); for (const f of s.foes || []) { f.icon = ic(f.enemy || f.items?.[0]?.id || ""); L(f.items); if (f.lamp) f.lamp.icon = ic(f.lamp.id); } }
+  for (const o of R.out || []) L(o.items); for (const o of R.foesOut || []) L(o.foes); L(R.pets);
+}
 function questsNow(cpGuild) {
   if (!questArgs) return null;
   let q;
@@ -456,6 +517,8 @@ const craftSig = (cr) => JSON.stringify(Object.keys(cr || {}).sort().map((st) =>
 let shown = null, settlingSince = 0, idleSince = 0;
 function settling() { if (!settlingSince) settlingSince = Date.now(); }
 function settled() { settlingSince = 0; shown = master?.status === "ok" && combatPlanS?.status === "ok" && !master.failed && !combatPlanS.failed ? { master, combatPlan: combatPlanS } : null; }
+// the table of every enemy's drops is only for master.js: the page never reads it
+const noHunt = (v) => { const cp = v.combatPlan || combatPlanS; return cp?.hunt ? { ...v, combatPlan: { ...cp, hunt: undefined } } : v; };
 function planView() {
   // nothing settled yet (first start): the first whole plan holds until the passes settle
   if (settlingSince && !shown && master?.status === "ok" && combatPlanS?.status === "ok" && !master.cached && master.useSig === combatPlanS.useSig) shown = { master, combatPlan: combatPlanS };
@@ -465,17 +528,11 @@ function planView() {
   if (!settlingSince || !shown || Date.now() - settlingSince > 5 * 60e3) return {};
   return { master: { ...shown.master, settling: true, settlingAt: settlingSince }, combatPlan: { ...shown.combatPlan, settling: true, settlingAt: settlingSince } };
 }
-function craftOf(marks, levels) { // { style: { skill: the highest mark reached } }: only what changes the gear
-  const out = {};
-  for (const [style, lv] of Object.entries(levels || {})) for (const [sk, list] of Object.entries(marks || {})) { const m = list.filter((l) => l <= (lv[sk] || 1)).pop(); if (m) (out[style] = out[style] || {})[sk] = m; }
-  return out;
-}
 function recraft() {
   if (cpBusy || mDue || rtBusy || master?.computing || !cpArgs || combatPlanS.status !== "ok" || master.status !== "ok" || master.useSig !== combatPlanS.useSig || combatPlanS.key !== cpArgs.key) return;
-  const at = {}; for (const st of master.steps || []) if (st.combat && st.levels && ["Melee", "Ranged", "Magic"].includes(st.skill)) at[st.skill] = st.levels;
-  const want = craftOf(combatPlanS.craftMarks, at), today = craftOf(combatPlanS.craftMarks, { now: cpArgs.lv }).now || {}, had = combatPlanS.craft || {};
-  const next = {}; let change = false;
-  for (const [style, w] of Object.entries(want)) { next[style] = {}; for (const [sk, l] of Object.entries(w)) { const t = today[sk] || 0, h = Math.max(t, had[style]?.[sk] || 0), v = Math.max(t, cpTries ? Math.min(h, l) : l); if (v > t) next[style][sk] = v; if (v !== h) change = true; } }
+  const at = {}; for (const st of master.steps || []) if (st.combat && st.levels && ["Melee", "Ranged", "Magic"].includes(st.skill)) at[st.skill] = { levels: st.levels, lvAt: st.lvAt };
+  const today = craftOf(combatPlanS.craftMarks, { now: cpArgs.lv }).now || {}, had = combatPlanS.craft || {};
+  const { next, change } = nextCraft(combatPlanS.craftMarks, had, at, today, !cpTries);
   if (!cpSeen.has(craftSig(had))) cpSeen.set(craftSig(had), { craft: had, h: (master.steps || []).reduce((t, x) => t + (x.hours || 0), 0) });
   if (cpFinal) { settled(); return; }
   if (change && cpSeen.has(craftSig(next))) {
@@ -508,7 +565,7 @@ function kickCombatPlan(c, BON, rows, again) {
       state.combatPlan = combatPlanS;
       // the GP list uses the plan's per-enemy rates: refresh it as soon as a new plan lands
       if (gpArgs && state.gpBoard) { try { state.gpBoard = gpTop(gpBoard(...gpArgs)); } catch (e) { noteErr("gp list", e); } }
-      if (guildArgs && state.guild && m.ok) { try { state.guild = decoGuild(guildModel(...guildArgs.slice(0, 7), { ...guildArgs[7], cpGuild: combatPlanS.guild })); } catch (e) { noteErr("guild", e); } }
+      if (guildArgs && state.guild && m.ok) { try { state.guild = decoGuild(guildModel(...guildArgs.slice(0, 7), { ...guildArgs[7], cpGuild: combatPlanS.guild, gearDrops: combatPlanS.gear?.drops })); } catch (e) { noteErr("guild", e); } }
       if (questArgs && m.ok) state.quests = questsNow(combatPlanS.guild);
       if (m.ok && state.upgrades) state.upgrades = upgradesNow();
       cpBusy = false;
@@ -672,12 +729,9 @@ function updateCheck(act, row, now, comps) {
   // each save remembers what the maths said at that moment (not the rough past-fights rate used until the combat plan is in)
   if (!row.rough) snapshots[snapshots.length - 1].p = Math.round(row.xpPerHr * 10) / 10;
   // the unbroken run of saves on this action, newest backwards
-  let i = snapshots.length - 1;
-  const b = snapshots[snapshots.length - 1];
-  while (i > 0 && snapshots[i - 1].act === tag && snapshots[i - 1].setup === b.setup && snapshots[i].t - snapshots[i - 1].t < 120e3) i--;
-  const a = snapshots[i];
+  const i = runStart(snapshots, tag), b = snapshots[snapshots.length - 1], a = snapshots[i];
   if (!a || a === b || a.act !== tag) return null;
-  const dt = b.t - a.t, dxp = (row.xpSkills || [act.skill]).reduce((t, k) => t + (b.xp[k] || 0) - (a.xp[k] || 0), 0);
+  const dt = between(a, b), dxp = (row.xpSkills || [act.skill]).reduce((t, k) => t + (b.xp[k] || 0) - (a.xp[k] || 0), 0);
   // GP: what the game says you got, against what the maths expected meanwhile (food, sales and shopping don't matter)
   const g = goldCheck(goldWatch, { ses: session, comps, price: (id) => price(game.Objects, id) }), gOk = g && g.ms >= CHECK_MIN_MS;
   const run = { gpV: 2, skill: act.skill, xpSkills: row.xpSkills || null, action: act.action, row: row.name, predicted: expectedRate(snapshots.slice(i), row.xpPerHr), predictedNow: row.xpPerHr, measured: dt > 0 ? (dxp / dt) * 3600e3 : null, gpPredicted: gOk ? g.expected : null, gpMeasured: gOk ? g.made : null, gpSwing: gOk ? g.swing : null, gpMinutes: goldWatch ? (g?.ms || 0) / 60e3 : null, gpLuck: gOk ? g.luck.slice(0, 3).map((id) => ITEM_NAME.get(id) || short(id)) : [], uses: !!row.uses, msPer: row.msPer ?? null, minutes: dt / 60e3, at: now, since: a.t, combat: !!row.combat };
@@ -699,25 +753,21 @@ try {
   if (n < size) lines.shift(); // the first line was cut in half
   for (const line of lines) {
     if (!line.trim()) continue;
-    try { const s = JSON.parse(line); if (s && s.t >= cutoff) snapshots.push(s); } catch {}
+    try { const s = JSON.parse(line); if (s && s.t >= cutoff && s.t <= Date.now()) addSnap(snapshots, s); } catch {}
   }
   if (size > 30 << 20) try { const tmp = HISTORY + ".tmp"; fs.writeFileSync(tmp, lines.filter((l) => l.trim().startsWith("{")).join("\n") + "\n"); fs.renameSync(tmp, HISTORY); } catch {}
 } catch {}
 let lastHistoryWrite = snapshots.length ? snapshots[snapshots.length - 1].t : 0;
 
-function rateFor(skill, now) {
-  const recent = snapshots.filter((s) => now - s.t <= LIVE_WINDOW_MS && s.xp[skill] != null);
-  if (recent.length < 2) return null;
-  const a = recent[0], b = recent[recent.length - 1];
-  const dt = b.t - a.t;
-  if (dt < 60e3) return null;
-  return { perHr: ((b.xp[skill] - a.xp[skill]) / dt) * 3600e3, windowMin: dt / 60e3 };
-}
+const rateFor = (skill, now) => liveRate(snapshots, skill, now, LIVE_WINDOW_MS);
 
 // a planner thread that never answers (stuck in a loop) would freeze its plan for good: after 5 minutes it is
 // stopped, its last good plan is kept with a note, and the next change to your save starts a fresh thread
-const busySince = {};
+const busySince = {}; let lastLook = Date.now();
 function watchdog() {
+  // the PC slept (or its clock was changed): that time isn't the planners' work
+  const slept = Date.now() - lastLook; lastLook = Date.now();
+  if (slept > 60e3 || slept < 0) { for (const k of Object.keys(busySince)) busySince[k] += slept; if (settlingSince) settlingSince += slept; if (mHeld) mHeld += slept; }
   const LIMIT = 5 * 60e3, now = Date.now(), slow = (k, busy) => busy && now - (busySince[k] || now) > LIMIT;
   const why = "the app took over 5 minutes and was stopped";
   if (slow("ag", agBusy)) { try { agWorker?.terminate(); } catch {} agWorker = null; agility = keepOk(agility, why, agBusy); state.agility = agility; agBusy = false; agPending = null; }
@@ -745,14 +795,19 @@ async function refresh() {
   for (const [k, v] of Object.entries(c)) if (v && typeof v.Experience === "number") xp[short(k)] = v.Experience;
   const actTag = parsed.header?.skill ? parsed.header.skill + "|" + parsed.header.action : null;
   let cst = null; try { cst = combatState(game.Objects, c); } catch {}
-  const activity = parsed.header?.skill === "Agility" ? { ...parsed.header, path: agilityPath(c, parsed.header.action) } : parsed.header;
+  const activity = parsed.header?.skill === "Agility" ? { ...parsed.header, path: agilityPath(c, parsed.header.action) } : parsed.header?.skill === "Hunting" ? { ...parsed.header, bait: huntBait(c, parsed.header.action) } : parsed.header;
   // a fight's rate depends on stance, weapon and prayers too: the rate check starts over when one of them changes
   const setup = parsed.header?.skill === "Combat" ? [cst?.stance?.stance, cst?.equipment?.Weapon?.item, ...[...(cst?.prayers?.active || []), ...(cst?.prayers?.idle || [])].sort()].join("|") : activity?.path || undefined; // (an Agility course: its two paths have their own rates)
 
   // each character keeps its own history: snapshots carry the save's id (save_<guid>.sav); older lines have none and
   // count for whoever is played first, until another character's save shows up
-  if (charId !== histChar) { snapshots = snapshots.filter((s) => histChar == null ? !s.c || s.c === charId : s.c === charId); histChar = charId; }
-  snapshots.push({ t: now, c: charId, xp, act: actTag, setup });
+  if (charId !== histChar) {
+    const all = [...otherSnaps, ...snapshots], own = (s) => (histChar == null && !s.c) || s.c === charId;
+    if (session && session.char !== charId) { otherSessions[session.char] = session; session = otherSessions[charId] || session; }
+    snapshots = all.filter(own); otherSnaps = all.filter((s) => !own(s) && now - s.t <= 24 * 3600e3); histChar = charId;
+  }
+  addSnap(snapshots, { t: now, c: charId, xp, act: actTag, setup, ...clocks(c, parsed.header?.skill) });
+  if (lastHistoryWrite > now) lastHistoryWrite = 0; // the PC clock was put back
   snapshots = snapshots.filter((s) => now - s.t <= 24 * 3600e3);
 
   let gains = null;
@@ -805,6 +860,8 @@ async function refresh() {
     // Thieving targets whose hits can kill you through auto-eat (danger.js)
     const maxHp = 10 * levelOf(c["MelvorBase:Hitpoints"]?.Experience || 0), share = autoEatShare(game.Objects, BON);
     health = { max: maxHp, share, eatAt: Math.round(share * maxHp), healThieving: eatHeal(game.Objects, BON, c, "Thieving"), healAgility: eatHeal(game.Objects, BON, c, "Agility") };
+    // the food each of them eats: with none left (or none picked) nothing heals you
+    { const bank = bankItems(c); health.food = Object.fromEntries(["Thieving", "Agility"].map((sk) => { const id = foodOf(c, sk); return [sk, { name: id ? ITEM_NAME.get(id) || short(id) : null, have: id ? Math.floor(bank[id] || 0) : 0 }]; })); }
     const risk = rowRisk(game.Objects, BON, c, maxHp);
     for (const m of extras) for (const r of m.rows || []) if (r.maxHit) r.risk = risk(r);
     markAgility();
@@ -841,7 +898,7 @@ async function refresh() {
   // combat tasks use the combat planner's fight rates (your gear now, every style and stance, dungeons) once it has run
   guildArgs = [game.Objects, c, [...models, ...extras], combat?.rows ? combat : null, skills, levelOf, XP_TABLE, { bank: bankItems(c), stock: stockItems(c), playtimeMs: cs["MelvorBase:TotalPlaytime"], BON, careful: SET.planOpts(settings).careful !== false, slayerEnemies: (cst?.slayer?.tasks || []).map((t) => t.enemy), prayerPoints: cst?.prayerPoints }];
   mark("combat+gp");
-  try { guild = decoGuild(guildModel(...guildArgs.slice(0, 7), { ...guildArgs[7], cpGuild: combatPlanS.status === "ok" ? combatPlanS.guild : null })); } catch (e) { guild = { error: String(e) }; }
+  try { guild = decoGuild(guildModel(...guildArgs.slice(0, 7), { ...guildArgs[7], cpGuild: combatPlanS.status === "ok" ? combatPlanS.guild : null, gearDrops: combatPlanS.status === "ok" ? combatPlanS.gear?.drops : null })); } catch (e) { guild = { error: String(e) }; }
   if (guild?.summary) {
     const ranksNow = new Set(guild.summary.flatMap((g) => g.rankIds || []));
     const changed = !lastGuildRanks || ranksNow.size !== lastGuildRanks.size || [...ranksNow].some((r) => !lastGuildRanks.has(r));
@@ -854,6 +911,7 @@ async function refresh() {
   mark("guild");
   const quests = questsNow(combatPlanS.status === "ok" ? combatPlanS.guild : null);
   mark("quests");
+  const complete = completionNow(c, guild);
   for (const m of [...models, ...extras]) for (const r of m.rows || []) r.icon = rowIcon(r);
   for (const r of [...(combat?.rows || []), ...(combat?.estimates || [])]) r.icon = toUrl(ICON_OF.get(r.id));
   for (const k of skills) k.icon = skillIcon(k.name);
@@ -904,14 +962,15 @@ async function refresh() {
   // recent XP history (5-min buckets, last 24 h) for the overview chart
   const BUCKET = 5 * 60e3, buckets = new Map();
   for (const sn of snapshots) { const b = Math.floor(sn.t / BUCKET) * BUCKET; buckets.set(b, sn); }
-  const hist = [...buckets.entries()].sort((a, b) => a[0] - b[0]).map(([t, sn]) => ({ t, xp: sn.xp }));
+  const hist = [...buckets.entries()].sort((a, b) => a[0] - b[0]).map(([t, sn]) => ({ t, xp: sn.xp, w: sn.w }));
+  spareArgs = [c, complete, farm, goldHr];
   state = {
     history: hist,
     status: "ok", char: charId, updatedAt: now, saveWrittenAt: save.m, saveSeenAt: seen.at, perf: (mark("ranch+rest"), { ...perf, total: Date.now() - pt0 }),
     activity, gains, rareEvents: ev.list,
     playtimeMs: cs["MelvorBase:TotalPlaytime"], trainingMs: cs["MelvorBase:TotalTrainingTime"], idleMs: cs["MelvorBase:TotalNothingTime"],
     skills, xpTable: XP_TABLE,
-    models, extras, combat, guild, quests, gpBoard: gp, agility, upgrades, farm, ranch, routes, master, combatPlan: combatPlanS, combatLive,
+    models, extras, combat, guild, quests, completion: complete, spare: spareNow(upgrades), gpBoard: gp, agility, upgrades, farm, ranch, routes, master, combatPlan: combatPlanS, combatLive,
     check, checks: Object.values(checks).sort((a, b) => b.at - a.at), gameDataAt: gameLoadedAt,
     health, // max HP and where auto-eat starts, for the "can kill you" warnings
     opens: Object.fromEntries([...opensOf(game.Objects)].map(([id, L]) => [id, L.map((x) => ({ ...x, name: game.Objects.Item.find((i) => "MelvorBase:" + i.Id === x.id)?.DisplayName?.Plural || short(x.id) }))])), // what you get by opening something (100 Seaweed in a Seaweed Clump)
@@ -957,7 +1016,7 @@ function setSettings(patch) {
 }
 // buttons on the Settings page
 const ACTIONS = {
-  rescan: () => { lastScan = scanSaves(); readSaveInfo(true).catch(() => {}); lastMtime = null; return { saves: lastScan.length }; },
+  rescan: () => { lastSeen.clear(); lastScan = lookForSaves(); readSaveInfo(true).catch(() => {}); lastMtime = null; return { saves: lastScan.length }; },
   clearPlans: () => { try { fs.rmSync(PLANS, { force: true }); } catch {} resetPlans(); Object.assign(state, { routes, master, combatPlan: combatPlanS, agility }); lastMtime = null; return {}; },
   // extract the game's data again (as after a game update); done after the answer is sent, it takes a while
   rereadGame: () => { setTimeout(() => { try { fs.rmSync(path.join(dataDir(), "cache", "MelvorBase.stamp"), { force: true }); gameStamp = null; badStamp = null; lastStampCheck = 0; checkGameUpdate(); } catch (e) { noteErr("game data", e); } }, 50); return {}; },
@@ -1008,7 +1067,7 @@ const web = http.createServer((req, res) => {
   }
   if (req.url.startsWith("/api/state")) {
     res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" });
-    return res.end(JSON.stringify({ ...state, ...planView(), lastError: lastErr?.msg || null, problem: lastErr, app: { ...APP, update: appUpdate }, game: gameInfo && { ...gameInfo, save: saveFormat, dataWarning }, settings, saves: savesList() }));
+    return res.end(JSON.stringify({ ...state, ...noHunt(planView()), lastError: lastErr?.msg || null, problem: lastErr, app: { ...APP, update: appUpdate }, game: gameInfo && { ...gameInfo, save: saveFormat, dataWarning }, settings, saves: savesList() }));
   }
   if (req.url === "/api/report") {
     const det = REPORT.details({ state, app: APP, game: gameInfo && { ...gameInfo, save: saveFormat, dataWarning }, problem: lastErr, stack: lastErr ? lastStack : null, settings, saves: savesList().list || [] });

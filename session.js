@@ -42,7 +42,7 @@ function read(comps, skill) {
 // prev: what this returned last time (kept on disk, so a restart doesn't lose the start). act: the save's current action.
 function track(prev, { char, act, comps, now }) {
   // sessions saved before v 2 measured gold another way: they start over
-  const mine = prev && prev.char === char && !(prev.flow != null && prev.v !== 2) ? prev : null;
+  const mine = prev && prev.char === char && !(prev.flow != null && prev.v !== 2) ? (prev.since > now ? { ...prev, since: now } : prev) : null; // (since > now: the PC clock was put back)
   if (!act?.skill) return mine ? { ...mine, at: now } : null; // stopped: the same activity picks up where it was
   const tag = act.skill + "|" + act.action, r = read(comps, act.skill);
   if (mine && mine.tag === tag) {
@@ -123,16 +123,43 @@ function goldCheck(w, { ses, comps, price }) {
 // a prayer running out changes it on the way). A save from before rates were kept counts as the next one that has one.
 function expectedRate(run, now) {
   let sum = 0, ms = 0, p = now;
-  for (let i = run.length - 1; i > 0; i--) { p = run[i - 1].p ?? p; const dt = run[i].t - run[i - 1].t; sum += p * dt; ms += dt; }
+  for (let i = run.length - 1; i > 0; i--) { p = run[i - 1].p ?? p; const dt = between(run[i - 1], run[i]); sum += p * dt; ms += dt; }
   return ms > 0 ? sum / ms : now;
+}
+// ---- snapshots: one line per save { t: this PC's clock, g: the game's own time on the skill you train, w: its whole clock, xp, act } ----
+// The first save after a break holds all the hours you were away, so XP is divided by the game's time, never by this PC's
+const between = (a, b) => (a.g != null && b.g != null ? b.g - a.g : b.t - a.t);
+function clocks(comps, skill) {
+  const all = stats(comps[PFX + "CharacterStatistics"]) || {}, on = all[PFX + "TotalTrainingTime"], off = all[PFX + "TotalNothingTime"];
+  return { g: (skill && (stats(comps[PFX + skill]) || {})[`${PFX}${skill}TotalTimeSpent`]) ?? undefined, w: on != null ? on + (off || 0) : undefined };
+}
+// adds one; a PC clock that was put back leaves lines from "later" behind: those go
+function addSnap(list, s) { while (list.length && list[list.length - 1].t > s.t) list.pop(); list.push(s); return list; }
+// where the unbroken run on this action starts, newest backwards
+function runStart(list, tag) {
+  let i = list.length - 1; const b = list[i];
+  while (i > 0) {
+    const x = list[i], a = list[i - 1];
+    if (a.act !== tag || a.setup !== b.setup || x.t - a.t >= GAP_MS || (a.g == null) !== (x.g == null) || between(a, x) < 0) break;
+    i--;
+  }
+  return i;
+}
+// a skill's XP per hour over the last while (span: at most, by this PC's clock), from after the last break
+function liveRate(list, skill, now, span) {
+  const L = list.filter((s) => now - s.t <= span && s.xp[skill] != null), away = (a, b) => (a.w != null && b.w != null ? b.w - a.w - (b.t - a.t) > 60e3 : a.w !== b.w);
+  let i = L.length - 1; while (i > 0 && !away(L[i - 1], L[i])) i--;
+  const a = L[i], b = L[L.length - 1]; if (!a || a === b) return null;
+  const dt = a.w != null ? b.w - a.w : b.t - a.t; if (dt < 60e3) return null;
+  return { perHr: ((b.xp[skill] - a.xp[skill]) / dt) * 3600e3, windowMin: dt / 60e3 };
 }
 
 // when the app first saw this copy of the save, by this PC's clock. The game stamps a save with its own time, so a PC clock
 // that drifted made a save written 1 s ago look 30 s old. A save seen first at start-up (or another character's) keeps its
 // stamp: the game may have been closed for hours.
 function saveSeen(prev, save, now) {
-  if (prev && prev.p === save.p && prev.m === save.m) return prev;
+  if (prev && prev.p === save.p && prev.m === save.m) return prev.at > now ? { ...prev, at: now } : prev; // (a PC clock put back)
   return { p: save.p, m: save.m, at: prev && prev.p === save.p ? now : Math.min(now, save.m) };
 }
 
-module.exports = { saveSeen, expectedRate, track, gained, goldFlow, watch, goldCheck, dropSpread };
+module.exports = { saveSeen, expectedRate, between, clocks, addSnap, runStart, liveRate, track, gained, goldFlow, watch, goldCheck, dropSpread };

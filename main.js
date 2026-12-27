@@ -54,7 +54,8 @@ const loadBounds = () => { try { return JSON.parse(fs.readFileSync(BOUNDS, "utf8
 // title bar must be on one to grab. Otherwise the window opens centred, in its saved size
 const onScreen = (b) => [b.x, b.y].every(Number.isFinite) && screen.getAllDisplays().some(({ workArea: a }) =>
   Math.min(b.x + (b.width || 1320), a.x + a.width) - Math.max(b.x, a.x) >= 100 && b.y >= a.y - 20 && b.y <= a.y + a.height - 50);
-const saveBounds = () => { try { if (win && !win.isMinimized()) fs.writeFileSync(BOUNDS, JSON.stringify({ ...win.getNormalBounds(), max: win.isMaximized() })); } catch {} };
+// (a window hidden in the tray saved its place when it was hidden)
+const saveBounds = () => { try { if (win && win.isVisible() && !win.isMinimized()) fs.writeFileSync(BOUNDS, JSON.stringify({ ...win.getNormalBounds(), max: win.isMaximized() })); } catch {} };
 
 // our own art (icon.svg, rendered by tools/make-icon.js), never the game's. Windows caches icons by path: a new icon needs a new file name
 const APP_ICON = keptFile("melvor-compass.ico");
@@ -122,10 +123,11 @@ async function start() {
     // the taskbar button takes its icon from the window's app details, not from setIcon
     if (process.platform === "win32") win.setAppDetails({ appId: WINDOW_ID, appIconPath: APP_ICON, appIconIndex: 0, relaunchCommand: startCommand(), relaunchDisplayName: NAME });
   }
-  if (b.max) win.maximize();
   Menu.setApplicationMenu(null);
   // started by Windows at sign-in with "Keep running when closed" on: stay in the tray until you open it
   const hidden = process.argv.includes("--hidden") && srv.settings().app.keepRunning;
+  // maximize() also shows the window, so in the tray it waits until you open it
+  if (b.max) { if (hidden) win.once("show", () => win.maximize()); else win.maximize(); }
   win.once("ready-to-show", () => { if (!hidden) win.show(); });
   // settings that need Electron: folders, Windows start-up, the tray
   srv.hooks.openPath = (p) => shell.openPath(p);

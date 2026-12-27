@@ -8,13 +8,13 @@ const MELEE = ["Attack", "Strength", "Defence"], FIGHT = new Set([...MELEE, "Ran
 
 // value(skill, bonuses): upgrades.js, the skill's best XP and GP/hr before and after. fights: combatplan.js nodeGains, what a
 // node does to your fights on the way to 99, from now and from the levels nodes ask for. hoursTo(skill, level): your own time to that level, null when it can't be timed.
-const nice = (id) => short(id).replace(/([a-z])([A-Z])/g, "$1 $2");
+const { anyName, nameOf } = require("./names"), nice = (id) => (id ? anyName(id) : "");
 // one node's effects, in effLabel's shape; `of` words the ones whose stat name alone doesn't say what they help
 function nodeEffects(BON, n) {
   const seen = new Set(), out = [];
   for (const b of BON.bonusesOf(n.Bonuses)) {
     const C = b.ctx || {}, sk = short(C.Component?.Entity), at = nice(C.Category || C.Recipe || C.Item || "");
-    const of = b.name === "PercentXPGained" ? sk + " XP" : C.CombatLevel ? nice(C.CombatLevel) + " level in fights" : C.CombatStat ? nice(C.CombatStat).toLowerCase() : b.name === "FoodPreservationChance" && sk !== "Ranching" ? "keep food in fights" : undefined;
+    const of = b.name === "PercentXPGained" ? sk + " XP" : C.CombatLevel ? nameOf("CombatLevel", C.CombatLevel) + " level in fights" : C.CombatStat ? nice(C.CombatStat).toLowerCase() : b.name === "FoodPreservationChance" && sk !== "Ranching" ? "keep food in fights" : undefined;
     const e = { stat: b.name, value: b.value, of, where: of ? "" : at || (FIGHT.has(sk) ? "" : sk) }, k = JSON.stringify(e);
     if (!seen.has(k)) { seen.add(k); out.push(e); }
   }
@@ -137,12 +137,37 @@ function hoursToLevel({ routes, combatPlan, xpOf, XP }) {
       return last > 0 ? h + (goal - x) / last : null;
     }
     for (const s of Object.values(styles)) if (s.perSkill?.[skill]) return at(s.perSkill[skill].fight?.xpHr?.[skill]);
-    let before = 0;
-    for (const s of routes?.[skill]?.segments || []) {
-      if (s.to >= level) { const a = Math.max(xp, XP[s.from] || 0), b = XP[s.to]; return before + (s.clock - before) * (b > a ? Math.min(1, Math.max(0, (goal - a) / (b - a))) : 1); }
-      before = s.clock;
+    // a stretch's purchases come first, in full (the same sum as the page's lvHours)
+    const segs = routes?.[skill]?.segments || [], skip = skipBuys(segs, xp, level, XP);
+    let before = 0, off = 0;
+    for (const s of segs) {
+      let buy = 0; for (const b of s.buys || []) if (skip.has(b)) off += b.hours || 0; else buy += b.hours || 0;
+      const clock = s.clock - off;
+      if (s.to >= level) { const a = Math.max(xp, XP[s.from] || 0), b = XP[s.to], q = Math.min(buy, clock - before); return before + q + (clock - before - q) * (b > a ? Math.min(1, Math.max(0, (goal - a) / (b - a))) : 1); }
+      before = clock;
     }
     return null;
   };
+}
+// what a route buys for later: on the way to one level, whatever costs more hours than it saves by then is left out
+// (lvSkip in dashboard.html is the same rule)
+function skipBuys(segs, xp, level, XP) {
+  const out = new Set(), cost = (s) => (s.buys || []).reduce((a, b) => a + (b.hours || 0), 0);
+  let end = 0;
+  for (const s of segs) {
+    if (s.from >= level) break;
+    const b = XP[s.to] || 0, a = Math.max(xp, XP[s.from] || 0), q = cost(s);
+    end = level >= s.to ? s.clock : end + q + ((s.clock - end - q) * Math.max(0, XP[level] - a)) / Math.max(1, b - a);
+  }
+  let c = 0;
+  for (const s of segs) {
+    const by = new Map((s.buys || []).map((b) => [b.name, b])), left = end - c - cost(s), sum = new Map();
+    // an earlier tier is bought for the one it opens
+    const top = (b, n = 0) => (b.unlocks && n < 9 && by.get(b.unlocks) ? top(by.get(b.unlocks), n + 1) : b);
+    for (const b of s.buys || []) sum.set(top(b), (sum.get(top(b)) || 0) + (b.hours || 0));
+    for (const b of s.buys || []) { const t = top(b); if (sum.get(t) > 0.02 && sum.get(t) > (t.gain || 0) * Math.max(0, left)) out.add(b); }
+    c = s.clock ?? c;
+  }
+  return out;
 }
 module.exports = { nodePlans, starMap, hoursToLevel };

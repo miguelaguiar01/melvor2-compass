@@ -9,16 +9,20 @@ const reEsc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 function scrubber({ names = [], appDir = path.join(__dirname), home = os.homedir() } = {}) {
   // longest first, so the app folder (inside your user folder) is caught before the user folder itself
   const dirs = [[appDir, "<app>"], [home, "~"]].filter(([d]) => d && d.length > 3).sort((a, b) => b[0].length - a[0].length)
-    .flatMap(([d, to]) => [d, d.replace(/\\/g, "/"), d.replace(/\\/g, "\\\\")].map((x) => [new RegExp(reEsc(x), "gi"), to])); // as written, with /, and JSON-escaped
+    .flatMap(([d, to]) => [d, d.replace(/\\/g, "/"), d.replace(/\\/g, "\\\\")].map((x) => [new RegExp(reEsc(x) + "(?=[\\\\/\"'`):;,\\]\\n]|$)", "gi"), to])); // as written, with /, and JSON-escaped
   const who = [...new Set(names.filter((n) => typeof n === "string" && n.trim().length >= 3).map((n) => n.trim()))]
     .sort((a, b) => b.length - a.length).map((n) => new RegExp(`(?<![\\p{L}\\p{N}])${reEsc(n)}(?![\\p{L}\\p{N}])`, "giu"));
   return (text) => {
     let t = String(text ?? "");
     for (const [re, to] of dirs) t = t.replace(re, to);
+    // your own folders and network drives, the same way as below: only the file name. AppData stays, it says which app
+    t = t.replace(/~(?!(?:\\\\|[\\/])AppData(?:\\\\|[\\/]))(?:(?:\\\\|[\\/])[^\\/:*?"<>|\n]+){2,}/gi, (m) => "~\\<path>\\" + m.split(/\\\\|[\\/]/).pop())
+      .replace(/(?<![\w:>~\\])(?:\\\\\\\\|\\\\)[^\\/:*?"<>|\n]+(?:(?:\\\\|[\\/])[^\\/:*?"<>|\n]+)+/g, (m) => "<path>\\" + m.split(/\\\\|[\\/]/).pop());
     // whatever folder a path is in: only the file name is kept, so "D:\OneDrive - Company\Jane\x.sav" says nothing
     // about you; then any other user folder (names with spaces too, and JSON-escaped paths) loses its name
     t = t.replace(/(?:\b[A-Z]:|\\Device\\\w+)(?:(?:\\\\|[\\/])[^\\/:*?"<>|\n]+)+/gi, (m) => (/^[A-Z]:(?:\\\\|[\\/])Users(?:\\\\|[\\/])/i.test(m) ? m : "<path>\\" + m.split(/\\\\|[\\/]/).pop()))
       .replace(/\b([A-Z]:(?:\\\\|[\\/])Users(?:\\\\|[\\/]))[^\\/"'`\n]+?(?=\\|\/|["'`]|$)/gim, "$1<user>")
+      .replace(/<user>(?!(?:\\\\|[\\/])AppData(?:\\\\|[\\/]))(?:(?:\\\\|[\\/])[^\\/:*?"<>|\n]+){2,}/gi, (m) => "<user>\\<path>\\" + m.split(/\\\\|[\\/]/).pop())
       .replace(/\b7656119\d{10}\b/g, "<steam id>")
       .replace(/([\\/]steam[\\/])\d{5,}(?=[\\/])/gi, "$1<steam id>")
       .replace(/save_[0-9a-f-]{8,64}/gi, "save_<id>")

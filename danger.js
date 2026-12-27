@@ -22,10 +22,13 @@ function autoEatEff(O, BON) {
 }
 // what one auto-eat bite heals with the food a skill has selected (its Food component: an optional item id first), after
 // auto-eat efficiency (CombatFoodStats: max(1, (int)(healing x max(0.01, 1 + efficiency)))). null: no food selected
-function eatHeal(O, BON, components, skill) {
+// (the plans count on it being there: the page says so when the bank has none left, server.js `health.food`)
+function foodOf(components, skill) {
   const raw = components?.["MelvorBase:" + skill]?.Food?._raw; if (!raw) return null;
-  const b = Buffer.from(raw, "hex"); if (b[0] !== 1) return null;
-  const id = b.toString("latin1", 2, 2 + b[1]);
+  const b = Buffer.from(raw, "hex"); return b[0] === 1 ? b.toString("latin1", 2, 2 + b[1]) : null;
+}
+function eatHeal(O, BON, components, skill) {
+  const id = foodOf(components, skill); if (!id) return null;
   const base = (O.Item || []).find((x) => "MelvorBase:" + x.Id === id)?.Capabilities?.["MelvorBase:Food"]?.BaseHealing;
   if (!(base > 0)) return null;
   return Math.max(1, Math.trunc(Math.max(1, Math.trunc(base)) * Math.max(0.01, 1 + autoEatEff(O, BON))));
@@ -77,4 +80,10 @@ function rowRisk(O, BON, components, maxHp) {
   const share = autoEatShare(O, BON), heals = { Thieving: eatHeal(O, BON, components, "Thieving"), Agility: eatHeal(O, BON, components, "Agility") };
   return (r) => (r.maxHit ? killRisk({ maxHit: r.maxHit, hitsHr: r.hitsHr, maxHp, share, heal: heals[r.eats || "Thieving"] }) : null);
 }
-module.exports = { rowRisk, autoEatShare, autoEatEff, eatHeal, deathsPerHit, safeHpLevel, killRisk };
+// when everything that would do can kill you: the one with the fewest deaths for the same work (rate x hours between deaths),
+// as long as it isn't over twice as slow as the quickest. list = [{ v: how fast it goes, r: the row }]
+function leastDeadly(list) {
+  const top = Math.max(0, ...list.map((x) => x.v)), per = (x) => x.v * (x.r.risk?.everyH ?? 1e9);
+  return list.filter((x) => x.v >= top / 2).reduce((a, x) => (!a || per(x) > per(a) * 1.0001 || (per(x) >= per(a) * 0.9999 && x.v > a.v) ? x : a), null);
+}
+module.exports = { rowRisk, foodOf, leastDeadly, autoEatShare, autoEatEff, eatHeal, deathsPerHit, safeHpLevel, killRisk };

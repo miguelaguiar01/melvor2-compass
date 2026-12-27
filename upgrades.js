@@ -72,11 +72,12 @@ function goldRate(board) {
   return best(list.filter((g) => !g.combat && (g.supplyHr == null || g.supplyHr >= 8))) ?? best(list.filter((g) => g.combat));
 }
 
-function upgradePlan({ O, components, BON, models, extras, levelOf, gpBoard, bestGpHr: rate, fights = null, gear = null, hoursTo = () => null }) {
+function upgradePlan({ O, components, BON, models, extras, levelOf, gpBoard, bestGpHr: rate, fights = null, gear = null, planned = null, hoursTo = () => null }) {
   const bank = require("./skills2").bankItems(components);
   const W = wallet(components);
   const gold = W[GP] || 0;
   const itemName = (id) => { let ix = NAMES.get(O); if (!ix) NAMES.set(O, ix = new Map(O.Item.map((x) => [x.Id, x]))); const it = ix.get(short(id)); return it?.DisplayName?.Singular || it?.DisplayName || short(id); };
+  const { nameOf, majorName, needText } = require("./names");
   const curName = (id) => short(id).replace(/([a-z])([A-Z])/g, "$1 $2");
   const bySkill = {};
   for (const m of [...models, ...extras]) if (m.rows?.length) bySkill[m.skill] = m;
@@ -84,14 +85,18 @@ function upgradePlan({ O, components, BON, models, extras, levelOf, gpBoard, bes
   const lvl =(sk) => levelOf(components["MelvorBase:" + sk]?.Experience || 0);
 
   // fastest way you can make an item right now (any skill)
+  // (one that can kill you only when nothing else gives it, and then it says so)
   const sourceOf = (item, avoid = new Set()) => {
     let best = null;
     for (const m of [...models, ...extras]) for (const r of m.rows || []) {
       const per = (r.items || {})[item];
       if (!r.unlocked || !(per > 0) || !(r.perHr > 0) || avoid.has(m.skill + r.name) || (r.inputs || []).some((i) => i.Item === item)) continue;
       const perHr = r.perHr * per;
-      if (!best || perHr > best.perHr) best = { perHr, actHr: r.perHr / (r.successRate || 1), skill: m.skill, name: r.name, key: m.skill + r.name, inputs: r.inputs || [] };
+      if (!best || (!!r.risk !== !!best.risk ? !r.risk : perHr > best.perHr)) best = { perHr, risk: r.risk || null, actHr: r.perHr / (r.successRate || 1), skill: m.skill, name: r.name, key: m.skill + r.name, inputs: r.inputs || [] };
     }
+    // the shop sells it for gold: bought when nothing gives it, or when earning the gold is quicker
+    const s = !(bestGpHr > 0) ? null : (require("./routes").shopItems(O).get(item) || []).filter((x) => x.gp > 0 && x.reqs.every((q) => (short(q.Type) === "Level" ? lvl(short(q.Data.Component.Entity)) >= q.Data.Level : short(q.Type) === "ShopPurchase" ? ownedShop.has(short(q.Data.ShopPurchase)) : !!M.statReq(O, q, BON.statOf, components)?.ok))).sort((a, b) => a.gp - b.gp)[0];
+    if (s && !avoid.has("Shop" + item) && (!best || bestGpHr / s.gp > best.perHr)) best = { perHr: bestGpHr / s.gp, risk: null, actHr: 0, skill: "Shop", name: s.name, key: "Shop" + item, inputs: [], gp: s.gp };
     return best;
   };
 
@@ -107,7 +112,7 @@ function upgradePlan({ O, components, BON, models, extras, levelOf, gpBoard, bes
     let hours = missing / src.perHr; const steps = [];
     const av = new Set([...avoid, src.key]);
     for (const i of src.inputs) { const sub = farm(i.Item, acts * i.Quantity, pool, depth + 1, av); hours += sub.hours; steps.push(...sub.steps); }
-    steps.push({ item, name: itemName(item), qty: missing, hours: missing / src.perHr, how: src.skill + ": " + src.name });
+    steps.push({ item, name: itemName(item), qty: missing, hours: missing / src.perHr, how: src.skill + ": " + src.name, ...(src.gp ? { gp: Math.ceil(missing * src.gp) } : {}), ...(src.risk ? { risk: src.risk } : {}) });
     return { hours, steps };
   }
 
@@ -130,6 +135,8 @@ function upgradePlan({ O, components, BON, models, extras, levelOf, gpBoard, bes
       }
       const L = Object.values(best);
       out.xpBefore = L.reduce((a, x) => a + x.xa, 0); out.xpAfter = L.reduce((a, x) => a + x.xb, 0);
+      // the Grain Mill grinds next to the crops
+      if (m.mill && m.millWith) { out.xpBefore += m.mill.xpHr; out.xpAfter += m.millWith(bonuses)?.xpHr || 0; }
       const fin = (v) => (isFinite(v) ? v : 0); // a category's net can be negative (food, Wine, re-buying animals)
       out.gpBefore = L.reduce((a, x) => a + fin(x.ga), 0); out.gpAfter = L.reduce((a, x) => a + fin(x.gb), 0);
       const changed = L.filter((x) => x.gb > x.ga * 1.0001 || x.xb > x.xa * 1.0001).map((x) => x.nb);
@@ -182,17 +189,17 @@ function upgradePlan({ O, components, BON, models, extras, levelOf, gpBoard, bes
       if (t === "ShopPurchase") {
         if (ownedShop.has(short(D.ShopPurchase))) continue;
         const pre = O.ShopPurchase.find((x) => "MelvorBase:" + x.Id === D.ShopPurchase);
-        if (!pre || depth > 6) { blockers.push("shop: " + curName(D.ShopPurchase)); continue; }
+        if (!pre || depth > 6) { blockers.push("buy " + nameOf("ShopPurchase", D.ShopPurchase)); continue; }
         const c = costChain(pre, depth + 1); chain.push(...c.chain); blockers.push(...c.blockers);
       } else if (t === "Level") {
         const sk = short(D.Component?.Entity);
         if (lvl(sk) < D.Level) blockers.push(sk + " " + D.Level);
       } else if (t !== "MasteryGuildRank") {
         const s = M.statReq(O, r, BON.statOf, components);
-        if (!s) blockers.push(t.replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase());
+        if (!s) blockers.push(needText(r));
         else if (!s.ok) blockers.push(s.text);
       } else {
-        if (!BON.ranks.has(short(D.Rank))) blockers.push("guild rank " + curName(D.Rank));
+        if (!BON.ranks.has(short(D.Rank))) blockers.push("guild rank " + nameOf("MasteryGuildRank", D.Rank));
       }
     }
     chain.push(sp);
@@ -276,7 +283,7 @@ function upgradePlan({ O, components, BON, models, extras, levelOf, gpBoard, bes
     for (const q of hidden) {
       const t = short(q.Type), D = q.Data || {};
       if (t === "Level") { const sk = short(D.Component?.Entity); if (lvl(sk) < D.Level) blockers.push(sk + " " + D.Level); }
-      else if (t === "ShopPurchase") { if (!ownedShop.has(short(D.ShopPurchase)) && !chain.some((x) => x.Id === short(D.ShopPurchase))) blockers.push("shop: " + curName(D.ShopPurchase)); }
+      else if (t === "ShopPurchase") { if (!ownedShop.has(short(D.ShopPurchase)) && !chain.some((x) => x.Id === short(D.ShopPurchase))) blockers.push("buy " + nameOf("ShopPurchase", D.ShopPurchase)); }
       else { const s = M.statReq(O, q, BON.statOf, components); if (s && !s.ok && !blockers.includes(s.text)) blockers.push(s.text); }
     }
     // only show the next tier or two of a chain, not the whole ladder
@@ -344,10 +351,10 @@ function upgradePlan({ O, components, BON, models, extras, levelOf, gpBoard, bes
     for (const r of s.UnlockRequirements || []) {
       const t = short(r.Type), D = r.Data || {};
       if (t === "ShopPurchase") { if (!ownedShop.has(short(D.ShopPurchase))) need.push("buy " + ((O.ShopPurchase || []).find((x) => x.Id === short(D.ShopPurchase))?.DisplayName || curName(D.ShopPurchase))); }
-      else if (t === "MasteryGuildRank") { if (!BON.ranks.has(short(D.Rank))) need.push("reach guild rank " + curName(D.Rank)); }
+      else if (t === "MasteryGuildRank") { if (!BON.ranks.has(short(D.Rank))) need.push("reach guild rank " + nameOf("MasteryGuildRank", D.Rank)); }
       else if (t === "AstrologyMajorNodeUnlocked") {
-        if (!BON.nodes.has(short(D.MajorNode))) { const m = short(D.MajorNode).match(/^([A-Za-z]+?)Major(\d+)$/); need.push("unlock " + (m ? m[1] + " Major " + m[2] : curName(D.MajorNode)) + " in Astrology"); }
-      } else need.push(t.replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase());
+        if (!BON.nodes.has(short(D.MajorNode))) need.push("unlock " + majorName(D.MajorNode));
+      } else need.push(needText(r));
     }
     return need;
   };
@@ -386,7 +393,7 @@ function upgradePlan({ O, components, BON, models, extras, levelOf, gpBoard, bes
   }
   // toolbelt gear you'd still have to get
   let slotsShut = [];
-  try { const g = gearUps({ O, BON, bank, models, extras, lvl, value, farm, costChain, slotLock, effectsOf, itemName, fights: gear }); out.push(...g.gear); slotsShut = g.locked; } catch (e) { out.gearError = String(e && e.stack || e); }
+  try { const g = gearUps({ O, BON, bank, models, extras, lvl, value, farm, costChain, slotLock, effectsOf, itemName, fights: gear, planned }); out.push(...g.gear); slotsShut = g.locked; } catch (e) { out.gearError = String(e && e.stack || e); }
   const eqScore = (a) => a.xpGain + 0.5 * a.gpGain;
   equipFree.sort((a, b) => eqScore(b) - eqScore(a));
   equipLocked.sort((a, b) => eqScore(b) - eqScore(a));
@@ -456,7 +463,7 @@ function upgradePlan({ O, components, BON, models, extras, levelOf, gpBoard, bes
     const am = bySkill.Astrology;
     const nodeById = Object.fromEntries((O.AstrologyNode || []).map((n) => [n.Id, n]));
     const needsOf = (n) => (n.UnlockRequirements || []).filter((r) => short(r.Type) !== "Level" || lvl(short(r.Data?.Component?.Entity)) < r.Data.Level)
-      .map((r) => short(r.Type) === "Level" ? short(r.Data.Component.Entity) + " " + r.Data.Level : curName(r.Type));
+      .map((r) => short(r.Type) === "Level" ? short(r.Data.Component.Entity) + " " + r.Data.Level : needText(r));
     const worth = (n) => ({ ...worth0(n), needs: needsOf(n) });
     const worth0 = (n) => {
       const bon = BON.bonusesOf(n.Bonuses);
@@ -567,12 +574,15 @@ function upgradePlan({ O, components, BON, models, extras, levelOf, gpBoard, bes
   let nodes = [], stars = [];
   try { const env = { O, components, BON, lvl, value, fights, hoursTo, study: (K) => bySkill.Astrology?.rows.find((r) => r.id === K.Id) }; nodes = nodePlans(env); stars = starMap(env); } catch (e) { astroPicks.push({ error: String(e && e.stack || e) }); }
   const ranked = out.filter((u) => u.valued && u.hours != null && isFinite(u.hours)).sort((a, b) => b.score - a.score);
+  // one slot takes one piece: the best one stays in the list, the others say whose place they share
+  const took = new Map();
+  const next = ranked.filter((u) => { if (!u.place) return true; const L = took.get(u.place) || []; took.set(u.place, L); if (L.length < Math.max(1, u.free)) { L.push(u.name); return true; } u.sameSlot = L[0]; return false; });
   const skills = {};
   for (const u of out) (skills[u.skill] = skills[u.skill] || []).push(u);
   for (const k of Object.keys(skills)) skills[k].sort((a, b) => (b.score - a.score) || ((a.hours ?? 1e9) - (b.hours ?? 1e9)));
   return {
     gold, wallet: Object.fromEntries(Object.entries(W).map(([k, v]) => [curName(k), v])), bestGpHr,
-    best: [...ranked.slice(0, 12), ...nodes].sort((a, b) => b.score - a.score), equipFree, equipLocked, slotsShut, gearError: out.gearError, bySkill: skills, gearSets, astroPicks, nodes, stars, brew, brewSkipped: brew.skipped,
+    best: [...next, ...nodes].sort((a, b) => b.score - a.score).slice(0, 12 + nodes.length), equipFree, equipLocked, slotsShut, gearError: out.gearError, bySkill: skills, gearSets, astroPicks, nodes, stars, brew, brewSkipped: brew.skipped,
     note: "Gain is how much faster your best action in that skill gets. The time is the gold you're short of at your best overnight GP/hr, plus gathering the missing materials. For star nodes it's the time to the levels and the knowledge they need.",
   };
 }

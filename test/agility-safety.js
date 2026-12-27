@@ -27,17 +27,21 @@ const XP = [0, 0]; { let p = 0; for (let l = 1; l < 120; l++) { p += Math.floor(
 const levelOf = (xp) => { let l = 1; while (l < 120 && XP[l + 1] <= xp) l++; return l; };
 
 // the damage sets can take off, and the difficulty Mullet Stew takes off, from the game data
-function helps(O) {
+// plus the star nodes you have (the state lists the ones you don't)
+function helps(O, s) {
   const take = (list) => (list || []).filter((b) => b.Stat?.Name === "PercentDamageTaken" && (!b.LocalContext?.Component || /Agility/.test(b.LocalContext.Component.Entity || ""))).reduce((a, b) => a - Math.min(0, b.Value), 0);
   const cut = Math.max(0, ...O.EquipmentSetBonus.filter((s) => /Swift|Grace/.test(s.Id)).map((s) => (s.Bonuses || []).reduce((a, b) => a + take(b.Modifiers?.Component), 0)));
   const stew = O.Item.find((i) => i.Id === "MulletStew")?.Capabilities?.["MelvorBase:Food"]?.Bonuses?.Modifiers?.Component || [];
-  return { cut, easier: stew.filter((b) => b.Stat?.Name === "FlatObstacleDifficulty").reduce((a, b) => a - b.Value, 0) };
+  const miss = new Map((s?.upgrades?.stars || []).map((c) => [c.id, new Set((c.minors || []).map((n) => n.name))])), short1 = (id) => String(id).replace(/^MelvorBase:/, "");
+  let stars = 0;
+  if (Array.isArray(s?.upgrades?.stars)) for (const c of O.AstrologyConstellation) for (const id of c.MinorNodes || []) { const n = O.AstrologyNode.find((x) => x.Id === short1(id)); if (n && !miss.get(short1(c.Id))?.has(n.DisplayName)) stars += take(n.Bonuses?.Component); }
+  return { cut: cut + stars, easier: stew.filter((b) => b.Stat?.Name === "FlatObstacleDifficulty").reduce((a, b) => a - b.Value, 0) };
 }
 
 // marked: false = a route straight from agility.js, before server.js adds the warnings
 function agilityProblems(O, s, { marked = true } = {}) {
   const bad = [], say = (x) => bad.push(x), seen = { steps: 0, named: 0, warned: 0, forced: 0 };
-  const P = coursePaths(O), H = helps(O), A = s.agility, share = s.health?.share;
+  const P = coursePaths(O), H = helps(O, s), A = s.agility, share = s.health?.share;
   if (!(share > 0)) return Object.assign(["no Hitpoints data in the state (health)"], { seen });
   if (A?.status !== "ok") return Object.assign(["no Agility plan: " + (A?.error || A?.status)], { seen });
   const careful = s.settings?.plan?.careful !== false;
@@ -124,17 +128,63 @@ function agilityProblems(O, s, { marked = true } = {}) {
     ask(`Plan, ${t.what}`, t.how, t.risk, (n) => worstHit(P.get(n), x.phase === 2 ? trained : tlNow, { cut: H.cut }) > (x.phase === 2 ? covers(share, 99) : then));
     if (careful && x.phase === 1 && t.risk) say(`DEADLY Plan before 99: ${t.how} for ${t.what}`);
   }
+  // after the plan (Completion page), at Hitpoints 99
+  for (const x of s.master?.rest?.steps || []) for (const g of [...(x.gets || []), ...(x.kind === "drop" && x.skill === "Agility" ? [{ how: x.action, risk: x.risk }] : [])]) ask("Completion, " + (g.name || x.action), g.how, g.risk, (n) => worstHit(P.get(n), trained, { cut: H.cut }) > covers(share, 99));
   for (const g of Array.isArray(s.gpBoard) ? s.gpBoard : []) if (g.skill === "Agility" && named(g.name).some((n) => deadlyNow.has(n))) say(`DEADLY gold list: ${g.name}`);
   return Object.assign(bad, { seen });
 }
-module.exports = { agilityProblems, coursePaths, worstHit, covers, helps, levelOf, XP };
+// The same rule for Thieving: a target's hit comes from the game data (its Damage), and every place that sends you to one
+// that can kill you says so: actions, guild tasks, quests, materials, chest keys, the Plan's steps and the gold list
+function thievingProblems(O, s) {
+  const bad = [], say = (x) => bad.push(x), seen = { named: 0, warned: 0, steps: 0 }, share = s.health?.share;
+  if (!(share > 0)) return Object.assign(["no Hitpoints data in the state (health)"], { seen });
+  const hp = (s.skills || []).find((k) => k.name === "Hitpoints"), today = covers(share, hp.level), dmg = new Map(O.ThievingRecipe.map((r) => [r.DisplayName, r.Damage || 1]));
+  const names = [...dmg.keys()].sort((a, b) => b.length - a.length), at = (t) => names.find((n) => t.startsWith(n) && !/[A-Za-z]/.test(t[n.length] || " "));
+  const rows = (s.extras || []).find((m) => m.skill === "Thieving")?.rows || [], never = new Set(rows.filter((r) => r.successRate >= 1).map((r) => r.name));
+  if (!rows.length) say("no Thieving actions in the state");
+  for (const r of rows) {
+    if (r.maxHit !== dmg.get(r.name)) say(`Thieving actions: ${r.name} hits up to ${dmg.get(r.name)}, but it says ${r.maxHit}`);
+    if (!!r.risk !== (r.maxHit > today && !never.has(r.name))) say(`Thieving actions: ${r.name} hits up to ${r.maxHit} (auto-eat covers ${today}) and ${r.risk ? "warns for nothing" : "has no warning"}`);
+  }
+  // anything that names a target, wherever it sits. `way` and the Plan's gear (buys, early) only name it: the page looks
+  // its danger up in the actions above
+  const walk = (o, where, risk, d) => {
+    if (d > 16 || !o || typeof o !== "object") return;
+    if (Array.isArray(o)) { for (const x of o) walk(x, where, risk, d + 1); return; }
+    const k0 = o.risk || risk;
+    for (const [k, v] of Object.entries(o)) {
+      if (/^(way|buys|early)$/.test(k)) continue;
+      const m = k === "how" && typeof v === "string" && /(?:^|[^A-Za-z])(?:Thieving: |[Ss]teal from (?:the |a )?)([A-Z].*)$/.exec(v), n = m && at(m[1]);
+      if (n) { seen.named++; if (dmg.get(n) > today && !never.has(n)) { if (k0) seen.warned++; else say(`NO WARNING ${where}: "${v}" can kill you`); } }
+      else if (v && typeof v === "object") walk(v, where + "." + k, k0, d + 1);
+    }
+  };
+  for (const k of ["guild", "quests", "upgrades", "farm", "ranch"]) walk(s[k], k, null, 0);
+  for (const g of Array.isArray(s.gpBoard) ? s.gpBoard : []) if (g.skill === "Thieving" && dmg.get(g.name) > today && !never.has(g.name)) say(`DEADLY gold list: ${g.name}`);
+  // the Plan: at the Hitpoints its fights have given by then
+  let xp = hp.xp || 0;
+  for (const x of s.master?.status === "ok" ? s.master.steps : []) {
+    if (x.combat) for (const r of s.combatPlan?.styles?.[x.skill]?.route?.steps || []) xp += (r.hpXpHr || 0) * (r.hours || 0) + (r.stopXp?.Hitpoints || 0);
+    const cover = covers(share, Math.min(99, levelOf(xp))), check = (what, name, risk) => { const n = at(String(name || "")); if (!n) return; seen.steps++; if (dmg.get(n) > cover && !risk) say(`NO WARNING Plan, ${what}: ${n} hits up to ${dmg.get(n)}, auto-eat covers ${cover} by then`); };
+    for (const sg of x.segments || []) {
+      if (x.skill === "Thieving") { if (sg.hours > 0) check("training", sg.action, sg.risk); for (const u of sg.unlocks || []) if (u.key) check(u.name, u.by, u.risk); for (const t of sg.tasks || []) if (["detour", "after", "finish"].includes(t.mode)) check(t.what, t.how, t.risk); }
+      for (const g of [...(sg.gather || []), ...(sg.tasks || []).flatMap((t) => t.mats || [])]) if (/^Thieving: /.test(g.how || "")) check(g.item + " for " + x.skill, g.how.slice(10), g.risk);
+    }
+  }
+  for (const x of s.master?.rest?.steps || []) { const cover = covers(share, 99), check = (what, name, risk) => { const n = at(String(name || "")); if (!n) return; seen.steps++; if (dmg.get(n) > cover && !never.has(n) && !risk) say(`NO WARNING Completion, ${what}: ${n} hits up to ${dmg.get(n)}`); };
+    if (x.kind === "drop" && x.skill === "Thieving") check("drops", x.action, x.risk); for (const g of x.gets || []) if (/^Thieving: /.test(g.how || "")) check(g.name, g.how.slice(10), g.risk); }
+  return Object.assign(bad, { seen });
+}
+module.exports = { thievingProblems, agilityProblems, coursePaths, worstHit, covers, helps, levelOf, XP };
 
 if (require.main === module) {
   const arg = process.argv[2] || "8765", fs = require("fs"), path = require("path");
   const load = async () => (fs.existsSync(arg) ? ((x) => x.state || x)(JSON.parse(fs.readFileSync(arg, "utf8"))) : (await fetch(`http://127.0.0.1:${arg}/api/state`)).json());
   load().then((s) => {
-    const O = require(path.join(__dirname, "..", "gamedata")).loadGameData().Objects, bad = agilityProblems(O, s), n = bad.seen;
-    console.log(bad.length ? `${bad.length} problems:\n  ` + bad.slice(0, 40).join("\n  ") : `Agility is safe: ${n.steps} training steps and ${n.named} places that name a course checked, ${n.warned} dangerous ones all carry a warning.`);
-    process.exit(bad.length ? 1 : 0);
+    const O = require(path.join(__dirname, "..", "gamedata")).loadGameData().Objects, bad = agilityProblems(O, s), n = bad.seen, th = thievingProblems(O, s);
+    const carry = (w) => (w ? `${w} dangerous ones all carry a warning` : "none of them dangerous");
+    console.log(bad.length ? `${bad.length} problems:\n  ` + bad.slice(0, 40).join("\n  ") : `Agility is safe: ${n.steps} training steps and ${n.named} places that name a course checked, ${carry(n.warned)}.`);
+    console.log(th.length ? `${th.length} Thieving problems:\n  ` + th.slice(0, 40).join("\n  ") : `Thieving is safe: ${th.seen.steps} Plan steps and ${th.seen.named} places that name a target checked, ${carry(th.seen.warned)}.`);
+    process.exit(bad.length || th.length ? 1 : 0);
   }, (e) => { console.error("Couldn't read the app's plan (is it running?): " + e.message); process.exit(2); });
 }

@@ -13,7 +13,7 @@
 const fs = require("fs"), path = require("path"), os = require("os"), http = require("http"), net = require("net");
 const { spawn } = require("child_process");
 const { normalize, diff } = require("./snapshot");
-const { agilityProblems } = require("./agility-safety");
+const { agilityProblems, thievingProblems } = require("./agility-safety");
 
 const ROOT = path.join(__dirname, "..");
 const FIX = path.join(__dirname, "fixtures", "saves");
@@ -36,7 +36,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // Agility never sends you somewhere that can kill you without saying so (agility-safety.js)
 const OBJ = () => require(path.join(ROOT, "gamedata")).loadGameData().Objects;
-const deadly = (s, when) => { const bad = agilityProblems(OBJ(), s); console.log(`agility safety, ${when}: ${bad.length} problem${bad.length === 1 ? "" : "s"} (${bad.seen.steps} steps, ${bad.seen.named} places that name a course, ${bad.seen.warned} warned${bad.seen.forced ? `, ${bad.seen.forced} with no safe way, after 99` : ""})`); return [...bad.slice(0, 12).map((x) => `agility, ${when}: ${x}`), ...(bad.length > 12 ? [`agility, ${when}: … and ${bad.length - 12} more`] : [])]; };
+const deadly = (s, when) => { const bad = agilityProblems(OBJ(), s); for (const x of thievingProblems(OBJ(), s)) bad.push(x); console.log(`agility safety, ${when}: ${bad.length} problem${bad.length === 1 ? "" : "s"} (${bad.seen.steps} steps, ${bad.seen.named} places that name a course, ${bad.seen.warned} warned${bad.seen.forced ? `, ${bad.seen.forced} with no safe way, after 99` : ""})`); return [...bad.slice(0, 12).map((x) => `agility, ${when}: ${x}`), ...(bad.length > 12 ? [`agility, ${when}: … and ${bad.length - 12} more`] : [])]; };
 
 async function startServer(saves = FIX) {
   if (!fs.existsSync(FIX)) throw new Error("no fixture save in test/fixtures/saves (see test/README.md)");
@@ -129,6 +129,7 @@ async function run() {
     if (d.count > d.list.length) console.log(`  … and ${d.count - d.list.length} more`);
     // Settings: only the app's own page may change them, and the planner switches really change the plan
     if (!args.has("--no-settings")) for (const p of await settingsCheck(srv, s)) problems.push(p);
+    for (const p of await gapCheck()) problems.push(p);
     for (const p of await agilitySave()) problems.push(p);
     for (const p of problems) console.log("PROBLEM: " + p);
     return d.count || problems.length ? 1 : 0;
@@ -159,6 +160,24 @@ async function agilityRun() {
     }
   } finally { srv.stop(); }
   for (const p of bad) console.log("PROBLEM: " + p);
+  return bad;
+}
+// Two characters. The game moves the old save away before it puts the new one there, so for a moment there is none: that must
+// not switch characters. A save that stays away does, and switching back keeps what was seen before
+async function gapCheck() {
+  const bad = [], t0 = Date.now(), dir = fs.mkdtempSync(path.join(os.tmpdir(), "melvor-planner-two-")), at = path.join(dir, "1", "saves"), A = path.join(at, "save_aaaaaaaa.sav"), B = path.join(at, "save_bbbbbbbb.sav"), src = path.join(FIX, "fixture", "saves", "save_fixture.sav");
+  fs.mkdirSync(at, { recursive: true }); fs.copyFileSync(src, A); fs.copyFileSync(src, B);
+  const now = Date.now() / 1000; fs.utimesSync(B, now - 600, now - 600); fs.utimesSync(A, now - 5, now - 5);
+  const srv = await startServer(dir), state = async () => { try { return JSON.parse((await get(srv.port, "/api/state")).body); } catch { return {}; } };
+  const until = async (ok, ms) => { let s; for (const e = Date.now() + ms; Date.now() < e; await wait(300)) { s = await state(); if (ok(s)) return s; } return null; };
+  try {
+    const s0 = await until((s) => s.status === "ok" && s.char, 60000); if (s0?.char !== "save_aaaaaaaa") return ["two characters: the newest save isn't the one planned: " + s0?.char];
+    fs.renameSync(A, A + ".bak"); for (let i = 0; i < 9; i++) { await wait(500); const s = await state(); if (s.char !== "save_aaaaaaaa" || s.saves.list.length !== 2) { bad.push("two characters: a save that was away for " + (i + 1) / 2 + " s switched to " + s.char); break; } }
+    fs.renameSync(A + ".bak", A); fs.utimesSync(A, now + 1, now + 1); await wait(3000); if ((await state()).char !== "save_aaaaaaaa") bad.push("two characters: lost after its save came back");
+    fs.renameSync(A, A + ".bak"); if (!(await until((s) => s.char === "save_bbbbbbbb", 20000))) bad.push("two characters: a deleted save never made way for the other one");
+    fs.renameSync(A + ".bak", A); const s2 = await until((s) => s.char === "save_aaaaaaaa", 20000); if (!s2) bad.push("two characters: didn't switch back");
+  } finally { srv.stop(); fs.rmSync(dir, { recursive: true, force: true }); }
+  console.log(`two characters: ${bad.length} problem${bad.length === 1 ? "" : "s"} (${((Date.now() - t0) / 1000).toFixed(0)} s)`);
   return bad;
 }
 async function settingsCheck(srv, s0) {
@@ -241,4 +260,4 @@ function fixtureStamp() {
 }
 
 if (require.main === module) (args.has("--agility") ? agilityRun().then((b) => (b.length ? 1 : 0)) : run()).then((c) => process.exit(c), (e) => { console.error("FAILED: " + e.message); process.exit(1); });
-module.exports = { startServer, waitState, ready, get };
+module.exports = { gapCheck, startServer, waitState, ready, get };

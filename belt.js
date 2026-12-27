@@ -85,7 +85,8 @@ function offers(O, BON, skill, { own = null, ranks = BON.ranks, ownedShop = own 
     if (on.has(p.item) || /Tool$/.test(p.type) && skill === "Thieving") continue; // that one holds your lockpicks and chest keys (routes.js deals with those)
     const open = slotsOpen(O, p.type, have); if (!open.length) continue;
     const worn = [...on].filter((w) => typeOf(O, w) === p.type);
-    for (const over of worn.length < open.length ? [null] : worn) out.push({ Id: "gear:" + p.item + (over ? "<" + over : "@" + worn.length), DisplayName: p.name, skill, gear: p.item, over, overName: over ? nm(over) : null, slot: open[Math.min(worn.length, open.length - 1)].name,
+    for (const over of worn.length < open.length ? [null] : worn) if (!own?.has("gear:" + over + "<" + p.item)) out.push( // never back to a piece this one just took the place of
+     { Id: "gear:" + p.item + (over ? "<" + over : "@" + worn.length), DisplayName: p.name, skill, gear: p.item, over, overName: over ? nm(over) : null, slot: open[Math.min(worn.length, open.length - 1)].name,
       Requirements: p.reqs, Costs: { Items: [{ Item: "MelvorBase:" + p.item, Quantity: 1 }], Currencies: [] }, Provides: {} });
   }
   return out;

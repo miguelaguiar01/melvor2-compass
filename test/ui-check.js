@@ -10,7 +10,7 @@ const [port, out] = process.argv.slice(-2), only = process.argv.includes("--agil
 app.setPath("userData", fs.mkdtempSync(path.join(os.tmpdir(), "melvor-planner-ui-")));
 app.disableHardwareAcceleration();
 
-const PAGES = ["#/plan", "#/", "#/skills", "#/skill/Woodcutting", "#/skill/Fishing", "#/skill/Hunting", "#/guild", "#/quests",
+const PAGES = ["#/plan", "#/", "#/skills", "#/skill/Woodcutting", "#/skill/Fishing", "#/skill/Hunting", "#/guild", "#/quests", "#/complete",
   ...["Melee", "Ranged", "Magic", "Slayer", "Prayer", "Guild"].map((t) => "#/combat|" + t),
   "#/farming", "#/ranching", "#/upgrades", "#/routes", "#/routes/Woodcutting", "#/routes/Agility", "#/away", "#/settings", "#/about", "#/report"];
 
@@ -26,6 +26,21 @@ const probe = (page) => `(async () => {
   const over = [...document.querySelectorAll("#view *")].filter((e) => !e.closest(".scroll") && e.getBoundingClientRect().right > W + 1);
   const clipped = [...document.querySelectorAll(".li .t, .li .d, .blist .bt .nm")].filter((e) => e.querySelector(".chip") && e.scrollWidth > e.clientWidth + 1);
   return { overflow: over.length, overflowAt: over.slice(0, 3).map(where), clipped: clipped.length, clippedAt: clipped.slice(0, 3).map(where), empty: !document.querySelector("#view")?.textContent.trim() };
+})()`;
+
+// runs in the page: new numbers keep coming while a field has the focus, but never while you type in it or have a list open
+const fields = `(async () => {
+  const bad = [], wait = (ms) => new Promise((r) => setTimeout(r, ms)), touch = (el, t) => el.dispatchEvent(new Event(t, { bubbles: true }));
+  const show = async (h) => { location.hash = h; await wait(150); render(); };
+  // does the page get drawn again when there is something new? (a mark on it is gone then)
+  const drawn = async () => { const m = document.querySelector("#view").firstElementChild; m.dataset.mark = "1"; lastUpdate = 0; await tick(); return !document.querySelector("#view [data-mark]"); };
+  await show("#/routes/Agility"); let el = document.querySelector('#view input[type="checkbox"]');
+  if (!el) bad.push("no tick box on the Agility page"); else { el.focus(); touch(el, "pointerdown"); if (!(await drawn())) bad.push("a tick box holds the page back"); if (document.activeElement?.type !== "checkbox") bad.push("the tick box lost the focus"); }
+  await show("#/guild"); el = document.querySelector("#view select");
+  if (!el) bad.push("no list on the Guild page"); else { el.focus(); touch(el, "pointerdown"); if (await drawn()) bad.push("a redraw closes an open list"); touch(el, "change"); el = document.querySelector("#view select"); el.focus(); if (!(await drawn())) bad.push("a list holds the page back after you picked"); if (document.activeElement?.tagName !== "SELECT") bad.push("the list lost the focus"); }
+  await show("#/away"); el = document.querySelector('#view input[type="number"]');
+  if (!el) bad.push("no hours field on Overnight"); else { el.focus(); const v = el.value; el.value = "13"; touch(el, "input"); if (await drawn()) bad.push("a redraw wipes what you type"); fieldAt = Date.now() - 10e3; if (await drawn()) bad.push("a redraw wipes a half typed number"); el.value = v; if (!(await drawn())) bad.push("a field that only has the focus holds the page back"); }
+  document.activeElement?.blur(); fieldAt = 0; return bad;
 })()`;
 
 // runs in the page: each Look and Alerts switch on the Settings page does what it says (then it's put back)
@@ -77,7 +92,7 @@ const toggles = `(async () => {
     said.length = 0; say("rank", "y"); if (said.length) bad.push("alerts off, but one showed");
   } finally { toast = real; }
   // "Train Fletching to 20" opens a window with the steps to that level only, taking the hours the row says
-  await show("#/upgrades");
+  await show("#/upgrades"); pvMore("up-best", 5); // the whole list: the ones to train for can sit under Show more
   const trains = (S.upgrades.nodes || []).flatMap((n) => n.train); if (trains.length && !document.querySelector(".lvb")) bad.push("no button opens the steps to a level");
   for (const t of trains) {
     lvOpen(t.skill, t.to); const d = document.getElementById("lvd"), right = d.getBoundingClientRect().right, h = lvSteps(t.skill, t.to).reduce((a, x) => a + (x.hours || 0), 0);
@@ -115,9 +130,9 @@ const agilityPages = `(async () => {
     for (let i = 0; i < 80; i++) { const b = [...document.querySelectorAll("#view .pv-more")].find((x) => /^Show/.test(x.textContent.trim()) && !/how$|less|fewer/i.test(x.textContent.trim())); if (!b) break; b.click(); await new Promise((r) => setTimeout(r, 10)); }
     document.querySelectorAll("#view details").forEach((d) => (d.open = true));
   };
-  for (const h of ["#/", "#/plan", "#/plan/full", "#/guild", "#/quests", "#/skill/Agility", "#/routes/Agility", "#/away"]) {
+  for (const h of ["#/", "#/plan", "#/plan/full", "#/guild", "#/quests", "#/complete", "#/skill/Agility", "#/routes/Agility", "#/away"]) {
     await show(h); await openAll();
-    const never = document.querySelector("#view").textContent.match(/.{0,40}Hitpoints 1[0-9][0-9](?![0-9,.]).{0,20}/); if (never) bad.push(h + ": asks for Hitpoints above 99: " + never[0]);
+    const never = document.querySelector("#view").innerText.match(/.{0,40}Hitpoints 1[0-9][0-9](?![0-9,.]).{0,20}/); if (never) bad.push(h + ": asks for Hitpoints above 99: " + never[0]); // innerText: textContent glues a number to the one in the next column
     const w = document.createTreeWalker(document.querySelector("#view"), NodeFilter.SHOW_TEXT);
     for (let n; (n = w.nextNode());) {
       const d = dead.find((x) => n.textContent.includes(x)); if (!d) continue;
@@ -127,8 +142,8 @@ const agilityPages = `(async () => {
       if (ok || n.parentElement.closest(".sec")?.querySelector("h2")?.textContent === "Marks after 99") continue;
       // a later step of the route: safe once the steps before it have trained your techniques
       const row = n.parentElement.closest(".ck, .ps, .now1, .chain button"), same = row ? agiScen().steps.filter((x) => x.name === d) : [];
-      // the same course can come back safe: take the step this row is about (it names the level it ends on), else all of them
-      const own = same.filter((x) => new RegExp("(until Agility|Agility [0-9]+ →) " + x.endLevel + "(?![0-9])").test(row.innerText)), st = own.length ? own : same;
+      // the same course can come back safe: take the step this row is about (it names the level it ends on, or the techniques), else all of them
+      const own = same.filter((x) => (x.endLevel > x.startLevel ? new RegExp("(until Agility|Agility [0-9]+ →) " + x.endLevel + "(?![0-9])").test(row.innerText) : row.innerText.includes(x.until))), st = own.length ? own : same;
       if (st.length && st.every((x) => x.maxHit <= cover)) continue;
       bad.push(h + ": no warning at '" + n.textContent.trim().slice(0, 90) + "'");
     }
@@ -163,6 +178,25 @@ const planPage = `(async () => {
   location.hash = "#/plan"; await new Promise((r) => setTimeout(r, 150));
   const CK = buildChecklist(), left = CK.blocks.flatMap((b) => b.left); render();
   const n = document.querySelectorAll("#view .road .s, #view .road .g").length, want = CK.blocks.filter((b) => b.hours > 0.01).length; if (n !== want) bad.push("the road has " + n + " parts, the plan " + want);
+  // every guild task the plan counts is on exactly one step, the ones that come along too
+  const put = new Map(); for (const b of CK.blocks) for (const it of b.items) for (const t of [...(it.tasks || []), ...(it.along || [])]) { const k = t.task || t.id; put.set(k, (put.get(k) || 0) + 1); }
+  const all = S.master.steps.filter((x) => !x.combat).flatMap((x) => (x.segments || []).flatMap((g) => (g.tasks || []).map((t) => ({ ...t, skill: x.skill })))), gone = all.filter((t) => !put.has(t.task) && !S.guildLive?.[t.task]?.[1]), twice = all.filter((t) => put.get(t.task) > 1);
+  const top = Math.max(0, ...CK.blocks.flatMap((b) => b.items).map((x) => x.hpTo || 0));
+  for (const t of [...S.guild.tasks, ...S.guild.unestimated]) { const m = /^Reach Hitpoints level ([0-9]+)$/.exec(t.what), n = put.get(t.task) || 0; if (m && +m[1] <= top && n !== 1) bad.push(t.what + " is on " + n + " steps, the fights get to " + top); }
+  if (gone.length) bad.push(gone.length + " guild tasks are on no step: " + gone.slice(0, 4).map((t) => t.skill + " " + t.what + " (" + t.mode + ")").join(", "));
+  if (twice.length) bad.push(twice.length + " guild tasks are listed twice: " + twice.slice(0, 4).map((t) => t.skill + " " + t.what).join(", "));
+  // the same action never comes twice in a row, no star node is unlocked twice, and steps that train a skill count down
+  const its = CK.blocks.flatMap((b) => b.items), nodes = new Map();
+  for (const b of CK.blocks) b.items.forEach((x, i) => { const p = b.items[i - 1]; if (p && p.kind === "guild" && x.kind === "guild" && p.title === x.title && p.sub === x.sub) bad.push("twice in a row: " + x.title); });
+  for (const t of its.flatMap((x) => [x.title, ...(x.stars || []).map((y) => nodeTitle(y.u))])) { const m = /nlock (an?|[0-9]+) (.+?) star nodes?/.exec(t); if (m) nodes.set(m[2], (nodes.get(m[2]) || 0) + (+m[1] || 1)); }
+  for (const c of S.upgrades.stars || []) if ((nodes.get(c.name) || 0) > c.minors.length) bad.push("the plan unlocks " + nodes.get(c.name) + " " + c.name + " star nodes, only " + c.minors.length + " are left");
+  if ((S.upgrades.stars || []).length && !nodes.size) bad.push("no step unlocks a star node: nothing was tested");
+  for (const x of its) if (x.kind === "train" && x.to && !(x.xpHr > 0) && ["Slayer", "Agility"].includes(x.block.skill)) bad.push(x.title + " doesn't count down");
+  // clothes a place asks for go on before the first step there
+  const on1 = new Set(); for (const x of its) { (x.wears || []).forEach((n) => on1.add(ckNorm(n).replace(/s$/, ""))); const miss = x.match && !x.wears ? wearAt(x.match).filter((n) => !on1.has(ckNorm(n).replace(/s$/, ""))) : []; if (miss.length) bad.push(x.title + " comes before the step to put on " + miss.join(" and ")); }
+  // hunting with bait on is the step that asks for bait
+  const bt = left.find((x) => x.kind === "guild" && BAIT_RE.test(x.match?.action || ""));
+  if (bt) { S.activity = { ...real, skill: "Hunting", action: bt.match.action.replace(BAIT_RE, ""), bait: true }; const d = ckDoing(buildChecklist()); if (!d || !BAIT_RE.test(d.match?.action || "")) bad.push("hunting with bait on shows " + (d?.title || "no step") + ", not " + bt.title); S.activity = real; }
   // click through the list: every row opens its own step, and the first row closes it again
   const rows = () => [...document.querySelectorAll("#view .ps")].filter((r) => !/Not on the plan/.test(r.textContent)), nar = planNarrow.matches, n0 = rows().length;
   if (n0 < 12) bad.push("the list has only " + n0 + " steps");
@@ -262,6 +296,7 @@ app.whenReady().then(async () => {
     try { for (const e of await win.webContents.executeJavaScript(planPage)) res.errors.push(`plan, ${width}px: ` + e); } catch (e) { res.errors.push(`plan page, ${width}px: ` + e.message); }
   }
   try { for (const e of await win.webContents.executeJavaScript(agilityPages)) res.errors.push("agility: " + e); } catch (e) { res.errors.push("agility pages: " + e.message); }
+  if (!only) try { for (const e of await win.webContents.executeJavaScript(fields)) res.errors.push("fields: " + e); } catch (e) { res.errors.push("fields: " + e.message); }
   // the switches on the Settings page (in the wide window)
   if (!only) try { for (const e of await win.webContents.executeJavaScript(toggles)) res.errors.push("settings: " + e); } catch (e) { res.errors.push("settings toggles: " + e.message); }
   win.destroy();

@@ -13,7 +13,7 @@ const lockState = (q, BON) => {
   if (ty === "ShopPurchase") return BON.ownedShop?.has(short(D.ShopPurchase)) ?? null;
   if (ty === "MasteryGuildRank") return BON.ranks?.has?.(short(D.Rank)) ? true : null; // ranks can lag a read behind: only trust a yes
   if (ty === "AstrologyEventStatistic" && BON.events) return (BON.events["MelvorBase:" + short(D.Event)] || 0) >= (D.Value || 1);
-  if (ty === "ToolbeltItemEquipped" && BON.toolbelt) return !!BON.toolbelt[short(D.Component?.Entity)]?.has(short(D.Item));
+  if (ty === "ToolbeltItemEquipped" && BON.owns) return BON.owns(D.Component?.Entity, D.Item);
   if (ty === "Level" && BON.levelOf) return BON.levelOf(D.Component?.Entity) >= D.Level;
   if (ty === "ItemStatistic" && BON.statOf) return BON.statOf(D.Statistic, D.Item) >= (D.Value || 1); // "brew 1,000 of the potion before it"
   if (ty === "HuntingAnimalStatistic" && BON.statOf) return BON.statOf(D.Statistic, D.Animal) >= (D.Value || 1);
@@ -98,7 +98,7 @@ function artisan(O, comp, skill, level, BON) {
     }
     const inputs = (r.Ingredients?.Items || []).map((i) => ({ Item: i.Item, Quantity: Math.max(1, Math.trunc(i.Quantity * (1 + ing))) * (1 - pres), keep: pres }));
     const perHr = 3600e3 / msPer;
-    return { msPer, perHr, dbl, xpPerHr: perHr * xpOf(g, r.BaseExperience), items, inputs, gpPerHr: perHr * valueOf(O, items), steps };
+    return { msPer, perHr, dbl, xpPerHr: perHr * xpOf(g, r.BaseExperience), items, inputs, gpPerHr: perHr * valueOf(O, items), steps, stepMs: interval };
   };
   const m = build(skill, O, recipes, (r) => ({
     id: r.Id, name: r.DisplayName, level: levelReq(r, skill) ?? 1, otherReqs: others(r, skill), unlocked: unlockedFor(r, skill, level, countMap.get(r.Id) > 0, BON),
@@ -432,6 +432,8 @@ function thieving(O, comp, level, BON, components) {
   const reqOk = (reqs) => (reqs || []).every((q) => { const t = short(q.Type), D = q.Data || {};
     if (t === "ShopPurchase") return BON.ownedShop.has(short(D.ShopPurchase)) || xShop.has(short(D.ShopPurchase));
     if (t === "Level") return lvlOf(D.Component?.Entity) >= D.Level;
+    // a heist's silver key counts once found; a route adds the ones it expects to have found by then (routes.js, _found)
+    if (t === "ItemStatistic" && short(D.Statistic) === "BankItemFound" && (comp._found?.[D.Item] || 0) >= (D.Value || 1) - 1e-6) return true;
     return lockState(q, BON) === true; }); // an item found, a technique level, animals trapped...
   const strip = (list) => list.map((b) => ({ ...b, ctx: { Component: b.ctx?.Component } }));
   const locs = Object.fromEntries((O.ThievingLocation || []).map((l) => [l.Id, l]));
@@ -442,6 +444,17 @@ function thieving(O, comp, level, BON, components) {
     for (const id of locs[short(r.Category)]?.AvailableDistractions || []) { const d = dist[short(id)]; if (d && reqOk(d.Requirements)) out.push(...strip(M.collectBonuses(d.Bonuses))); }
     for (const id of r.HeistBonuses || []) { const h = heist[short(id)]; if (h && reqOk(h.Requirements)) out.push(...strip(M.collectBonuses(h.Bonuses))); }
     return out;
+  };
+  // what takes stages off a heist: an Agility level, two techniques, and its own silver key (one of its common finds)
+  const itemById = (id) => (O.Item || []).find((x) => "MelvorBase:" + x.Id === id)?.DisplayName, HEISTS = new Map();
+  const heistOf = (r) => {
+    if (!r.HeistBonuses?.length) return null;
+    if (!HEISTS.has(r)) HEISTS.set(r, { stages: r.Stages, helpers: r.HeistBonuses.map((id) => heist[short(id)]).filter(Boolean).map((h) => ({
+      less: -M.collectBonuses(h.Bonuses).reduce((a, b) => a + (b.name === "FlatStages" ? b.value : 0), 0), on: reqOk(h.Requirements),
+      needs: (h.Requirements || []).map((q) => { const D = q.Data || {}, t = short(q.Type); return t === "Level" ? { skill: short(D.Component?.Entity), level: D.Level, have: lvlOf(D.Component?.Entity) }
+        : t === "AgilityTechniqueLevel" ? { technique: short(D.Technique), level: D.Level, have: M.levelFrom(M.techniqueXp, +components?.["MelvorBase:Agility"]?.Techniques?.[D.Technique] || 0, 40) }
+        : { item: D.Item, name: itemById(D.Item)?.Singular || itemById(D.Item) || short(D.Item) }; }) })) });
+    return HEISTS.get(r);
   };
   const tableAvg = (tbl, chance, F, dbl) => {
     const w = (tbl || []).reduce((a, x) => a + (x.Weight || 1), 0) || 1, out = {};
@@ -477,15 +490,16 @@ function thieving(O, comp, level, BON, components) {
   };
   // a plan counts the food a target makes you eat and picks the one that leaves the most XP after catching and cooking it
   const foods = BON.live ? [] : thievingFoods(O, BON, components);
+  const statOf = (r, extra) => statsFor(BON, "Thieving", { Category: r.Category, Recipe: r.Id, RecipeType: r.RecipeType }, [...localBonuses(r), ...takenOff(r), ...ownClothes(r, extra)]);
   const rate = (r, extra) => {
-    const g = statsFor(BON, "Thieving", { Category: r.Category, Recipe: r.Id, RecipeType: r.RecipeType }, [...localBonuses(r), ...takenOff(r), ...ownClothes(r, extra)]);
-    if (!foods.length) return rateWith(r, g, null);
+    const g = statOf(r, extra);
+    if (!foods.length) return rateWith(r, g, null, extra);
     let best = null;
     for (const f of foods) {
       const x = pace(r, g, f.bonus ? f.add : null), att = x.perHr / (x.s || 1), eaten = x.hpPerHr / f.heal, net = x.xpPerHr / (1 + eaten * f.h);
       if (!best || net > best.net * 1.01) best = { f, net, att, eaten };
     }
-    best.x = rateWith(r, g, best.f.bonus ? best.f.add : null);
+    best.x = rateWith(r, g, best.f.bonus ? best.f.add : null, extra);
     if (!best.f.bonus && !(best.eaten > 0)) return best.x;
     // one has to stay in your bank for its bonus, even when you never need to eat
     const perHr = Math.max(best.eaten, best.f.bonus ? 0.2 : 0);
@@ -505,26 +519,38 @@ function thieving(O, comp, level, BON, components) {
     const hitsHr = attHr * (1 - s) * (1 - clamp(T("DamageAvoidanceChance"))); // each fail hits for 1 to Damage unless avoided
     return { msPer, perHr, s, stealth, perc, stages, xpPerHr: (perHr / stages) * xpOf(g, r.BaseExperience), hitsHr, hpPerHr: hitsHr * ((1 + (r.Damage || 1)) / 2) };
   };
-  const rateWith = (r, g, plus) => {
-    const T = (n) => g("ThievingAction", n) + (plus?.[n] || 0), { msPer, perHr, s, stealth, perc, stages, xpPerHr, hitsHr, hpPerHr } = pace(r, g, plus);
+  // what one successful steal gives: the loot and the gold (AddPickpocketRewards)
+  const haul = (r, T, s, items, k = 1) => {
     const F = T("FlatFortune") + (s < 1 ? T("FlatFortuneUnderSuccess") : 0), dbl = clamp(T("DoublingChance"));
-    const items = {};
-    const add = (o, k = 1) => { for (const [i, q] of Object.entries(o)) items[i] = (items[i] || 0) + q * k; };
+    const add = (o) => { for (const [i, q] of Object.entries(o)) items[i] = (items[i] || 0) + q * k; };
     add(tableAvg(r.CommonDropTable, clamp((r.BaseCommonLootChance || 0) * (1 + T("PercentCommonLootChance"))), F, dbl));
     add(tableAvg(r.RareDropTable, clamp((r.BaseRareLootChance || 0) * (1 + T("PercentRareLootChance"))), F, dbl));
-    add(tableAvg(r.CompletionDropTable, 1, F, dbl), 1 / stages); // per success
-    let gold = 0;
-    if (r.CurrencyReward) {
-      const lo = Math.max(0, Math.floor((r.CurrencyReward.MinQuantity + T("FlatCurrencyReward")) * (1 + T("PercentCurrencyReward"))));
-      const hi = Math.max(lo, Math.floor((r.CurrencyReward.MaxQuantity + T("FlatCurrencyReward")) * (1 + T("PercentCurrencyReward"))));
-      gold = clamp((r.BaseCurrencyLootChance || 0) * (1 + T("PercentCurrencyLootChance"))) * (lo + hi) / 2;
-    }
-    return { msPer, perHr, dbl, food: null, inputs: picks(r), successRate: s, stealth, perception: perc, stages, xpPerHr, items, gold, gpPerHr: perHr * (valueOf(O, items) + gold), maxHit: r.Damage || 1, hitsHr, hpPerHr };
+    if (!r.CurrencyReward) return 0;
+    const lo = Math.max(0, Math.floor((r.CurrencyReward.MinQuantity + T("FlatCurrencyReward")) * (1 + T("PercentCurrencyReward"))));
+    const hi = Math.max(lo, Math.floor((r.CurrencyReward.MaxQuantity + T("FlatCurrencyReward")) * (1 + T("PercentCurrencyReward"))));
+    return (k * clamp((r.BaseCurrencyLootChance || 0) * (1 + T("PercentCurrencyLootChance"))) * (lo + hi)) / 2;
+  };
+  // an Astrology node can make a success also try every other open target of its kind in the same place (ActionTimerFiredHandler):
+  // each one rolls its own success, and gives its loot and gold but no XP
+  const nearby = (r) => O.ThievingRecipe.filter((x) => x !== r && x.Category === r.Category && x.RecipeType === r.RecipeType && unlockedFor(x, "Thieving", level, false, BON));
+  const rateWith = (r, g, plus, extra = []) => {
+    const T = (n) => g("ThievingAction", n) + (plus?.[n] || 0), { msPer, perHr, s, stealth, perc, stages, xpPerHr, hitsHr, hpPerHr } = pace(r, g, plus);
+    const F = T("FlatFortune") + (s < 1 ? T("FlatFortuneUnderSuccess") : 0), dbl = clamp(T("DoublingChance"));
+    const items = {}, add = (o, k = 1) => { for (const [i, q] of Object.entries(o)) items[i] = (items[i] || 0) + q * k; };
+    let gold = haul(r, T, s, items);
+    const also = clamp(T("SameAreaPickpocketChance"));
+    if (also > 0) for (const x of nearby(r)) { const gx = statOf(x, extra), sx = pace(x, gx, plus).s; gold += haul(x, (n) => gx("ThievingAction", n) + (plus?.[n] || 0), sx, items, also * sx); }
+    const loot = tableAvg(r.CompletionDropTable, 1, F, dbl); add(loot, 1 / stages); // per success
+    // a silver key still to find: the hours it takes on average, and what the heist takes from then on
+    let hs = heistOf(r); const k = hs?.helpers.find((h) => !h.on && h.needs[0]?.item), kHr = k ? (items[k.needs[0].item] || 0) * perHr : 0;
+    if (hs) hs = { ...hs, now: Math.max(1, r.Stages + Math.trunc(T("FlatStages"))) };
+    if (kHr > 0) hs.key = { item: k.needs[0].item, name: k.needs[0].name, less: k.less, hours: 1 / kHr, faster: stages / skipTicks(Math.max(1, r.Stages + Math.trunc(T("FlatStages")) - k.less), clamp(T("SkipStageChance"))), loot: Object.fromEntries(Object.entries(loot).map(([i, q]) => [i, q / stages])) };
+    return { msPer, perHr, dbl, food: null, inputs: picks(r), successRate: s, stealth, perception: perc, stages, xpPerHr, items, ...(hs ? { heist: hs } : {}), gold, gpPerHr: perHr * (valueOf(O, items) + gold), maxHit: r.Damage || 1, hitsHr, hpPerHr };
   };
   const m = build("Thieving", O, O.ThievingRecipe.filter(questPick), (r) => {
     const n = (succ["MelvorBase:" + r.Id] || 0) + (fail["MelvorBase:" + r.Id] || 0);
     return { id: r.Id, name: r.DisplayName, level: levelReq(r, "Thieving"), otherReqs: others(r, "Thieving"), unlocked: unlockedFor(r, "Thieving", level, (succ["MelvorBase:" + r.Id] || 0) > 0, BON),
-      key: keyFor(r), count: n, location: r.Category, targetType: r.RecipeType, lifetimeSuccess: n >= 20 ? (succ["MelvorBase:" + r.Id] || 0) / n : null };
+      key: keyFor(r), count: n, location: r.Category, place: r.Category === "MelvorBase:Quests" ? "" : locs[short(r.Category)]?.DisplayName || "", targetType: r.RecipeType, lifetimeSuccess: n >= 20 ? (succ["MelvorBase:" + r.Id] || 0) / n : null };
   }, rate, { level, timeMs: st["MelvorBase:ThievingTotalTimeSpent"], countOf: (r) => (succ["MelvorBase:" + r.Id] || 0) + (fail["MelvorBase:" + r.Id] || 0) });
   m.rerateShop = (ids, extra = []) => { xShop = new Set(ids); try { return m.rerate(extra); } finally { xShop = new Set(); } };
   // the model's msPer is per attempt, so the lifetime check above compares attempts × today's time per attempt
@@ -561,9 +587,10 @@ function hunting(O, comp, level, BON, all) {
     if (ty === "AgilityNumTechniquesLevel") return techLv.filter((l) => l >= D.Level).length >= D.NumTechniques;
     return false;
   });
-  // the basic trap of each type, used when you haven't picked one for an animal
-  const basicTrap = {};
-  for (const it of O.Item) { const tt = it.Capabilities?.["MelvorBase:HuntingTrap"]?.TrapType; if (tt && (!basicTrap[tt] || /^Basic/.test(it.Id))) basicTrap[tt] = it; }
+  // the basic trap of each type, used when you haven't picked one for an animal. A route sets BON.trapPick: the trap of each
+  // type that's worth its making (routes.js trapsFor), which goes before both
+  const basicTrap = {}, trapsOf = {};
+  for (const it of O.Item) { const tt = it.Capabilities?.["MelvorBase:HuntingTrap"]?.TrapType; if (!tt) continue; (trapsOf[tt] = trapsOf[tt] || []).push(it); if (!basicTrap[tt] || /^Basic/.test(it.Id)) basicTrap[tt] = it; }
   const st = stats(comp), trapped = st["MelvorBase:HuntingAnimalTrapped"] || {}, esc = st["MelvorBase:HuntingAnimalEscaped"] || {};
   const J = M.journal({ "MelvorBase:Hunting": comp });
   const locs = Object.fromEntries((O.HuntingLocation || []).map((l) => [l.Id, l]));
@@ -576,12 +603,12 @@ function hunting(O, comp, level, BON, all) {
     const trapItem = (id) => O.Item.find((x) => x.Id === id && x.Capabilities?.["MelvorBase:HuntingTrap"]);
     for (let i = 0; i < ids.length - 1; i++) { const a = ids[i]; if (isAnimal.has(a) && trapItem(ids[i + 1])) trapOf[a] = trapItem(ids[i + 1]); } }
   const journalBon = (L) => (O.HuntingJournalBonus || []).filter((b) => b.UnlockLevel <= L).flatMap((b) => M.collectBonuses(b.JournalModifierTemplate));
-  const rate = (a, extra, timeOnly) => {
+  const rate = (a, extra, timeOnly, withTrap) => {
     // every animal starts as discovered (HuntingAnimalJournalEntry..ctor; nothing in the game ever clears it), at journal
     // level 1, and its level stops at 25 (the entry's _levelCap; animals that aren't logged stay at 1)
     const jxp = J[a.Id] || 0, L = a.LogToJournal ? M.levelFrom(M.journalXp, jxp, JOURNAL_CAP) : 1;
     const trapless = traplessOk(a);
-    const trap = trapless ? null : trapOf[a.Id] || basicTrap[a.TrapType] || null, tb = trap?.Capabilities?.["MelvorBase:HuntingTrap"];
+    const pick = trapless ? null : BON.trapPick?.[a.TrapType] || null, trap = trapless ? null : withTrap || pick || trapOf[a.Id] || basicTrap[a.TrapType] || null, tb = trap?.Capabilities?.["MelvorBase:HuntingTrap"];
     const ctx = { Location: a.Location, Recipe: a.Id, Animal: a.Id, Tool: a.Tool, TrapType: a.TrapType };
     const g = statsFor(BON, "Hunting", ctx, [...journalBon(L), ...M.collectBonuses(tb?.TrapBonuses || []), ...(trapless ? M.collectBonuses(a.TraplessBonuses || []) : []), ...extra]), H = (n) => g("HuntingAction", n);
     const rng = (bmin, bmax, nm) => { const mn = Math.floor((bmin + H("FlatMin" + nm + "Interval") + H("Flat" + nm + "Interval")) * (1 + H("PercentMin" + nm + "Interval") + H("Percent" + nm + "Interval")));
@@ -601,7 +628,7 @@ function hunting(O, comp, level, BON, all) {
     // and the expected number of trap tries per catch (each try, caught or escaped, uses up one trap, and one bait if you use it)
     let V = 0, N = 0, K = 200; for (let k = K; k >= 0; k--) { const q = clamp(q0 + k * failStep); V = k === K ? (tTrap + (1 - q) * (1 - re) * back) / Math.max(q, 1e-6) : tTrap + (1 - q) * (1 - re) * back + (1 - q) * V; N = k === K ? 1 / Math.max(q, 1e-6) : 1 + (1 - q) * N; }
     if (timeOnly) return { perHr: 3600e3 / (surveys * survey + stepsTicks * tTrack + V), tries: N, trapChance: q0 };
-    const bait = a.PreferredBait ? { item: a.PreferredBait, ...rate(a, [...extra, ...M.collectBonuses(a.BaitModifierTemplate || [])], true) } : null; // the same hunt with its bait on
+    const bait = a.PreferredBait ? { item: a.PreferredBait, ...rate(a, [...extra, ...M.collectBonuses(a.BaitModifierTemplate || [])], true, withTrap) } : null; // the same hunt with its bait on
     const keep = clamp(H("PreservationChance"));
     // journal XP: one amount per catch, one per tracking action, including the tracking after each escape (ActiveHuntingAnimal.ProgressTracking / Trap; no bonuses apply)
     const journalPerCatch = a.LogToJournal ? (a.BaseJournalTrappingExperience || 0) + (a.BaseJournalTrackingExperience || 0) * (stepsTicks + (N - 1) * (1 - re) * skipTicks(minS, skip)) : 0;
@@ -615,7 +642,7 @@ function hunting(O, comp, level, BON, all) {
       items[x.Item] = (items[x.Item] || 0) + clamp(x.Chance ?? 1) * e / n;
     }
     const perHr = 3600e3 / cycleMs; // catches per hour
-    return { msPer: cycleMs, perHr, successRate: 1, bait, trapChance: q0, journalLevel: L, journalPerCatch, trap: trapless ? "no trap (trapless)" : trap?.DisplayName?.Singular || trap?.Id || null, trapless,
+    return { msPer: cycleMs, perHr, successRate: 1, bait, trapChance: q0, journalLevel: L, journalPerCatch, trap: trapless ? "no trap (trapless)" : trap?.DisplayName?.Singular || trap?.Id || null, trapless, ...(pick && !/^Basic/.test(pick.Id) ? { picked: pick.DisplayName?.Plural || pick.DisplayName?.Singular } : {}),
       inputs: trap ? [{ Item: "MelvorBase:" + trap.Id, Quantity: N * (1 - keep), keep }] : undefined, trapsPerCatch: trap ? N * (1 - keep) : 0,
       xpPerHr: perHr * xpOf(g, a.BaseExperience) * mMean, items, gpPerHr: perHr * valueOf(O, items) };
   };
@@ -625,6 +652,11 @@ function hunting(O, comp, level, BON, all) {
       count: t, escapes: e, location: a.Location };
   }, rate, { level, timeMs: st["MelvorBase:HuntingTotalTimeSpent"], countOf: (a) => trapped["MelvorBase:" + a.Id] || 0 });
   const b = BON.bag("Hunting");
+  // every trap of each type on the highest animal it's for (seen: what's open to you): hours a catch and traps used up
+  m.trapWays = (seen, extra = []) => Object.entries(trapsOf).map(([type, L]) => {
+    const a = O.HuntingAnimal.filter((x) => x.TrapType === type && seen(x) && !traplessOk(x)).sort((x, y) => levelReq(y, "Hunting") - levelReq(x, "Hunting"))[0];
+    return a && { type, ways: L.map((it) => { const x = rate(a, extra, false, it); return { trap: it, id: "MelvorBase:" + it.Id, h: 1 / x.perHr, qty: x.trapsPerCatch, perHr: x.perHr }; }) };
+  }).filter(Boolean);
   m.calibration = `from your journal levels, selected traps and gear: ${pc(b.SkipTrackingStepChance)} skip a tracking step, ×${(1 + (b.PercentXPGained || 0)).toFixed(2)} XP`;
   m.note = "One catch is survey, track, then trap. Every try uses up a trap, caught or escaped, unless the trap is kept. Bigger animals give more XP and items, and their size grows with your journal level. Bait isn't counted." + lifeNote(m);
   return m;
@@ -675,7 +707,8 @@ function farming(O, comp, level, BON, plotsIn) {
   const m = build("Farming", O, O.FarmingRecipe, (r) => ({ id: r.Id, name: r.DisplayName, level: levelReq(r, "Farming"), otherReqs: others(r, "Farming"), category: r.Category,
     unlocked: unlockedFor(r, "Farming", level, (harvested["MelvorBase:" + r.Id] || 0) > 0, BON) }), rate, { level });
   m.passive = true;
-  m.mill = require("./farmplan").millOf(O, comp, BON);
+  m.millWith = (extra) => require("./farmplan").millOf(O, comp, BON, extra);
+  m.mill = m.millWith([]);
   const b = BON.bag("Farming");
   m.calibration = `using all your plots in each category; +${b.FlatPestProtection || 0} pest protection, ${pc(b.DoublingChance)} double harvest, ×${(1 + (b.PercentXPGained || 0)).toFixed(2)} XP from your gear`;
   m.note = "Yield is reduced by pests and disease unless protected (game rule). The compost and water you give your plots are counted, as long as you can keep the compost coming.";

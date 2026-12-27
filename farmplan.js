@@ -254,7 +254,7 @@ function farmPlan({ O, components, BON, levelOf, bank, models = [] }) {
     if (x.owned && r) {
       const now = rate(r, { compost: x.curCompost || x.selCompost, watered: x.watered || x.autoWater, auto: { plant: x.autoPlant, compost: x.autoCompost, water: x.autoWater, harvest: x.autoHarvest } });
       row.xpHr = now.xpHr; row.netHr = now.netHr; row.manualHr = now.manualHr; row.wineHr = now.wineHr; row.yield = now.yield; row.automatable = now.autoOk;
-      if ((x.autoPlant || x.autoCompost || x.autoWater || x.autoHarvest) && !now.autoOk) row.warn = "automation is on but you don't have the Farmhand for " + nm(r.Id);
+      if ((x.autoPlant || x.autoCompost || x.autoWater || x.autoHarvest) && !now.autoOk) row.warn = `${r.DisplayName || nm(r.Id)} needs ${shopOf(r.AutomationRequirements).map(shopName)[0] || "a Farmhand"} to automate`;
     }
     return row;
   });
@@ -284,15 +284,17 @@ function farmPlan({ O, components, BON, levelOf, bank, models = [] }) {
       const unlocked = level >= lvlReq(r) && reqsMet(r.Requirements);
       const growing = plotRows.filter((p) => p.owned && p.cropId === r.Id).length, fl = r.BonusesWhenGrown ? flowerGain(r) : null;
       const seedLast = x.seeds.length && owned[cat] ? Math.min(...x.seeds.map((s) => s.qty > 0 ? have(s.id) / (s.qty * x.cyclesHr * owned[cat]) : Infinity)) : null;
-      return { id: r.Id, name: r.DisplayName, icon: cropIcon(r), level: lvlReq(r), unlocked, growing,
+      // seeds for a day in the bank, a shop that sells them, or a way that takes under a quarter of your time (the same rule as the Farming route)
+      const sources = seedSources((r.Ingredients?.Items || [])[0]?.Item), canSow = cat === "CompostBins" || x.seeds.every((s) => { const hr = s.qty * x.cyclesHr; return have(s.id) >= hr * 24 || sources.some((y) => y.shop || (y.perHr || 0) * 0.25 >= hr); });
+      return { id: r.Id, name: r.DisplayName, icon: cropIcon(r), level: lvlReq(r), unlocked, canSow, growing,
         product: r.Product?.Item ? nm(r.Product.Item) : null, productId: r.Product?.Item ? short(r.Product.Item) : null, productIcon: r.Product?.Item ? icon(r.Product.Item) : null, growH: x.growMs / 3.6e6, regrows: x.regrows, regrowH: x.regrows ? (x.cycleMs - x.growMs) / x.regrows / 3.6e6 : 0, ...(fl ? { bloomH: x.bloomMs / 3.6e6, bonusXpHr: fl.xpHr, bonusGpHr: fl.gpHr } : {}),
         xpHarvest: x.xpHarvest, xpHr: x.xpHr, harvestsHr: x.perHr, yield: x.yield, yieldBare: bare.yield, pest: x.pest, dis: x.dis, gpHr: x.grossHr, netHr: x.netHr, manualHr: x.manualHr, costHr: x.costHr,
-        sources: seedSources((r.Ingredients?.Items || [])[0]?.Item),
+        sources,
         seeds: x.seeds.map((s) => ({ name: nm(s.id), id: s.id, qty: s.qty, have: have(s.id), icon: icon(s.id) })), seedHours: seedLast, wineHr: x.wineHr, winePer: x.winePer,
         automatable: x.autoOk, farmhand: shopOf(r.AutomationRequirements).map(shopName)[0] || null, freeWater: x.freeWater, sprinklers: shopOf(r.FreeAutoWateringRequirements).map(shopName)[0] || null,
         flowerBonus: r.BonusesWhenGrown ? (r.BonusesWhenGrown.Component || []).map((b) => ({ stat: b.Stat?.Name, value: b.Value })) : null };
     });
-    const open = rows.filter((r) => r.unlocked);
+    const open = rows.filter((r) => r.unlocked && r.canSow);
     const bestXp = open.slice().sort((a, b) => b.xpHr - a.xpHr || (b.bonusXpHr || 0) - (a.bonusXpHr || 0) || (b.bonusGpHr || 0) - (a.bonusGpHr || 0))[0] || null, bestGp = open.slice().sort((a, b) => b.netHr - a.netHr)[0] || null;
     if (bestXp) bestXp.bestXp = true; if (bestGp) bestGp.bestGp = true;
     const next = O.FarmingPlot.filter((p) => short(p.Category) === cat && !plotRows.find((x) => x.id === p.Id)?.owned).sort((a, b) => lvlReq(a) - lvlReq(b))[0];
@@ -323,7 +325,8 @@ function farmPlan({ O, components, BON, levelOf, bank, models = [] }) {
   });
 
   // ---- totals: now (what's planted, your settings) vs every owned plot on its best XP crop ----
-  const nowXp = plotRows.reduce((a, x) => a + (x.owned && x.state !== "empty" ? x.xpHr || 0 : 0), 0);
+  // (a ripe plot stands still until you harvest it)
+  const nowXp = plotRows.reduce((a, x) => a + (x.owned && x.state !== "empty" && x.state !== "ready" ? x.xpHr || 0 : 0), 0);
   const nowGp = plotRows.reduce((a, x) => a + (x.owned && x.state !== "empty" ? x.netHr || 0 : 0), 0);
   const bestOf = (c, k) => c.rows.filter((r) => r.unlocked).reduce((m, r) => Math.max(m, r[k] || 0), 0);
   const bestXpHr = categories.reduce((a, c) => a + c.owned * bestOf(c, "xpHr"), 0);
@@ -350,7 +353,7 @@ function farmPlan({ O, components, BON, levelOf, bank, models = [] }) {
       const best = c.rows.filter((r) => r.unlocked).sort((a, b) => b.netHr - a.netHr)[0];
       if (best) { xpHr = best.xpHr; gpHr = best.yield * best.harvestsHr * compostWorth(best.id) - best.costHr; why = "makes " + best.yield.toFixed(0) + " " + best.name + " a day, each worth about " + Math.round(compostWorth(best.id)) + " GP of extra harvest"; }
     } else {
-      const bx = c.rows.filter((r) => r.unlocked).sort((a, b) => b.xpHr - a.xpHr)[0];
+      const bx = c.rows.filter((r) => r.unlocked && r.canSow).sort((a, b) => b.xpHr - a.xpHr)[0];
       if (bx) { xpHr = bx.xpHr; gpHr = bx.netHr; why = "grow " + bx.name; }
     }
     const short_ = Math.max(0, np.cost - gold);
@@ -376,8 +379,8 @@ function farmPlan({ O, components, BON, levelOf, bank, models = [] }) {
     const c = catBy[x.category];
     if (x.state === "empty") (empty[x.category] = empty[x.category] || []).push(x);
     // the game tries an auto-harvest once, when the crop ripens: if Wine was short then, it waits for you
-    if (x.state === "ready") together(["ready", x.category, x.cropId, x.autoHarvest].join("|"), x, (w) => ({ kind: "warn", icon: x.icon, title: `Harvest ${w}`, sub: x.crop + (x.autoHarvest ? " · auto-harvest missed it (probably no Wine then) and won't try again" : "") }));
-    if (x.warn) together(["warn", x.category, x.warn].join("|"), x, (w) => ({ kind: "warn", icon: x.icon, title: `Check ${w}`, sub: x.warn }));
+    if (x.state === "ready") together(["ready", x.category, x.cropId, x.autoHarvest].join("|"), x, (w) => ({ kind: "bad", icon: x.icon, title: `Harvest ${w}`, sub: x.warn || x.crop + (x.autoHarvest ? " · auto-harvest missed it (probably no Wine then) and won't try again" : "") }));
+    else if (x.warn && x.state !== "empty") together(["warn", x.category, x.warn].join("|"), x, (w) => ({ kind: "info", icon: x.icon, title: `Harvest ${w} by hand when ripe`, sub: x.warn }));
     if (c && x.cropId && c.bestXp && x.crop !== c.bestXp && x.category !== "CompostBins") {
       const best = c.rows.find((r) => r.name === c.bestXp), mine = c.rows.find((r) => r.id === x.cropId);
       if (best && mine && best.xpHr > mine.xpHr * 1.05) { const k = x.category + "|" + x.cropId; (better[k] = better[k] || { best, mine, plots: [] }).plots.push(x.name); }
@@ -418,12 +421,15 @@ function farmPlan({ O, components, BON, levelOf, bank, models = [] }) {
   const handWins = autoGp > 0 && handGp > 0 && autoGp > handGp;
   if (!handWins && wineHr > 0 && winHave / wineHr < 24) tips.push({ kind: winHave / wineHr < 8 ? "bad" : "warn", icon: icon(WINE), title: "Get more Wine", sub: `runs out in ${(winHave / wineHr).toFixed(0)} h · ${wineHr.toFixed(1)} Wine/hr for automation` });
   for (const c of categories) for (const r of c.rows.filter((y) => y.growing && y.seedHours === 0)) tips.push({ kind: "bad", icon: icon(r.seeds[0]?.id), title: `Get ${r.seeds[0]?.name || "seeds"}`, sub: `none left: ${r.name} won't replant${src(r) ? " · " + src(r) : ""}` });
-  for (const c of categories) for (const r of c.rows.filter((y) => y.growing && y.seedHours > 0 && y.seedHours < 24)) tips.push({ kind: r.seedHours < 8 ? "warn" : "info", icon: icon(r.seeds[0]?.id), title: `Get more ${r.seeds[0]?.name}`, sub: `lasts ${r.seedHours.toFixed(0)} h · ${plotsTxt(c.id, c.owned)}` });
+  for (const c of categories) for (const r of c.rows.filter((y) => y.growing && y.seedHours > 0 && y.seedHours < 24 && !Object.values(better).some((b) => b.mine === y || b.mine?.name === y.name))) tips.push({ kind: r.seedHours < 8 ? "warn" : "info", icon: icon(r.seeds[0]?.id), title: `Get more ${r.seeds[0]?.name}`, sub: `lasts ${r.seedHours.toFixed(0)} h · ${plotsTxt(c.id, c.owned)}` });
 
   const mill = grainMill();
   if (mill?.owned) {
     const b = mill.best;
-    if (b && !mill.active) { const w = b.inputs[0]; tips.push({ kind: "warn", icon: mill.icon, title: "Turn on the Grain Mill", sub: `${b.name} · you have ${K(w.bank + w.stored)} ${w.name}`, gain: "+" + Math.round(b.xpHr) + " XP/hr", xp: b.xpHr }); }
+    // it only grinds what is in its own storage, and your Mill farm fills that with each harvest
+    const on = mill.recipes.find((r) => r.selected) || b, low = on && on.supplied < 1 && on.hoursStored < 24 ? on.inputs.filter((i) => i.bank > 0).sort((x, y) => x.stored / x.perHr - y.stored / y.perHr)[0] : null;
+    if (b && !mill.active) { const w = b.inputs[0]; tips.push({ kind: "warn", icon: mill.icon, title: "Turn on the Grain Mill", sub: `${b.name} · ` + (b.hoursStored < 24 && w.bank > 0 ? `put ${w.name} in it first, you have ${K(w.bank)}` : `it holds ${K(w.stored)} ${w.name}`), gain: "+" + Math.round(b.xpHr) + " XP/hr", xp: b.xpHr }); }
+    else if (low) tips.push({ kind: on.hoursStored < 8 ? "warn" : "info", icon: icon(low.id), title: `Put ${low.name} in the Grain Mill`, sub: `${on.hoursStored < 0.5 ? "it has none left" : `runs out in ${on.hoursStored.toFixed(0)} h`} · you have ${K(low.bank)}` });
     if (mill.ready?.qty > 0) tips.push({ kind: "info", icon: icon(mill.ready.id), title: `Collect ${K(mill.ready.qty)} ${mill.ready.name}`, sub: "from the Grain Mill" });
   }
   // what can't wait first, then the biggest gain (the Plan shows the first ones)
@@ -440,11 +446,12 @@ function farmPlan({ O, components, BON, levelOf, bank, models = [] }) {
 }
 
 // the Grain Mill's XP while it runs (it grinds next to anything else; one Mill farm plot keeps it going): null when it's off
-function millOf(O, comp, BON) {
+// extra: bonuses to count on top (what an upgrade would make it)
+function millOf(O, comp, BON, extra = []) {
   try {
     const b = Buffer.from(comp?.GrainMill?._raw || "", "hex"); if (b.length < 15 || !b[0] || !b[14]) return null;
     const id = short(readStr(b, 15)[0]), r = (O.GrainMillRecipe || []).find((x) => x.Id === id); if (!r || !ownedPlotsIn(O, comp)["MelvorBase:MillFarm"]) return null;
-    const S = statsFor(BON, "Farming", { Recipe: "MelvorBase:" + r.Id }, []), ms = Math.floor((300000 + S("GrainMill", "FlatInterval")) * (1 + S("GrainMill", "PercentInterval")));
+    const S = statsFor(BON, "Farming", { Recipe: "MelvorBase:" + r.Id }, extra), ms = Math.floor((300000 + S("GrainMill", "FlatInterval")) * (1 + S("GrainMill", "PercentInterval")));
     return { name: r.DisplayName, xpHr: (r.BaseExperience * (1 + S("Experience", "PercentXPGained")) * 3600000) / ms };
   } catch { return null; }
 }

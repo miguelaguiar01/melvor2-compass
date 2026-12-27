@@ -10,10 +10,7 @@ function levelReq(recipe, skill) {
   }
   return null;
 }
-const spaced = (id) => short(id).replace(/([a-z])([A-Z0-9])/g, "$1 $2").replace(/ P([0-9])([A-Z])$/, " P$1-$2");
-// kills, catches and clears in words, like statReq in mechanics.js (which also knows how many you have)
-const statName = (q) => { const D = q.Data || {}, n = D.Value || 1, many = n > 1 ? "s" : ""; return { EnemyStatistic: () => /TasksCompleted$/.test(D.Statistic) ? `Finish ${n > 1 ? n : "a"} ${spaced(D.Enemy)} Slayer task${many}` : `Kill ${n} ${spaced(D.Enemy)}`, HuntingAnimalSpecies: () => `Trap ${n > 1 ? n : "a"} ${spaced(D.Species)}`, DungeonStatistic: () => `Clear ${spaced(D.Dungeon)} ${n} time${many}` }[short(q.Type)]?.(); };
-const reqName = (q) => short(q.Type) === "MasteryGuildRank" ? "the guild rank " + spaced(q.Data?.Rank) : statName(q) || (short(q.Type) === "ItemStatistic" ? Number(q.Data.Value).toLocaleString("en-GB") + " " + spaced(q.Data.Item) + " first" : short(q.Type) === "Level" ? short(q.Data?.Component?.Entity) + " " + q.Data?.Level : short(q.Type) === "ToolbeltItemEquipped" ? spaced(q.Data.Item) + " on your toolbelt" : short(q.Type) === "AnyOf" ? q.Data.Any.map((a) => (short(a.Type) === "Level" ? short(a.Data?.Component?.Entity) + " " + a.Data?.Level : short(a.Type))).join(" or ") : short(q.Type));
+const { needText: reqName } = require("./names"); // a lock in words: "Ruby Studies from the shop", "Agility 50"
 // what an action needs besides its own skill's level (a heist can ask for Agility 50 on top of its Thieving level)
 const otherReqs = (recipe, skill) => (recipe.Requirements || []).filter((r) => r.Type !== "MelvorBase:Level" || (skill && short(r.Data?.Component?.Entity) !== skill)).map(reqName);
 // what one of a toolbelt's stacked items (a lockpick, a sightings log) costs per use: ActiveToolbeltSlot uses one up each
@@ -31,9 +28,16 @@ function sightingsLog(O, r) {
 
 let PRICE = null;
 const price = (O, item) => {
-  if (!PRICE) { PRICE = {}; for (const it of O.Item) if (it.SellsFor?.Currency === "MelvorBase:GoldPieces") PRICE["MelvorBase:" + it.Id] = it.SellsFor.Quantity; }
+  if (!PRICE) { PRICE = {}; for (const it of O.Item) if (it.SellsFor?.Currency === "MelvorBase:GoldPieces" && !KEEP.test(it.Description || "")) PRICE["MelvorBase:" + it.Id] = it.SellsFor.Quantity; }
   return PRICE[item] || 0;
 };
+// "Keep this item. It will become openable soon." (Drake Nest, Lemon Chest...): the game says not to sell it, so it's no gold.
+// realPrice = what the shop would pay all the same (guild tasks for the value of what you gather count that)
+const KEEP = /Keep this item/i, ITEMS = new WeakMap();
+const itemOf = (O, id) => { let m = ITEMS.get(O); if (!m) ITEMS.set(O, (m = new Map(O.Item.map((i) => ["MelvorBase:" + i.Id, i])))); return m.get(id); };
+const keepIt = (O, id) => KEEP.test(itemOf(O, id)?.Description || "");
+const realPrice = (O, id) => { const s = itemOf(O, id)?.SellsFor; return s?.Currency === "MelvorBase:GoldPieces" ? s.Quantity : 0; };
+const keptGp = (O, r) => Object.entries(r.items || {}).reduce((a, [id, n]) => a + (keepIt(O, id) ? n * r.perHr * realPrice(O, id) : 0), 0);
 
 function stats(comp) {
   const st = comp?.Statistics;
@@ -172,7 +176,7 @@ function mining(O, comp, level, BON) {
   const shared = (r) => rocks.filter((x) => x.Product.Item === r.Product.Item).length > 1;
   const directly = (q) => {
     const t = short(q.Type), D = q.Data || {};
-    if (t === "ToolbeltItemEquipped") return BON?.equipped?.has(short(D.Item)) ? true : null;
+    if (t === "ToolbeltItemEquipped") return BON?.equipped?.has(short(D.Item)) || BON?.owns?.("Mining", D.Item) ? true : null;
     if (t === "AgilityCourseStatistic") { const ag = BON?.components?.["MelvorBase:Agility"]; if (!ag) return null; return ((stats(ag)[D.Statistic] || {})[D.Course] || 0) >= D.Value; }
     return null;
   };
@@ -276,6 +280,15 @@ function fishing(O, comp, level) {
   };
 }
 
+// rows that only want something you own put on (a sightings log, the Mage Tower's robes): `wear` = what
+const WEARS = new WeakMap();
+function markWear(O, BON, list) {
+  if (!BON?.owns) return list;
+  if (!WEARS.has(O)) { const m = new Map(); for (const T of ["WoodcuttingRecipe", "MiningRecipe", "HuntingAnimal", "ThievingRecipe", "ArtisanRecipe"]) for (const r of O[T] || []) { const q = (r.Requirements || []).filter((x) => short(x.Type) === "ToolbeltItemEquipped"); if (q.length) m.set(r.Id, q.map((x) => x.Data)); } WEARS.set(O, m); }
+  const need = WEARS.get(O), nameOf = (id) => { const n = (O.Item || []).find((i) => i.Id === short(id))?.DisplayName; return n?.Singular || n || short(id); };
+  for (const m of list) for (const r of m.rows || []) { const L = r.unlocked && (need.get(r.id) || []).filter((D) => !BON.toolbelt?.[short(D.Component?.Entity)]?.has(short(D.Item))); if (L?.length) r.wear = L.map((D) => nameOf(D.Item)); }
+  return list;
+}
 function allModels(game, components, levelOf, BON) {
   const O = game.Objects, out = [];
   const GS = BON ? require("./gearskills") : null;
@@ -286,7 +299,7 @@ function allModels(game, components, levelOf, BON) {
     try { const m = fn(O, comp, levelOf(comp.Experience), BON); if (m) out.push(m); }
     catch (e) { out.push({ skill, title: skill, error: String(e), rows: [] }); }
   }
-  return out;
+  return markWear(O, BON, out);
 }
 
 // Quest-only recipes (Fortress Wall, Braziers, Warm Hat...) are left out of every model; quests.js flips QM.on for one
@@ -296,4 +309,4 @@ const QM = { on: false };
 const onStep = (q) => q.Type === "MelvorBase:QuestStepActive";
 const isQuestOnly = (r) => r.Category === "MelvorBase:Quests" || (r.DisplayRequirements || []).some(onStep) || (r.Requirements || []).some(onStep);
 function questPick(r) { return isQuestOnly(r) === QM.on; }
-module.exports = { QM, questPick, allModels, mining, MINING_SIDE, stats, statsFor, levelReq, short, price, miningStats, swingsPerSuccess, isUnlocked, otherReqs, reqName, beltUse };
+module.exports = { QM, questPick, allModels, mining, MINING_SIDE, stats, statsFor, levelReq, short, price, miningStats, swingsPerSuccess, isUnlocked, otherReqs, reqName, beltUse, markWear, keepIt, realPrice, keptGp };

@@ -5,7 +5,8 @@ const { allModels } = require("./models");
 const { extraModels } = require("./skills2");
 const { combatModel } = require("./combat");
 
-const levelOfFor = (xpTable) => (x) => { let l = 1; while (l < 120 && xpTable[l + 1] <= x) l++; return l; };
+// (the game stops at 99: ExperienceComponent's cap. XP runs on, Hitpoints and levels don't)
+const levelOfFor = (xpTable) => (x) => { let l = 1; while (l < 99 && xpTable[l + 1] <= x) l++; return l; };
 
 // routes.js input: { components, guildRanks, bestGpHr, xpTable, plan } (plan = the Plan settings: shop, keepGold, careful)
 function routeEnv(game, p) {

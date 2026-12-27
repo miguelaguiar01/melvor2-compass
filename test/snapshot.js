@@ -1,9 +1,12 @@
 // Turns /api/state into something comparable run to run, and lists the differences between two of them.
 
-// fields that change every run by nature (clock times, timings, thread counts, cache keys)
-const DROP_KEYS = new Set(["at", "updatedAt", "saveWrittenAt", "saveSeenAt", "gameDataAt", "perf", "computeMs", "ms", "threads", "key", "cached", "computing", "lastMs",
-  "simStats", // how many fight simulations ran: depends on how the work was split across threads, not on the plan
-]);
+// Fields that change every run by nature (clock times, timings, thread counts, cache keys), by their exact place. Never by
+// name alone: "key" and "at" are also a chest's key and the hour a crop is planted, and those must be compared
+const DROP = [
+  /^(updatedAt|saveWrittenAt|saveSeenAt|gameDataAt|perf)$/,
+  /^(routes|master|combatPlan|agility)\.(at|key|computeMs|threads|perf|cached|computing|lastMs|simStats)$/, // simStats: how many fights were simulated depends on how the work was split
+  /^saves\.list\[\d+\]\.at$/,
+];
 // top-level parts that depend on the moment, not on the save: XP history, rate checks, app/game version, errors
 // (errors are checked on their own by the test; gains has its own unit test)
 const DROP_TOP = new Set(["history", "checks", "check", "app", "game", "lastError", "problem", "combatLive", "gains"]);
@@ -23,9 +26,9 @@ function normalize(x, top = true, p = "") {
   if (x && typeof x === "object") {
     const o = {};
     for (const k of Object.keys(x).sort()) {
-      if (DROP_KEYS.has(k) || (top && DROP_TOP.has(k))) continue;
+      if (top && DROP_TOP.has(k)) continue;
       const q = p ? p + "." + k : k;
-      if (VOLATILE.some((re) => re.test(q))) continue;
+      if (DROP.some((re) => re.test(q)) || VOLATILE.some((re) => re.test(q))) continue;
       o[k] = normalize(x[k], false, q);
     }
     return o;

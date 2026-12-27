@@ -296,7 +296,8 @@ function guildSim(O, D, components, S) {
     if (ty === "AgilityNumTechniquesLevel") return { pts, num: d.NumTechniques, level: d.Level };
     if (ty === "ItemStatistic" && /AgilityItemGained/.test(d.Statistic)) return { pts, f: (s) => (s.gained[d.Item] || 0) >= d.Value };
     if (ty === "AgilityCourseStatistic") return { pts, f: (s) => (s.done[d.Course] || 0) >= d.Value };
-    const now = ty === "ItemStatistic" ? ((S[d.Statistic] || {})[d.Item] || 0) >= d.Value : false; // shortcuts, pet: only if already done
+    // a pet you have counts; the others only if already done
+    const now = ty === "ItemStatistic" ? ((S[d.Statistic] || {})[d.Item] || 0) >= d.Value : ty === "PetUnlocked" ? M.petFound(components[d.Component?.Entity]?.Pets?.[d.Pet]) : false;
     return { pts, f: () => now, fixed: true };
   });
   const settled = conds.reduce((a, c) => a + (c.fixed && c.f() ? c.pts : 0), 0), moving = conds.filter((c) => c.f && !c.fixed), counts = conds.filter((c) => c.num != null);
@@ -349,12 +350,12 @@ function runRoute(D, G, init, info, opt, ctl = {}) {
   let lastRank = from ? from.lastRank : derive(D, G, state, opt).rankIdx;
   const done = (st) => st.L >= 99 && D.techs.every((t) => (state.txp[t.id] || 0) >= TXP40);
   // where the step you're on ends (noted once, when it does)
-  const close = () => { const last = steps[steps.length - 1]; if (last && !last.buy) { last.endTl = Object.fromEntries(D.techs.map((t) => [t.id, tLevel(state.txp[t.id] || 0)])); last.endTxp = Object.fromEntries(D.techs.map((t) => [t.id, state.txp[t.id] || 0])); last.endL = agLevel(state.xp); } };
+  const close = () => { const last = steps[steps.length - 1]; if (last && !last.buy) { last.endTl = Object.fromEntries(D.techs.map((t) => [t.id, tLevel(state.txp[t.id] || 0)])); last.endTxp = Object.fromEntries(D.techs.map((t) => [t.id, state.txp[t.id] || 0])); last.endL = agLevel(state.xp); last.xp = state.xp - last.x0; } };
   const acc = (P, e, dt, st, why) => {
     const last = steps[steps.length - 1];
     const early = !!opt.cap && st.L < opt.cap.to; // the part you can do before your Hitpoints go up is a step of its own
     let r = last && last.path === P.id && !last.buy && !!last.safeNow === early ? last : null;
-    if (!r) { close(); r = { ...(early ? { safeNow: true } : {}), path: P.id, name: P.name, course: P.course.name, kind: P.kind, startLevel: st.L, startTl: { ...st.tl }, hours: 0, marks: 0, hp: 0, laps: 0, gp: 0, tokens: 0, maxHit: 0, why }; steps.push(r); }
+    if (!r) { close(); r = { ...(early ? { safeNow: true } : {}), path: P.id, x0: state.xp, name: P.name, course: P.course.name, kind: P.kind, startLevel: st.L, startTl: { ...st.tl }, hours: 0, marks: 0, hp: 0, laps: 0, gp: 0, tokens: 0, maxHit: 0, why }; steps.push(r); }
     r.hours += dt; r.laps += e.laps * dt; r.marks += e.marks * e.laps * dt; r.hp += e.hp * e.laps * dt;
     r.gp += (e.tickets || 0) * D.ticketGp * e.laps * dt; r.tokens += (e.tokens || 0) * e.laps * dt;
     r.maxHit = Math.max(r.maxHit, e.maxHit);
@@ -613,7 +614,7 @@ function agilityPlan(O, components, opts = {}) {
       const tries = laters.flatMap((later, i) => [{ now, to: 0, later }, ...laters.slice(i + 1).map((e) => ({ now, to: later <= now ? 99 : 0, later, end: e }))]);
       for (const t of tries) {
         const later = t.end || t.later; cap = t;
-        wait = deadly(free.r, later) ? search({ ...opt, cap }, end, [free.plan, guidePlan(D, kind)], w) : free;
+        wait = deadly(free.r, t.later) ? search({ ...opt, cap }, end, [free.plan, guidePlan(D, kind)], w) : free;
         if (wait.r.done) break;
       }
       pool.push(...wait.was);
@@ -739,7 +740,7 @@ function report(D, G, init, info, now0, bank, stewOn, scen) {
       }
       s.until = parts.join(", ") || "a short top-up";
       s.ranks = [];
-      delete s.startTl; delete s.endL;
+      delete s.startTl; delete s.endL; delete s.x0;
     }
     r.ranks = r.ranks.filter((k, i, a) => a.findIndex((x) => x.rank === k.rank) === i);
     for (const k of r.ranks) { const st = r.steps.find((x) => !x.buy && x.endHours >= k.hours - 1e-6) || r.steps[r.steps.length - 1]; if (st) (st.ranks = st.ranks || []).push(k.rank); }

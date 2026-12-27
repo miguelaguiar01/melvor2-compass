@@ -1,5 +1,22 @@
 [
   {
+    "version": "0.3.12",
+    "date": "2026-12-27",
+    "title": "More guild tasks and a shorter Plan",
+    "changes": [
+      "The Plan gets gloves, rings, tools and clothes where they save more time than they take.",
+      "It brews skill potions and says which guild task to put them on for.",
+      "Fights use the gear you can make by then, and tools come as soon as you can afford them.",
+      "Many more guild tasks have a place in the Plan. The ones left out say why.",
+      "A new Completion page shows how far you are from 100%. The Full plan ends with the items and enemies still missing.",
+      "Steps list their materials with what you have, what's short and how to get the rest.",
+      "Heists count their stages, helpers and silver keys, and risky stealing carries a warning.",
+      "Upgrades lists the items in your bank that nothing needs.",
+      "Locked things say what they need, in the game's own names.",
+      "XP/hr is right after a break, and switching characters keeps each one's history."
+    ]
+  },
+  {
     "version": "0.3.11",
     "date": "2026-12-23",
     "title": "A clearer Plan",

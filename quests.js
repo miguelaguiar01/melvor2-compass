@@ -17,6 +17,7 @@ const GS = require("./gearskills");
 const S2 = require("./skills2");
 const { guildModel } = require("./guild");
 const { autoEatShare, rowRisk } = require("./danger");
+const M = require("./mechanics"), names = require("./names");
 const { short } = MD;
 
 function decodeQuests(hex) {
@@ -106,7 +107,7 @@ function questModel(opts) {
   // "can a single hit kill you" counts as unsafe there
   const CG0 = opts.cpGuild && !opts.cpGuild.error && opts.cpGuild.rows ? opts.cpGuild : null;
   const qFights = (CG0?.questRows || []);
-  const CG = CG0 ? { ...CG0, rows: [...CG0.rows, ...qFights.map((r) => ({ ...r, safe: r.hitSafe }))] } : null;
+  const CG = CG0 ? { ...CG0, rows: [...CG0.rows, ...qFights].map((r) => ({ ...r, safe: r.hitSafe ?? r.safe })) } : null;
 
   // goals of every quest not finished yet, plus the levels each quest asks for, rated by the guild engine
   const order = (O.Quest || []).filter((q) => live[q.Id]);
@@ -204,6 +205,13 @@ function questModel(opts) {
     }
     return out.length ? out : locked;
   };
+  const STAT = Object.assign({}, ...Object.values(components).filter((c) => c?.Statistics).map((c) => MD.stats(c)));
+  // dropped by an enemy you can't fight yet: who, where and what opens the place
+  const lockedDrop = (it) => {
+    const by = require("./routes").droppedBy(O, it); if (!by) return null;
+    const area = (O.CombatArea || []).find((a) => by.endsWith(" in " + a.DisplayName)), miss = area ? M.reqStatus(area.UnlockRequirements, components, levelOf, STAT, O).filter((m) => !(m.shop && BON.ownedShop?.has(short(m.shop)))) : [];
+    return "dropped by " + by + (miss.length ? ", which needs " + names.needList(miss) : ", which you can't fight safely yet");
+  };
   const lockedSource = (it) => {
     let best = null;
     for (const m of models) for (const r of m.rows) if (!r.unlocked && (r.items || {})[it] > 0 && (!best || (r.level || 0) < (best.r.level || 0))) best = { skill: m.skill, r };
@@ -248,7 +256,8 @@ function questModel(opts) {
       if (ok && opts.careful && !c.risk && (!safe || total < safe.total - 1e-9)) safe = { c, total };
     }
     if (safe && best.c.risk && safe.total <= Math.max(3 * best.total, best.total + 2)) best = safe;
-    if (!best) { const rl = riskyLoot(it); return { ...label, hours: null, why: lockedSource(it) || (rl ? "only from an enemy that hits too hard for you right now: " + rl.text : "nothing you can do right now makes it (shop, drop or a later unlock)") }; }
+    if (!best) { const rl = riskyLoot(it); return { ...label, hours: null, why: lockedSource(it) || (rl ? "only from an enemy that hits too hard for you right now: " + rl.text : lockedDrop(it) || "nothing you can do right now gives it") }; }
+    if (!commit) return { ...label, hours: best.total }; // only comparing: the whole chain counts, materials of materials too
     const { c } = best, sub = [], tr = c.after ? trainFor(c.after) : [], own = c.own(n) + tr.reduce((a, q) => a + (q.h || 0), 0);
     if (commit) for (const q of tr) vxp[q.sk] = Math.max(vxp[q.sk] || 0, XP_TABLE[q.lv] || 0);
     if (commit) for (const i of c.ins(n)) { const left = take(i.Item, i.n); if (left > 0.001) sub.push(plan(i.Item, left, qid, depth + 1, seen2, true)); }
@@ -324,7 +333,7 @@ function questModel(opts) {
     const f = qFights.map((r) => ({ r, d: (CG0?.drops || {})[r.enemy]?.[itemId] || 0 })).filter((x) => x.d > 0 && x.r.killsHr > 0).sort((a, b) => b.r.killsHr * b.d - a.r.killsHr * a.d)[0];
     if (!f) return null;
     const rf = riskyFight(f.r.enemy);
-    return rf && { ...rf, enemy: f.r.enemy, text: `${f.r.name} drops it (about 1 in ${Math.round(1 / f.d)} kills); ${rf.text}` };
+    return rf && { ...rf, enemy: f.r.enemy, text: `${f.r.name} drops it (${f.d > 2 / 3 ? "nearly every kill" : `about 1 in ${Math.round(1 / f.d)} kills`}); ${rf.text}` };
   };
   const goalItem = (key, g, live1, qid) => {
     const r = rated.get(key), D = g.Data || {}, ty = short(g.Type);

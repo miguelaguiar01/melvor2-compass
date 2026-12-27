@@ -169,6 +169,7 @@ function anyOf(reqs) {
 }
 function withCategoryLocks(g) {
   const O = g?.Objects; if (!O) return g;
+  require("./names").fill(O);
   // which stones and essences the special pickaxes give (Mining's own settings)
   try { const E = g.EntityConfig?.["MelvorBase:Mining"] || {}, find = (o, k) => (!o || typeof o !== "object" ? null : Array.isArray(o[k]) ? o[k] : Object.values(o).reduce((a, v) => a || find(v, k), null)), ids = (k) => (find(E, k) || []).map((x) => x.Id || x);
     Object.assign(require("./models").MINING_SIDE, { stone: ids("StoneItems"), essence: ids("EssenceItems") }); } catch {}
@@ -236,7 +237,8 @@ function pack() {
   return PACK;
 }
 function readPacked(name) {
-  const P = pack(), f = P.files.get(name);
+  // (the data spells a few pictures with other capitals than the pack: GroundDreamLeaf.png)
+  const P = pack(), f = P.files.get(name) || P.files.get((P.byLower = P.byLower || new Map([...P.files.keys()].map((k) => [k.toLowerCase(), k]))).get(name.toLowerCase()));
   if (!f) return null;
   const b = Buffer.alloc(f.len);
   fs.readSync(P.fd, b, 0, f.len, P.base + 112 + f.off);

@@ -1,5 +1,6 @@
 // Combat ranking from your own fight history (per-enemy hits, misses, damage and kills in the save).
 // Combat XP rules come from the game data: each stance gives 0.4 XP per damage to its skill(s) and 0.133 to Hitpoints.
+const { needList } = require("./names");
 const { stats, short } = require("./models");
 const { reqStatus, skillLevel } = require("./mechanics");
 
@@ -96,7 +97,7 @@ function combatModel(O, components, BON) {
   const all = {}; for (const c of Object.values(components)) if (c?.Statistics) Object.assign(all, stats(c));
   const areaLack = new Map();
   for (const ar of O.CombatArea) {
-    const miss = reqStatus(ar.UnlockRequirements, components, skillLevel, all, O).filter((m) => !(m.shop && BON?.ownedShop.has(short(m.shop)))).map((m) => (m.unknown ? (/quest/.test(m.text) ? "a quest" : "an unlock") : m.text.replace(/^shop: |^you to /, "")));
+    const miss = reqStatus(ar.UnlockRequirements, components, skillLevel, all, O).filter((m) => !(m.shop && BON?.ownedShop.has(short(m.shop)))).map((m) => (m.unknown && /quest/.test(m.text) ? "a quest" : m.text));
     for (const e of (ar.Enemies || []).map(short)) if (!areaLack.has(e) || miss.length < areaLack.get(e).length) areaLack.set(e, miss);
   }
   const estimates = O.Enemy.filter((e) => !killed["MelvorBase:" + e.Id] && areaLack.has(e.Id)).map((e) => {
@@ -109,7 +110,7 @@ function combatModel(O, components, BON) {
       id: e.Id, name: e.DisplayName, level, style: enemyStyle(O, e), hp, kills: 0, hitPct: 100 * hit, secPerKill, killsPerHr,
       dmgPerHr: hp * killsPerHr, xpPerHr: hp * killsPerHr * 0.4 * xpFactor, hpXpPerHr: hp * killsPerHr * 0.133 * hpFactor,
       gpPerHr: avgGold(e) * killsPerHr * gpFactor, takenPerKill: null, items: dropsPerKill(e), evadesPerKill: 0,
-      estimate: true, areaLocked: areaLack.get(e.Id).length > 0, lockText: [...new Set(areaLack.get(e.Id))].join(", ") || null,
+      estimate: true, areaLocked: areaLack.get(e.Id).length > 0, lockText: needList([...new Set(areaLack.get(e.Id))]) || null,
     };
   }).filter(Boolean).sort((x, y) => y.xpPerHr - x.xpPerHr);
   const unfought = O.Enemy.filter((e) => !killed["MelvorBase:" + e.Id]).length;
